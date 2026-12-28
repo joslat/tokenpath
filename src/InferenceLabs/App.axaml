@@ -1,0 +1,111 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="InferenceLabs.App"
+             RequestedThemeVariant="Dark">
+  <Application.Styles>
+    <FluentTheme>
+      <FluentTheme.Palettes>
+        <ColorPaletteResources x:Key="Dark" Accent="#76b900" RegionColor="#0b0e0a" ErrorText="#dc3c3d" />
+      </FluentTheme.Palettes>
+    </FluentTheme>
+
+    <!-- Primary action: NVIDIA green with dark text, in every state. -->
+    <Style Selector="Button.nv">
+      <Setter Property="Background" Value="#76b900" />
+      <Setter Property="Foreground" Value="#0b0e0a" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="Button.nv:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#8fd400" />
+      <Setter Property="Foreground" Value="#0b0e0a" />
+    </Style>
+    <Style Selector="Button.nv:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#5f9600" />
+      <Setter Property="Foreground" Value="#0b0e0a" />
+    </Style>
+    <Style Selector="Button.nv:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2a3622" />
+      <Setter Property="Foreground" Value="#6f7b69" />
+    </Style>
+
+    <!-- Secondary action: outlined. -->
+    <Style Selector="Button.ghost">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="#2a3622" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="#edf3e6" />
+    </Style>
+    <Style Selector="Button.ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1d2a12" />
+      <Setter Property="BorderBrush" Value="#76b900" />
+      <Setter Property="Foreground" Value="#edf3e6" />
+    </Style>
+
+    <!-- Stop: red outline. -->
+    <Style Selector="Button.stop">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="#dc3c3d" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Foreground" Value="#ff8a8a" />
+    </Style>
+    <Style Selector="Button.stop:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#3a1414" />
+      <Setter Property="BorderBrush" Value="#dc3c3d" />
+      <Setter Property="Foreground" Value="#ffb3b3" />
+    </Style>
+
+    <!-- Command chips: plain, no button chrome. -->
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Foreground" Value="#8fd400" />
+    </Style>
+    <Style Selector="Button.link:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="#b4ff3a" />
+    </Style>
+
+    <!-- Lab navigation. -->
+    <Style Selector="ListBox.nav">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.nav ListBoxItem">
+      <Setter Property="Padding" Value="10,8" />
+      <Setter Property="Margin" Value="0,2" />
+      <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style Selector="ListBox.nav ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1d2a12" />
+    </Style>
+    <Style Selector="ListBox.nav ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#16200e" />
+    </Style>
+
+    <Style Selector="Button.chip">
+      <Setter Property="Background" Value="#161f0e" />
+      <Setter Property="BorderBrush" Value="#2f3d25" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="99" />
+      <Setter Property="Padding" Value="11,5" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="Button.chip:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#22301a" />
+      <Setter Property="BorderBrush" Value="#76b900" />
+    </Style>
+    <Style Selector="TabControl.lab TabItem">
+      <Setter Property="FontSize" Value="16" />
+      <Setter Property="MinHeight" Value="40" />
+      <Setter Property="FocusAdorner" Value="{x:Null}" />
+    </Style>
+
+    <Style Selector="ToolTip">
+      <Setter Property="MaxWidth" Value="440" />
+      <Setter Property="Background" Value="#141c0e" />
+      <Setter Property="BorderBrush" Value="#76b900" />
+      <Setter Property="Foreground" Value="#edf3e6" />
+    </Style>
+  </Application.Styles>
+</Application>

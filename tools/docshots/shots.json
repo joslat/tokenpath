@@ -1,0 +1,544 @@
+[
+  {
+    "id": "hero-labs",
+    "page": "lab2",
+    "scroll": "floor-small",
+    "pin": "floor-small:--concurrency",
+    "width": 1500,
+    "height": 1600,
+    "crop": {
+      "target": [
+        "TourCommand_floor-small",
+        "TourBubbles_floor-small"
+      ],
+      "pad": 14,
+      "top": 6
+    },
+    "out_width": 900,
+    "dim": 0,
+    "marks": [],
+    "out": "docs/tour/img/hero-labs.png",
+    "replay": "floor-small",
+    "ready": "serve-small"
+  },
+  {
+    "id": "hero-calculator",
+    "page": "calculator",
+    "width": 1500,
+    "height": 1000,
+    "crop": {
+      "target": "HandPicture",
+      "pad": 0
+    },
+    "out_width": 900,
+    "dim": 0,
+    "marks": [],
+    "out": "docs/tour/img/hero-calculator.png"
+  },
+  {
+    "id": "hero-observe",
+    "page": "observe",
+    "observe": "+16",
+    "width": 1500,
+    "height": 1000,
+    "crop": {
+      "target": "TourStack",
+      "pad": 6
+    },
+    "out_width": 900,
+    "dim": 0,
+    "marks": [],
+    "out": "docs/tour/img/hero-observe.png"
+  },
+  {
+    "id": "app-map",
+    "page": "start",
+    "width": 1500,
+    "height": 1180,
+    "out_width": 1200,
+    "dim": 0.35,
+    "marks": [
+      {
+        "n": 1,
+        "target": "TourNavStart",
+        "label": "Start here",
+        "at": "r",
+        "side": "out"
+      },
+      {
+        "n": 2,
+        "target": [
+          "TourNavSetup",
+          "TourNavObserve"
+        ],
+        "label": "Tools",
+        "at": "r",
+        "side": "out"
+      },
+      {
+        "n": 3,
+        "target": [
+          "TourNavStage1",
+          "TourNavLast"
+        ],
+        "label": "Labs, by stage",
+        "at": "r",
+        "side": "out"
+      },
+      {
+        "n": 4,
+        "target": "TourStatus",
+        "label": "Status",
+        "at": "bl"
+      },
+      {
+        "n": 5,
+        "target": "TourPage",
+        "label": "The page",
+        "at": "tl"
+      }
+    ],
+    "out": "docs/tour/img/app-map.png"
+  },
+  {
+    "id": "start-hero",
+    "page": "start",
+    "width": 1500,
+    "height": 1000,
+    "crop": {
+      "target": "TourStartHero",
+      "pad": 24
+    },
+    "out_width": 1100,
+    "marks": [
+      {
+        "n": 1,
+        "target": "TourStartNext",
+        "label": "Your next lab",
+        "at": "tl"
+      },
+      {
+        "n": 2,
+        "target": "TourStartProgress",
+        "label": "Progress",
+        "at": "tr"
+      }
+    ],
+    "out": "docs/tour/img/start-hero.png"
+  },
+  {
+    "id": "start-route",
+    "page": "start",
+    "width": 1500,
+    "height": 2900,
+    "crop": {
+      "target": [
+        "TourStage_engine",
+        "TourStage_stack"
+      ],
+      "pad": 24
+    },
+    "out_width": 1100,
+    "marks": [
+      {
+        "n": 1,
+        "target": "TourStageHead_stack",
+        "label": "A stage",
+        "at": "tr"
+      },
+      {
+        "n": 2,
+        "target": "TourLabCard_lab5",
+        "label": "Continue here",
+        "at": "tr"
+      },
+      {
+        "n": 3,
+        "target": "TourLabCard_lab2",
+        "label": "Done",
+        "at": "tr"
+      }
+    ],
+    "out": "docs/tour/img/start-route.png"
+  },
+  {
+    "id": "start-map",
+    "page": "start",
+    "width": 1500,
+    "height": 2900,
+    "crop": {
+      "target": "TourStartMap",
+      "pad": 24
+    },
+    "out_width": 1100,
+    "marks": [
+      {
+        "n": 1,
+        "target": "TourMapLegend",
+        "label": "Real or simulated",
+        "at": "tr"
+      },
+      {
+        "n": 2,
+        "target": "TourMapRow_engine",
+        "label": "A layer",
+        "at": "tl"
+      },
+      {
+        "n": 3,
+        "target": "TourMapChips_engine",
+        "label": "Labs on it",
+        "at": "l",
+        "side": "out"
+      }
+    ],
+    "out": "docs/tour/img/start-map.png"
+  },
+  {
+    "id": "setup",
+    "page": "setup",
+    "width": 1500,
+    "height": 1440,
+    "out_width": 1200,
+    "marks": [
+      {
+        "n": 1,
+        "target": "TourSetupHead",
+        "label": "Verdict",
+        "at": "tl"
+      },
+      {
+        "n": 2,
+        "target": "TourSetupGroup_0",
+        "label": "A group of checks",
+        "at": "tr"
+      },
+      {
+        "n": 3,
+        "target": "TourSetupKeys",
+        "label": "Your keys",
+        "at": "tr"
+      }
+    ],
+    "out": "docs/tour/img/setup.png"
+  },
+  {
+    "id": "lab-top",
+    "page": "lab2",
+    "width": 1500,
+    "height": 1000,
+    "out_width": 1200,
+    "marks": [
+      {
+        "n": 1,
+        "target": [
+          "TourTabRun",
+          "TourTabGlossary"
+        ],
+        "label": "Run · Report · Glossary",
+        "at": "r",
+        "side": "out"
+      },
+      {
+        "n": 2,
+        "target": "TourPredictFirst",
+        "label": "Predict first",
+        "at": "bl"
+      },
+      {
+        "n": 3,
+        "target": "TourIntro",
+        "label": "Why this lab",
+        "at": "tl"
+      },
+      {
+        "n": 4,
+        "target": "TourGuideCard",
+        "label": "What it teaches and needs",
+        "at": "tl"
+      }
+    ],
+    "out": "docs/tour/img/lab-top.png"
+  },
+  {
+    "id": "lab-step",
+    "page": "lab2",
+    "scroll": "floor-small",
+    "pin": "floor-small:--concurrency",
+    "width": 1500,
+    "height": 1600,
+    "crop": {
+      "target": "TourStep_floor-small",
+      "pad": 26
+    },
+    "out_width": 1100,
+    "marks": [
+      {
+        "n": 1,
+        "target": "TourPredict_floor-small",
+        "label": "Your prediction",
+        "at": "tl"
+      },
+      {
+        "n": 2,
+        "target": "TourCommand_floor-small",
+        "label": "Hover any part",
+        "at": "tl"
+      },
+      {
+        "n": 3,
+        "target": "TourExplain_floor-small",
+        "label": "What it does",
+        "at": "tr"
+      },
+      {
+        "n": 4,
+        "target": "TourRunBar_floor-small",
+        "label": "Run it",
+        "at": "tl"
+      },
+      {
+        "n": 5,
+        "target": "TourConsole_floor-small",
+        "label": "Live output",
+        "at": "tl"
+      },
+      {
+        "n": 6,
+        "target": "TourBubbles_floor-small",
+        "label": "Bubbles",
+        "at": "tr"
+      }
+    ],
+    "out": "docs/tour/img/lab-step.png",
+    "replay": "floor-small",
+    "ready": "serve-small"
+  },
+  {
+    "id": "lab-report",
+    "page": "lab2",
+    "tab": "report",
+    "width": 1500,
+    "height": 1400,
+    "out_width": 1200,
+    "marks": [
+      {
+        "n": 1,
+        "target": "TourReportHead",
+        "label": "Save or copy",
+        "at": "tr",
+        "dy": -5
+      },
+      {
+        "n": 2,
+        "target": "TourRecall",
+        "label": "Explain it back",
+        "at": "tr"
+      },
+      {
+        "n": 3,
+        "target": "TourSection_0",
+        "label": "What it cost",
+        "at": "tr"
+      },
+      {
+        "n": 4,
+        "target": "TourSection_2",
+        "label": "The physics, checked",
+        "at": "tr"
+      }
+    ],
+    "out": "docs/tour/img/lab-report.png"
+  },
+  {
+    "id": "lab-recall",
+    "page": "lab3",
+    "tab": "report",
+    "width": 1500,
+    "height": 1000,
+    "out_width": 1200,
+    "marks": [
+      {
+        "n": 1,
+        "target": "TourRecallQuestion_0",
+        "label": "A question",
+        "at": "tr"
+      },
+      {
+        "n": 2,
+        "target": "TourRecallGate",
+        "label": "Then the report",
+        "at": "tr"
+      }
+    ],
+    "out": "docs/tour/img/lab-recall.png"
+  },
+  {
+    "id": "quick-lab1",
+    "page": "lab1",
+    "scroll": "baseline",
+    "width": 1500,
+    "height": 1200,
+    "crop": {
+      "target": "TourStep_baseline",
+      "pad": 26
+    },
+    "out_width": 1100,
+    "marks": [
+      {
+        "n": 1,
+        "target": "TourPredict_baseline",
+        "label": "Predict",
+        "at": "tl"
+      },
+      {
+        "n": 2,
+        "target": "TourRunBar_baseline",
+        "label": "Run",
+        "at": "tl"
+      }
+    ],
+    "out": "docs/tour/img/quick-lab1.png"
+  },
+  {
+    "id": "calc-home",
+    "page": "calculator",
+    "width": 1500,
+    "height": 1000,
+    "out_width": 1200,
+    "marks": [
+      {
+        "n": 1,
+        "target": "HandPicture",
+        "label": "Eleven formulas",
+        "at": "tl"
+      },
+      {
+        "n": 2,
+        "target": [
+          "ExploreButton",
+          "ClearProgressButton"
+        ],
+        "label": "Explore or Recall",
+        "at": "tr",
+        "side": "out"
+      },
+      {
+        "n": 3,
+        "target": "TaskList",
+        "label": "One task at a time",
+        "at": "tl",
+        "dy": -12
+      },
+      {
+        "n": 4,
+        "target": "PresetBox",
+        "label": "Scenarios",
+        "at": "bl"
+      }
+    ],
+    "out": "docs/tour/img/calc-home.png"
+  },
+  {
+    "id": "calc-step",
+    "page": "calculator",
+    "calc": "step:Copies",
+    "width": 1500,
+    "height": 1000,
+    "out_width": 1200,
+    "marks": [
+      {
+        "n": 1,
+        "target": "StepList",
+        "label": "The steps",
+        "at": "bl",
+        "dy": -18
+      },
+      {
+        "n": 2,
+        "target": "TourCalcInputs",
+        "label": "Your numbers",
+        "at": "tr"
+      },
+      {
+        "n": 3,
+        "target": "Picture",
+        "label": "The formula, drawn",
+        "at": "tr"
+      },
+      {
+        "n": 4,
+        "target": "TourCalcFormula",
+        "label": "The answer",
+        "at": "br"
+      }
+    ],
+    "out": "docs/tour/img/calc-step.png"
+  },
+  {
+    "id": "observe",
+    "page": "observe",
+    "observe": "+16",
+    "width": 1500,
+    "height": 1000,
+    "out_width": 1200,
+    "marks": [
+      {
+        "n": 1,
+        "target": "TourObserveBar",
+        "label": "Live or simulated",
+        "at": "tl"
+      },
+      {
+        "n": 2,
+        "target": "TourRoad",
+        "label": "Road to Live",
+        "at": "tl"
+      },
+      {
+        "n": 3,
+        "target": "TourAgentPane",
+        "label": "The agent",
+        "at": "tl",
+        "dy": -12
+      },
+      {
+        "n": 4,
+        "target": "TourStack",
+        "label": "The server, layer by layer",
+        "at": "tr",
+        "dy": -12
+      },
+      {
+        "n": 5,
+        "target": "TourMetrics",
+        "label": "Live numbers",
+        "at": "tl"
+      }
+    ],
+    "out": "docs/tour/img/observe.png"
+  },
+  {
+    "id": "walkthrough",
+    "page": "observe",
+    "tour": 5,
+    "width": 1500,
+    "height": 1000,
+    "out_width": 1200,
+    "dim": 0,
+    "marks": [],
+    "out": "docs/tour/img/walkthrough.png",
+    "observe": "replay:4"
+  },
+  {
+    "id": "observe-replay",
+    "page": "observe",
+    "observe": "replay:4",
+    "width": 1500,
+    "height": 1000,
+    "out_width": 1200,
+    "dim": 0,
+    "marks": [],
+    "out": "docs/tour/img/observe-replay.png"
+  }
+]

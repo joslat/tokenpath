@@ -1,0 +1,10 @@
+# Lab 9: a one-node Kubernetes cluster in a Docker container (kind).
+# The port mapping makes the cluster's NodePort 30080 reachable from WSL as 127.0.0.1:8090, and only from this PC.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+- role: control-plane
+  extraPortMappings:
+  - containerPort: 30080
+    hostPort: 8090
+    listenAddress: "127.0.0.1"

@@ -1,0 +1,40 @@
+using System.Text.Json;
+
+namespace InferenceSizer.Core;
+
+/// <summary>A model as the sizing formulas see it. Parameter counts are in billions.</summary>
+/// <param name="ActiveB">Parameters used per token. Smaller than TotalB for a mixture of experts.</param>
+public record ModelSpec(string Name, double TotalB, double ActiveB, int Layers, int KvHeads, int HeadDim, int Hidden);
+
+/// <summary>Spec-sheet numbers. TFLOPS are dense, and 0 means the tensor cores have no such format.</summary>
+public record GpuSpec(string Name, double MemoryGb, double BandwidthGbs, double Bf16Tflops, double Fp8Tflops, double Fp4Tflops);
+
+public record Precision(string Name, double Bytes)
+{
+    public static readonly Precision Bf16 = new("BF16", 2);
+    public static readonly Precision Fp8 = new("FP8", 1);
+    public static readonly Precision NvFp4 = new("NVFP4", 0.5625);
+    public static readonly Precision[] Weights = [Bf16, Fp8, NvFp4];
+    public static readonly Precision[] Kv = [Bf16, Fp8];
+    public override string ToString() => Name;
+}
+
+public record Catalog(ModelSpec[] Models, GpuSpec[] Gpus)
+{
+    static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+
+    /// <summary>Reads the editable list of models and GPUs. Throws if an entry could not be used in a formula.</summary>
+    public static Catalog Parse(string json)
+    {
+        var c = JsonSerializer.Deserialize<Catalog>(json, Json);
+        if (c?.Models is not { Length: > 0 } || c.Gpus is not { Length: > 0 })
+            throw new InvalidDataException("The catalog needs at least one model and one GPU.");
+        foreach (var m in c.Models)
+            if (string.IsNullOrWhiteSpace(m.Name) || m.TotalB <= 0 || m.ActiveB <= 0 || m.Layers <= 0 || m.KvHeads <= 0 || m.HeadDim <= 0 || m.Hidden <= 0)
+                throw new InvalidDataException($"Model '{m.Name}' has a missing or zero value.");
+        foreach (var g in c.Gpus)
+            if (string.IsNullOrWhiteSpace(g.Name) || g.MemoryGb <= 0 || g.BandwidthGbs <= 0 || g.Bf16Tflops <= 0)
+                throw new InvalidDataException($"GPU '{g.Name}' has a missing or zero value.");
+        return c;
+    }
+}

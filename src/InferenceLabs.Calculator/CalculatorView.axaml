@@ -1,0 +1,459 @@
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:vm="using:InferenceLabs.Calculator.ViewModels" xmlns:v="using:InferenceLabs.Calculator.Views"
+             xmlns:g="using:InferenceLabs.Calculator.Guide" xmlns:local="using:InferenceLabs.Calculator"
+             x:Class="InferenceLabs.Calculator.CalculatorView" x:DataType="vm:CalculatorViewModel"
+             FontSize="15" Foreground="{DynamicResource InkBrush}" Background="{DynamicResource PageBrush}"
+             Focusable="True" KeyboardNavigation.IsTabStop="False">
+
+  <!-- Everything the calculator looks like stays inside it: nothing here reaches the host app. Dark only, NVIDIA palette. -->
+  <UserControl.Resources>
+    <SolidColorBrush x:Key="PageBrush" Color="#0B0E0A"/>
+    <SolidColorBrush x:Key="BarBrush" Color="#0F140C"/>
+    <SolidColorBrush x:Key="PanelBrush" Color="#171E12"/>
+    <SolidColorBrush x:Key="LineBrush" Color="#2F3C26"/>
+    <SolidColorBrush x:Key="InkBrush" Color="#EDF3E6"/>
+    <SolidColorBrush x:Key="SoftBrush" Color="#A5B29D"/>
+    <SolidColorBrush x:Key="GreenTextBrush" Color="#8FD400"/>
+    <SolidColorBrush x:Key="WarnBrush" Color="#FF8A65"/>
+  </UserControl.Resources>
+
+  <UserControl.Styles>
+    <Style Selector="TextBlock"><Setter Property="TextWrapping" Value="Wrap"/></Style>
+    <Style Selector="TextBlock.h1"><Setter Property="FontSize" Value="32"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="TextBlock.h2"><Setter Property="FontSize" Value="25"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="TextBlock.label"><Setter Property="FontWeight" Value="SemiBold"/><Setter Property="Foreground" Value="{DynamicResource GreenTextBrush}"/></Style>
+    <Style Selector="TextBlock.soft"><Setter Property="Foreground" Value="{DynamicResource SoftBrush}"/></Style>
+    <Style Selector="TextBlock.warn"><Setter Property="Foreground" Value="{DynamicResource WarnBrush}"/><Setter Property="FontWeight" Value="SemiBold"/></Style>
+
+    <!-- Primary action: the host's "nv" button, NVIDIA green with dark text in every state. -->
+    <Style Selector="Button.accent">
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="BorderThickness" Value="0"/>
+    </Style>
+    <Style Selector="Button.accent /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#76B900"/>
+      <Setter Property="Foreground" Value="#0B0E0A"/>
+    </Style>
+    <Style Selector="Button.accent:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#8FD400"/>
+      <Setter Property="Foreground" Value="#0B0E0A"/>
+    </Style>
+    <Style Selector="Button.accent:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#5F9600"/>
+      <Setter Property="Foreground" Value="#0B0E0A"/>
+    </Style>
+    <Style Selector="Button.accent:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#2A3622"/>
+      <Setter Property="Foreground" Value="#6F7B69"/>
+    </Style>
+
+    <!-- Secondary action: the host's "ghost" button, outlined. -->
+    <Style Selector="Button.ghost">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="#2A3622"/>
+      <Setter Property="BorderThickness" Value="1"/>
+      <Setter Property="Foreground" Value="#EDF3E6"/>
+    </Style>
+    <Style Selector="Button.ghost:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1D2A12"/>
+      <Setter Property="BorderBrush" Value="#76B900"/>
+      <Setter Property="Foreground" Value="#EDF3E6"/>
+    </Style>
+    <Style Selector="Button.ghost:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#16200E"/>
+    </Style>
+    <Style Selector="Button.ghost:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderBrush" Value="#1F281A"/>
+      <Setter Property="Foreground" Value="#6F7B69"/>
+    </Style>
+
+    <!-- Explore | Recall: two halves of one switch; the chosen half is filled. -->
+    <Style Selector="Button.mode">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="CornerRadius" Value="0"/>
+      <Setter Property="Padding" Value="16,6"/>
+      <Setter Property="FontWeight" Value="SemiBold"/>
+      <Setter Property="Foreground" Value="#EDF3E6"/>
+    </Style>
+    <Style Selector="Button.mode:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1D2A12"/>
+      <Setter Property="Foreground" Value="#EDF3E6"/>
+    </Style>
+    <Style Selector="Button.mode.selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#76B900"/>
+      <Setter Property="Foreground" Value="#0B0E0A"/>
+    </Style>
+
+    <!-- Task cards on the home page. -->
+    <Style Selector="Button.task:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1D2A12"/>
+      <Setter Property="BorderBrush" Value="#76B900"/>
+      <Setter Property="Foreground" Value="#EDF3E6"/>
+    </Style>
+    <Style Selector="Button.task:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#16200E"/>
+    </Style>
+
+    <!-- Recall pool pieces. -->
+    <Style Selector="Button.piece">
+      <Setter Property="MinHeight" Value="40"/>
+      <Setter Property="Padding" Value="14,6"/>
+    </Style>
+
+    <!-- The list of steps, like the host's page list. -->
+    <Style Selector="ListBox.steps ListBoxItem">
+      <Setter Property="Padding" Value="8,7"/>
+      <Setter Property="Margin" Value="0,1"/>
+      <Setter Property="CornerRadius" Value="8"/>
+    </Style>
+    <Style Selector="ListBox.steps ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#1D2A12"/>
+      <Setter Property="Foreground" Value="#EDF3E6"/>
+    </Style>
+    <Style Selector="ListBox.steps ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#16200E"/>
+      <Setter Property="Foreground" Value="#EDF3E6"/>
+    </Style>
+  </UserControl.Styles>
+
+  <UserControl.KeyBindings>
+    <KeyBinding Gesture="Alt+Right" Command="{Binding NextCommand}"/>
+    <KeyBinding Gesture="Alt+Left" Command="{Binding BackCommand}"/>
+    <KeyBinding Gesture="Alt+Home" Command="{Binding HomeCommand}"/>
+  </UserControl.KeyBindings>
+
+  <UserControl.DataTemplates>
+    <DataTemplate DataType="vm:PartViewModel">
+      <Panel Margin="3" MinHeight="54">
+        <TextBlock Text="{Binding Value}" IsVisible="{Binding IsOperator}" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" Margin="2,0"/>
+        <Border IsVisible="{Binding IsChip}" Background="{Binding Brush}" CornerRadius="8" Padding="11,5" ToolTip.Tip="{Binding Help}">
+          <StackPanel VerticalAlignment="Center">
+            <TextBlock Text="{Binding Value}" Foreground="White" FontSize="18" FontWeight="Bold" HorizontalAlignment="Center"/>
+            <TextBlock Text="{Binding Name}" Foreground="White" FontSize="13" HorizontalAlignment="Center"/>
+          </StackPanel>
+        </Border>
+        <!-- Recall: an empty slot. The next one to fill is drawn brighter. -->
+        <Panel IsVisible="{Binding IsSlot}" Width="84" Height="54">
+          <Rectangle IsVisible="{Binding !IsCurrentSlot}" Stroke="{DynamicResource LineBrush}" StrokeThickness="2" StrokeDashArray="3,2" RadiusX="8" RadiusY="8"/>
+          <Rectangle IsVisible="{Binding IsCurrentSlot}" Stroke="#EDF3E6" StrokeThickness="2.5" StrokeDashArray="3,2" RadiusX="8" RadiusY="8"/>
+          <TextBlock Text="?" FontSize="20" FontWeight="Bold" HorizontalAlignment="Center" VerticalAlignment="Center" Classes="soft"/>
+        </Panel>
+      </Panel>
+    </DataTemplate>
+    <DataTemplate DataType="vm:ChoiceInput">
+      <StackPanel Spacing="4" Margin="0,0,14,10" Width="204">
+        <TextBlock Text="{Binding Label}" FontWeight="SemiBold"/>
+        <ComboBox ItemsSource="{Binding Items}" SelectedItem="{Binding Selected}" HorizontalAlignment="Stretch" AutomationProperties.Name="{Binding Label}"/>
+      </StackPanel>
+    </DataTemplate>
+    <DataTemplate DataType="vm:NumberInput">
+      <StackPanel Spacing="4" Margin="0,0,14,10" Width="204">
+        <TextBlock><Run Text="{Binding Label}" FontWeight="SemiBold"/><Run Text=" ("/><Run Text="{Binding Unit}"/><Run Text=")"/></TextBlock>
+        <Grid ColumnDefinitions="*,86" ColumnSpacing="10">
+          <Slider Minimum="0" Maximum="1" SmallChange="0.01" LargeChange="0.1" Value="{Binding Position}" VerticalAlignment="Center" AutomationProperties.Name="{Binding Label}"/>
+          <!-- NumberFormat: 1,000.5 whatever the host's culture, the same style as every formula on screen. -->
+          <NumericUpDown Grid.Column="1" Value="{Binding Number}" Minimum="{Binding Minimum}" Maximum="{Binding Maximum}" Increment="{Binding Increment}"
+                         FormatString="#,0.##" NumberFormat="{x:Static g:Fmt.NumberFormat}" ClipValueToMinMax="True" MinWidth="0" ShowButtonSpinner="False"
+                         VerticalAlignment="Center" VerticalContentAlignment="Center" ToolTip.Tip="Type a number, or use the up and down arrow keys" AutomationProperties.Name="{Binding Label}"/>
+        </Grid>
+      </StackPanel>
+    </DataTemplate>
+  </UserControl.DataTemplates>
+
+  <ThemeVariantScope RequestedThemeVariant="Dark">
+    <DockPanel>
+      <!-- Slim toolbar: what this page is, the scenario in use, and the example scenarios. -->
+      <Border DockPanel.Dock="Top" Background="{DynamicResource BarBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,0,1" Padding="20,9">
+        <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="18">
+          <StackPanel Orientation="Horizontal" Spacing="10" VerticalAlignment="Center">
+            <Border Width="4" Height="22" CornerRadius="2" Background="#76B900" VerticalAlignment="Center"/>
+            <TextBlock Text="Calculator" FontSize="20" FontWeight="Bold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+          </StackPanel>
+          <TextBlock x:Name="ScenarioText" Grid.Column="1" Text="{Binding Scenario}" Classes="soft" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"
+                     ToolTip.Tip="The scenario every step uses. Change it on any step, or load an example on the right."/>
+          <ComboBox x:Name="PresetBox" Grid.Column="2" ItemsSource="{Binding PresetList}" SelectedItem="{Binding SelectedPreset}" PlaceholderText="Load a scenario"
+                    Width="320" VerticalAlignment="Center" AutomationProperties.Name="Load a scenario"/>
+        </Grid>
+      </Border>
+      <Border DockPanel.Dock="Top" IsVisible="{Binding Warning, Converter={x:Static ObjectConverters.IsNotNull}}" Background="{DynamicResource PanelBrush}" Padding="20,8">
+        <TextBlock x:Name="WarningText" Classes="warn" Text="{Binding Warning}"/>
+      </Border>
+
+      <Panel>
+        <!-- Home: the hand, and the six tasks -->
+        <Grid IsVisible="{Binding IsHome}" ColumnDefinitions="5*,6*">
+          <DockPanel Margin="16,14,8,10">
+            <TextBlock DockPanel.Dock="Bottom" Classes="soft" FontSize="13.5" HorizontalAlignment="Center" TextAlignment="Center" Margin="0,6,0,0"
+                       Text="Dark segment: not yet. Green outline: formula rebuilt. Solid green: remembered. Click a segment, or use the arrow keys and Enter."/>
+            <v:HandView x:Name="HandPicture" State="{Binding HandState}" Command="{Binding OpenStepCommand}" AutomationProperties.Name="Hand with eleven formulas"/>
+          </DockPanel>
+
+          <ScrollViewer Grid.Column="1">
+            <StackPanel Margin="12,26,36,26" MaxWidth="820" Spacing="8">
+              <TextBlock Classes="h1" Text="Inference on one hand"/>
+              <TextBlock Classes="soft" FontSize="16" Text="Hold up your left hand, palm towards you. Each finger is one question a sizing answer must cover, each segment one formula with its live value, and the palm holds the answer. Click a segment to open it; change a number there and the whole hand follows."/>
+
+              <WrapPanel ItemSpacing="12" LineSpacing="8" Margin="0,6,0,2">
+                <Border BorderBrush="#EDF3E6" BorderThickness="1.5" CornerRadius="9" ClipToBounds="True" VerticalAlignment="Center">
+                  <StackPanel Orientation="Horizontal">
+                    <Button x:Name="ExploreButton" Classes="mode" Classes.selected="{Binding !Recall}" Content="Explore" Command="{Binding ExploreCommand}"
+                            ToolTip.Tip="See every formula and move its numbers."/>
+                    <Button x:Name="RecallButton" Classes="mode" Classes.selected="{Binding Recall}" Content="Recall" Command="{Binding StartRecallCommand}"
+                            ToolTip.Tip="Each formula is hidden: rebuild it from a pool of pieces, then estimate the result within 15%."/>
+                  </StackPanel>
+                </Border>
+                <TextBlock Classes="label" Text="{Binding HandState.Remembered}" VerticalAlignment="Center"/>
+                <Button x:Name="ClearProgressButton" Classes="ghost" Content="Clear progress" Command="{Binding ClearProgressCommand}" VerticalAlignment="Center"
+                        ToolTip.Tip="Forget which formulas you have rebuilt and remembered."/>
+              </WrapPanel>
+
+              <ItemsControl ItemsSource="{Binding Fingers}" Margin="0,6,0,0">
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="g:Finger">
+                    <Grid ColumnDefinitions="150,*" Margin="0,3">
+                      <TextBlock Classes="label" Text="{Binding Title}"/>
+                      <TextBlock Grid.Column="1" Classes="soft" Text="{Binding Mnemonic}"/>
+                    </Grid>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+
+              <TextBlock Text="Or work through one task" FontSize="20" FontWeight="Bold" Margin="0,16,0,2"/>
+              <ItemsControl x:Name="TaskList" ItemsSource="{Binding Tasks}">
+                <ItemsControl.ItemsPanel><ItemsPanelTemplate><UniformGrid Columns="2" RowSpacing="10" ColumnSpacing="10"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                <ItemsControl.ItemTemplate>
+                  <DataTemplate x:DataType="g:GuideTask">
+                    <Button Classes="task" HorizontalAlignment="Stretch" VerticalAlignment="Stretch" HorizontalContentAlignment="Left" VerticalContentAlignment="Top" Padding="16,12" CornerRadius="12"
+                            Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1"
+                            Command="{Binding $parent[local:CalculatorView].ViewModel.OpenTaskCommand}" CommandParameter="{Binding}">
+                      <StackPanel Spacing="4">
+                        <TextBlock Text="{Binding Title}" FontSize="17" FontWeight="Bold"/>
+                        <TextBlock Text="{Binding When}" Classes="soft" FontSize="14"/>
+                        <TextBlock Classes="label" FontSize="14"><Run Text="{Binding Steps.Length, Mode=OneWay}"/><Run Text=" steps"/></TextBlock>
+                      </StackPanel>
+                    </Button>
+                  </DataTemplate>
+                </ItemsControl.ItemTemplate>
+              </ItemsControl>
+              <TextBlock Classes="soft" FontSize="13.5" Margin="0,10,0,0"
+                         Text="The results are first estimates from spec-sheet numbers, not benchmarks. &quot;One copy holds&quot; and the prices in the example scenarios are practice values: replace them with your own measurements."/>
+            </StackPanel>
+          </ScrollViewer>
+        </Grid>
+
+        <!-- A task: steps on the left, work in the middle, explanation on the right -->
+        <Grid IsVisible="{Binding IsTask}" ColumnDefinitions="250,*,300">
+          <Border BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,0,1,0" Padding="12,16">
+            <DockPanel>
+              <Button DockPanel.Dock="Top" Classes="ghost" Content="All tasks" Command="{Binding HomeCommand}" Margin="4,0,0,12" ToolTip.Tip="Back to the hand and the tasks (Alt + Home)"/>
+              <TextBlock DockPanel.Dock="Top" Text="{Binding Task.Title}" FontWeight="Bold" FontSize="17" Margin="4,0,0,8"/>
+              <ToggleSwitch x:Name="GuessSwitch" DockPanel.Dock="Bottom" IsChecked="{Binding GuessFirst}" OnContent="Guess first: on" OffContent="Guess first: off" Margin="4,8,0,0"
+                            ToolTip.Tip="Hides each result until you have worked it out yourself. Within 15% counts."/>
+              <ListBox x:Name="StepList" Classes="steps" ItemsSource="{Binding StepItems}" SelectedItem="{Binding Current}" Background="Transparent">
+                <ListBox.ItemTemplate>
+                  <DataTemplate x:DataType="vm:StepItem">
+                    <Grid ColumnDefinitions="22,*,Auto" ColumnSpacing="4">
+                      <TextBlock Text="{Binding Number}" Classes="label"/>
+                      <TextBlock Grid.Column="1" Text="{Binding Title}"/>
+                      <TextBlock Grid.Column="2" Text="{Binding Result}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="NoWrap"/>
+                    </Grid>
+                  </DataTemplate>
+                </ListBox.ItemTemplate>
+              </ListBox>
+            </DockPanel>
+          </Border>
+
+          <DockPanel Grid.Column="1">
+            <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource LineBrush}" BorderThickness="0,1,0,0" Padding="24,12">
+              <DockPanel LastChildFill="False">
+                <Button DockPanel.Dock="Left" Classes="ghost" Content="Back" Command="{Binding BackCommand}" ToolTip.Tip="Alt + Left"/>
+                <Button x:Name="NextButton" DockPanel.Dock="Right" Classes="accent" Content="{Binding NextLabel}" Command="{Binding NextCommand}" ToolTip.Tip="Alt + Right"/>
+              </DockPanel>
+            </Border>
+            <ScrollViewer x:Name="WorkScroll">
+              <Panel Margin="24,14,24,18">
+                <StackPanel IsVisible="{Binding IsStep}" Spacing="10">
+                  <DockPanel>
+                    <Border DockPanel.Dock="Right" IsVisible="{Binding HasRecall}" BorderBrush="#EDF3E6" BorderThickness="1.5" CornerRadius="9" ClipToBounds="True" VerticalAlignment="Top" Margin="12,0,0,0">
+                      <StackPanel Orientation="Horizontal">
+                        <Button Classes="mode" Classes.selected="{Binding !Recall}" Content="Explore" Command="{Binding ExploreCommand}" ToolTip.Tip="See the formula and move its numbers."/>
+                        <Button x:Name="StepRecallButton" Classes="mode" Classes.selected="{Binding Recall}" Content="Recall" Command="{Binding StartRecallCommand}"
+                                ToolTip.Tip="Rebuild the formula from a pool of pieces, then estimate the result within 15%."/>
+                      </StackPanel>
+                    </Border>
+                    <TextBlock VerticalAlignment="Center" FontSize="14" IsVisible="{Binding FingerLabel.Length}">
+                      <Run Text="{Binding FingerLabel}" FontWeight="SemiBold" Foreground="{DynamicResource GreenTextBrush}"/><Run Text=". "/><Run Text="{Binding FingerMnemonic}" Foreground="{DynamicResource SoftBrush}"/>
+                    </TextBlock>
+                  </DockPanel>
+                  <TextBlock Classes="h2" Text="{Binding Step.Question}"/>
+                  <TextBlock><Run Text="Ask: " FontWeight="SemiBold" Foreground="{DynamicResource GreenTextBrush}"/><Run Text="{Binding Step.AskCustomer}"/></TextBlock>
+
+                  <StackPanel IsVisible="{Binding IsTpChoice}" Spacing="6">
+                    <TextBlock Classes="soft" Text="Type the benchmark of one copy for each split. The example values come from sizing drill 8. Zero means not measured."/>
+                    <Grid ColumnDefinitions="60,60,140,140,110,*" ColumnSpacing="8">
+                      <TextBlock Text="Split" Classes="label"/><TextBlock Grid.Column="1" Text="Copies" Classes="label"/><TextBlock Grid.Column="2" Text="Req/s, one copy" Classes="label"/>
+                      <TextBlock Grid.Column="3" Text="ITL (ms)" Classes="label"/><TextBlock Grid.Column="4" Text="Req/s, server" Classes="label"/><TextBlock Grid.Column="5" Text="Verdict" Classes="label"/>
+                    </Grid>
+                    <ItemsControl x:Name="SplitTable" ItemsSource="{Binding Splits}">
+                      <ItemsControl.ItemTemplate>
+                        <DataTemplate x:DataType="vm:SplitRow">
+                          <Grid ColumnDefinitions="60,60,140,140,110,*" ColumnSpacing="8" Margin="0,3">
+                            <TextBlock Text="{Binding Name}" FontWeight="Bold" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="1" Text="{Binding Copies}" VerticalAlignment="Center"/>
+                            <NumericUpDown Grid.Column="2" Value="{Binding CopyLoad}" Minimum="0" Maximum="1000" Increment="0.5" FormatString="#,0.##" NumberFormat="{x:Static g:Fmt.NumberFormat}"
+                                           MinWidth="0" VerticalContentAlignment="Center" AutomationProperties.Name="Requests per second, one copy"/>
+                            <NumericUpDown Grid.Column="3" Value="{Binding Itl}" Minimum="0" Maximum="1000" Increment="1" FormatString="#,0.##" NumberFormat="{x:Static g:Fmt.NumberFormat}"
+                                           MinWidth="0" VerticalContentAlignment="Center" AutomationProperties.Name="ITL in milliseconds"/>
+                            <TextBlock Grid.Column="4" Text="{Binding ServerLoad}" FontWeight="Bold" VerticalAlignment="Center"/>
+                            <TextBlock Grid.Column="5" Text="{Binding Verdict}" VerticalAlignment="Center"/>
+                          </Grid>
+                        </DataTemplate>
+                      </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                  </StackPanel>
+
+                  <ItemsControl Name="TourCalcInputs" ItemsSource="{Binding Inputs}" IsVisible="{Binding ShowInputs}" Margin="0,4,0,0">
+                    <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                  </ItemsControl>
+
+                  <!-- A benchmark handed in by the host app, for example Lab 5's sweep. -->
+                  <Border x:Name="MeasuredPanel" IsVisible="{Binding ShowMeasured}" Background="{DynamicResource PanelBrush}" BorderBrush="#76B900" BorderThickness="1" CornerRadius="8" Padding="14,8">
+                    <WrapPanel ItemSpacing="12" LineSpacing="6">
+                      <TextBlock Text="{Binding MeasuredText}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                      <Button x:Name="UseMeasuredButton" Classes="accent" Content="Use the measurement" Command="{Binding UseMeasuredCommand}" IsVisible="{Binding !MeasuredInUse}"
+                              ToolTip.Tip="Puts the measured value in &quot;One copy holds&quot;."/>
+                      <TextBlock Classes="label" Text="In use" IsVisible="{Binding MeasuredInUse}" VerticalAlignment="Center"/>
+                    </WrapPanel>
+                  </Border>
+
+                  <v:StepPicture x:Name="Picture" IsVisible="{Binding HasPicture}" Height="272" Sizing="{Binding Sizing}" Step="{Binding Step}" HideAnswer="{Binding Hidden}"/>
+
+                  <WrapPanel Name="TourCalcFormula">
+                    <Border Background="{Binding ResultBrush}" CornerRadius="8" Padding="16,7" Margin="0,3,6,3" VerticalAlignment="Center">
+                      <StackPanel>
+                        <TextBlock x:Name="ResultText" Text="{Binding Result}" Foreground="White" FontSize="25" FontWeight="Bold" HorizontalAlignment="Center"/>
+                        <TextBlock Text="{Binding Step.ResultName}" Foreground="White" FontSize="13" HorizontalAlignment="Center"/>
+                      </StackPanel>
+                    </Border>
+                    <TextBlock Text="=" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" Margin="4,0" IsVisible="{Binding Top.Length}"/>
+                    <StackPanel VerticalAlignment="Center">
+                      <ItemsControl ItemsSource="{Binding Top}" HorizontalAlignment="Center">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      </ItemsControl>
+                      <Border Height="3" Background="{DynamicResource SoftBrush}" IsVisible="{Binding HasBottom}" Margin="0,3"/>
+                      <ItemsControl ItemsSource="{Binding Bottom}" IsVisible="{Binding HasBottom}" HorizontalAlignment="Center">
+                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                      </ItemsControl>
+                    </StackPanel>
+                  </WrapPanel>
+
+                  <Border IsVisible="{Binding GuessArea}" Background="{DynamicResource PanelBrush}" BorderBrush="{DynamicResource LineBrush}" BorderThickness="1" CornerRadius="8" Padding="14,10">
+                    <StackPanel Spacing="8">
+                      <!-- Recall, first half: tap the pieces into the slots. -->
+                      <StackPanel IsVisible="{Binding IsRebuilding}" Spacing="8">
+                        <TextBlock Classes="label" Text="Pieces: some belong, two do not"/>
+                        <ItemsControl x:Name="RecallPool" ItemsSource="{Binding RecallPool}">
+                          <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel ItemSpacing="8" LineSpacing="8"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                          <ItemsControl.ItemTemplate>
+                            <DataTemplate x:DataType="vm:PoolPiece">
+                              <Button Classes="ghost piece" IsEnabled="{Binding Enabled}" Command="{Binding $parent[local:CalculatorView].ViewModel.PickPieceCommand}" CommandParameter="{Binding}"
+                                      AutomationProperties.Name="{Binding Name}">
+                                <Panel>
+                                  <TextBlock Text="{Binding Name}" IsVisible="{Binding !Wrong}" TextWrapping="NoWrap"/>
+                                  <TextBlock Text="{Binding Name}" IsVisible="{Binding Wrong}" TextWrapping="NoWrap" TextDecorations="Strikethrough" Foreground="{DynamicResource WarnBrush}"/>
+                                </Panel>
+                              </Button>
+                            </DataTemplate>
+                          </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                      </StackPanel>
+                      <!-- Guess first, or recall's second half: estimate the result. -->
+                      <WrapPanel IsVisible="{Binding CanGuess}" ItemSpacing="8" LineSpacing="8">
+                        <TextBlock Text="Your estimate:" VerticalAlignment="Center"/>
+                        <TextBox x:Name="GuessBox" Text="{Binding Guess}" Width="120" AutomationProperties.Name="Your estimate">
+                          <TextBox.KeyBindings><KeyBinding Gesture="Enter" Command="{Binding CheckGuessCommand}"/></TextBox.KeyBindings>
+                        </TextBox>
+                        <TextBlock Text="{Binding GuessUnit}" VerticalAlignment="Center"/>
+                        <Button Classes="accent" Content="Check" Command="{Binding CheckGuessCommand}"/>
+                        <Button x:Name="ShowMeButton" Classes="ghost" Content="Show me" Command="{Binding RevealCommand}"/>
+                      </WrapPanel>
+                      <DockPanel IsVisible="{Binding IsRebuilding}">
+                        <Button DockPanel.Dock="Right" Classes="ghost" Content="Show me" Command="{Binding RevealCommand}" VerticalAlignment="Top" Margin="10,0,0,0"
+                                ToolTip.Tip="Shows the formula and the result. The step stays dark on the hand."/>
+                        <TextBlock Text="{Binding GuessFeedback}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                      </DockPanel>
+                      <Panel IsVisible="{Binding !IsRebuilding}">
+                        <TextBlock x:Name="FeedbackText" Text="{Binding GuessFeedback}" FontWeight="SemiBold" IsVisible="{Binding GuessFeedback.Length}"/>
+                      </Panel>
+                    </StackPanel>
+                  </Border>
+                  <TextBlock Text="{Binding Verdict}" FontSize="16" Classes.warn="{Binding VerdictBad}"/>
+                </StackPanel>
+
+                <StackPanel IsVisible="{Binding IsAnswer}" Spacing="12">
+                  <TextBlock Classes="h2" Text="Say it like this"/>
+                  <ItemsControl ItemsSource="{Binding Answer}">
+                    <ItemsControl.ItemTemplate><DataTemplate x:DataType="x:String"><TextBlock Text="{Binding}" FontSize="18" Margin="0,0,0,9"/></DataTemplate></ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="CopyButton" Classes="accent" Content="Copy" Click="OnCopy" ToolTip.Tip="The answer, the five sentences and the assumptions, as Markdown."/>
+                    <Button x:Name="SaveButton" Classes="ghost" Content="Save as Markdown" Click="OnSave"/>
+                    <TextBlock x:Name="ExportStatus" VerticalAlignment="Center"/>
+                  </StackPanel>
+
+                  <TextBlock Classes="label" Text="Say it on one hand" Margin="0,10,0,0"/>
+                  <TextBlock Classes="soft" Text="Touch a finger as you start each sentence. They rewrite themselves when you change the scenario."/>
+                  <ItemsControl x:Name="HandSayList" ItemsSource="{Binding HandSay}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:FingerSentence">
+                        <Grid ColumnDefinitions="70,*" Margin="0,0,0,9">
+                          <TextBlock Text="{Binding Finger}" FontSize="19" FontWeight="Bold" Foreground="{DynamicResource GreenTextBrush}"/>
+                          <TextBlock Grid.Column="1" Text="{Binding Text}" FontSize="16"/>
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                  <StackPanel Orientation="Horizontal" Spacing="8">
+                    <Button x:Name="CopyHandButton" Classes="ghost" Content="Copy the five sentences" Click="OnCopyHand"/>
+                    <TextBlock x:Name="HandStatus" VerticalAlignment="Center"/>
+                  </StackPanel>
+
+                  <TextBlock Classes="label" Text="What it assumes" Margin="0,10,0,0"/>
+                  <TextBlock Text="{Binding Facts}" LineHeight="25"/>
+                </StackPanel>
+              </Panel>
+            </ScrollViewer>
+          </DockPanel>
+
+          <Border Name="TourCalcNotes" Grid.Column="2" Background="{DynamicResource PanelBrush}">
+            <ScrollViewer>
+              <Panel Margin="20,18">
+                <StackPanel IsVisible="{Binding IsStep}" Spacing="5">
+                  <TextBlock Classes="label" Text="The idea"/><TextBlock Text="{Binding Step.Idea}" Margin="0,0,0,12"/>
+                  <TextBlock Classes="label" Text="In your head"/><TextBlock Text="{Binding InYourHead}" Margin="0,0,0,12"/>
+                  <TextBlock Classes="label" Text="Units check"/><TextBlock Text="{Binding Step.UnitCheck}" Margin="0,0,0,12"/>
+                  <TextBlock Classes="label" Text="Trap"/><TextBlock Text="{Binding Step.Trap}" Margin="0,0,0,12"/>
+                  <TextBlock Classes="label" Text="Say it"/><TextBlock Text="{Binding Say}" Margin="0,0,0,12"/>
+                  <TextBlock Classes="label" Text="What each piece means" IsVisible="{Binding Pieces.Length}"/>
+                  <ItemsControl ItemsSource="{Binding Pieces}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate x:DataType="vm:PartViewModel">
+                        <StackPanel Margin="0,0,0,8"><TextBlock Text="{Binding Name}" FontWeight="SemiBold"/><TextBlock Text="{Binding Help}" FontSize="14" Classes="soft"/></StackPanel>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+                <StackPanel IsVisible="{Binding IsAnswer}" Spacing="5">
+                  <TextBlock Classes="label" Text="Before you finish"/>
+                  <TextBlock Text="Say it aloud once in under two minutes. Name the trade-off you made, and say which number you would measure instead of trusting."/>
+                </StackPanel>
+              </Panel>
+            </ScrollViewer>
+          </Border>
+        </Grid>
+      </Panel>
+    </DockPanel>
+  </ThemeVariantScope>
+</UserControl>

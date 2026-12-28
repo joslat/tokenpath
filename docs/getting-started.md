@@ -1,0 +1,109 @@
+# Getting started with Tokenpath
+
+From a Windows PC with an NVIDIA GPU to every page of Tokenpath working: about an hour, most of it downloads. Each part says how to check it worked. The app's **Setup** page checks the same things and offers a fix for most of them.
+
+## 1. What you need
+
+- Windows 10 (22H2) or Windows 11, with virtualisation enabled in the BIOS (WSL needs it).
+- An NVIDIA GPU with 8 GB or more, and a current Windows driver from nvidia.com. Nothing to install inside Linux: WSL shares the Windows driver.
+  - The labs are tested on an RTX 3070 (8 GB) with driver 560.94. vLLM 0.19.1 works with that; NIM containers (Lab 5) need driver 580 or later.
+  - On another card, set the memory bus width in Labs 2 and 5, and the bandwidth in Lab 2 (the defaults are the 3070's: 256 bits, 448 GB/s). Each value's help says where to find yours.
+- Free disk: about 40 GB on the drive that holds Ubuntu's disk (vLLM, models, the uv cache), plus about 20 GB on C: if you use Docker Desktop for Lab 5's NIM image.
+- An internet connection for the first downloads.
+
+## 2. WSL and Ubuntu 24.04
+
+In a Windows terminal (PowerShell):
+
+```powershell
+wsl --install -d Ubuntu-24.04
+```
+
+Restart if it asks, then open Ubuntu from the Start menu and create your Linux user. To check it worked:
+
+```powershell
+wsl -d Ubuntu-24.04 --exec nvidia-smi
+```
+
+It should print your GPU. If it says the command isn't found, update the Windows NVIDIA driver and run `wsl --update`.
+
+To use a distribution with another name, set the Windows user variable `INFERENCELABS_WSL_DISTRO` to its name.
+
+### If Ubuntu is slow to start
+
+Stock Ubuntu images under WSL can wait forever on two services, `snapd` and `landscape-client`. You notice it as a 20-second pause before the first command after a break, and as "Failed to start the systemd user session" in the output. Setup shows it as **Ubuntu's start-up: never finishes**. If you don't use snaps (`snap list` says none are installed), switch both off in an Ubuntu terminal:
+
+```bash
+sudo systemctl disable --now landscape-client.service snapd.service snapd.socket snapd.seeded.service
+```
+
+Then `wsl --shutdown` in Windows, and open Ubuntu again: it should answer in a second or two.
+
+## 3. The .NET 10 SDK
+
+Install it from https://dotnet.microsoft.com/download (the SDK, not only the runtime). To check: `dotnet --list-sdks` shows a line starting with `10.`.
+
+## 4. Keys
+
+You need two, both free:
+
+| Key | Where | Used by |
+|---|---|---|
+| NVIDIA API key (`nvapi-…`) | build.nvidia.com: sign in, then "Get API Key" | Lab 1's hosted model; NIM images in Lab 5 |
+| Hugging Face read token (`hf_…`) | huggingface.co, Settings, Access Tokens, a "Read" token | tokenizers and model downloads |
+
+Set them as **Windows user environment variables**: Start menu, "Edit environment variables for your account", New. Use the names `NVIDIA_API_KEY` and `HF_TOKEN` (the app also accepts `HUGGING_FACE_INFERENCE_LABS_READ` for the token). Don't paste keys into a chat or a command line. (Lab 1's **Set keys…** is the other way: it stores them in Ubuntu, readable only by you.)
+
+The app passes them into Ubuntu for each run itself. If you also want them in your own Ubuntu terminals, Setup has a "keys in a new Ubuntu terminal" check that explains the two lines it needs (`WSLENV` plus a block in `~/.bashrc` that exports `HF_TOKEN` and `NGC_API_KEY`).
+
+Some labs use gated models (Meta's Llama tokenizer, for example): request access on the model's Hugging Face page. Until it's approved, the labs use an ungated copy with the same tokenizer.
+
+## 5. Docker Desktop (Labs 5 and 9 only)
+
+Install Docker Desktop, then in Settings, Resources, WSL integration, switch on `Ubuntu-24.04`. To check: `docker version` in Ubuntu shows a Server section. Lab 5's `docker login nvcr.io` step is yours to run: the lab shows the command.
+
+## 6. Get the code and start the app
+
+```powershell
+git clone <this repository> tokenpath
+cd tokenpath
+.\start-labs.cmd
+```
+
+`start-labs.cmd` builds the app (about a minute the first time, seconds afterwards) and opens it. `start-labs calculator`, `start-labs observe` or `start-labs lab5` open a page directly. If it says the app is already open, use that window, or close it so the script can rebuild.
+
+## 7. First run: Start here, Setup, then Lab 1
+
+1. The app opens on **Start here**: what you'll learn, the route in four stages, and the lab to do next. It opens on **Setup** instead while something blocks Lab 1.
+2. On **Setup**, press **Check again** (local checks) or **Run all checks, online too** (also tests your keys). Red rows block the labs; each has a button or a command to fix it.
+3. Open **Lab 1**. Its card at the top says how long it takes and what it needs. Its steps 2 and 3 install `uv` (into `~/.local/bin`) and AIPerf (into `~/.venvs/inferencelabs`). You run them: read each command first, the chips explain every part.
+4. Steps 4–8 calibrate AIPerf against a small local mock server; the rest of Lab 1 benchmarks NVIDIA's hosted model. None of it needs the GPU.
+5. When you open the **Report** tab, it first asks three explain-it-back questions. Answer them, or skip them, and the report opens.
+
+## 8. Your GPU: vLLM
+
+Labs 2 to 5 and Observe's Live mode serve models on your GPU with vLLM.
+
+1. Install vLLM once: Lab 2's step "Install vLLM in its own venv", or **Install vLLM** on Observe's Road to Live (it runs the same step). It puts vLLM 0.19.1 in `~/.venvs/vllm`: a few minutes, about 11 GB on disk.
+2. Download the models: Lab 2's "Download the weights" step, or **Download** on Observe's Road to Live (Lab 5's check step).
+3. Before starting a server, close games, video and anything else that uses the GPU: vLLM only gets the memory Windows leaves free.
+
+## 9. Observe, live
+
+Open **Observe**. With no server it runs its simulator and says SIMULATED.
+
+1. On **Road to Live**, press **Start vLLM**. It runs Lab 5's server step (Qwen3-0.6B on port 8000) and takes about a minute to load. Observe switches to Live by itself when it answers.
+2. Pick 1, 4 or 16 agents and press **Run agents**. With 16, the queue forms: their prompts don't all fit in the KV cache at once.
+3. **Stop server** frees the GPU. A server started from any lab (Lab 2's, say) works too: press Live.
+
+## 10. When something goes wrong
+
+| What you see | What it means | What to do |
+|---|---|---|
+| Setup's WSL row is red, or the app says "WSL's service has failed (Wsl/Service/E_UNEXPECTED)" | WSL's Windows service is in a bad state | `wsl --shutdown` in a Windows terminal (it closes open Ubuntu windows), then run the checks again |
+| The first step after a pause takes 20 s; "Failed to start the systemd user session" in the output | Ubuntu's start-up never finishes (part 2) | Switch off `snapd` and `landscape-client` as shown in part 2 |
+| Downloads from Hugging Face, GitHub or NVIDIA hang inside Ubuntu | A network path problem between WSL and those sites (often the MTU) | `wsl --shutdown` and try again; if it repeats, `sudo ip link set dev eth0 mtu 1400` in Ubuntu (until the next restart) |
+| vLLM stops with "out of memory" or "No available memory for the cache blocks" | Another program holds GPU memory | Close it; Lab 5's `headroom` parameter leaves more for Windows |
+| Lab 5's NIM step says "skipped on this machine" | NIM images need driver 580 or later | Update the driver, or use the lab's vLLM path, which works without it |
+| Lab 5's disk check fails | Docker Desktop's disk is on C: | Free space on C:; Lab 5's last step removes the NIM image afterwards |
+| `start-labs` says the app is already open | The open copy locks the build output | Close it, then run `start-labs` again |

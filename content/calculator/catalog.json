@@ -1,0 +1,20 @@
+{
+  "models": [
+    { "name": "Llama 3.1 8B", "totalB": 8, "activeB": 8, "layers": 32, "kvHeads": 8, "headDim": 128, "hidden": 4096 },
+    { "name": "Llama 3.1 70B", "totalB": 70, "activeB": 70, "layers": 80, "kvHeads": 8, "headDim": 128, "hidden": 8192 },
+    { "name": "Llama 3.1 405B", "totalB": 405, "activeB": 405, "layers": 126, "kvHeads": 8, "headDim": 128, "hidden": 16384 },
+    { "name": "Qwen3 235B MoE (22B active)", "totalB": 235, "activeB": 22, "layers": 94, "kvHeads": 4, "headDim": 128, "hidden": 4096 },
+    { "name": "Qwen3 0.6B", "totalB": 0.6, "activeB": 0.6, "layers": 28, "kvHeads": 8, "headDim": 128, "hidden": 1024 },
+    { "name": "Qwen3 1.7B", "totalB": 1.7, "activeB": 1.7, "layers": 28, "kvHeads": 8, "headDim": 128, "hidden": 2048 },
+    { "name": "Qwen3 4B", "totalB": 4, "activeB": 4, "layers": 36, "kvHeads": 8, "headDim": 128, "hidden": 2560 }
+  ],
+  "gpus": [
+    { "name": "A100 80GB", "memoryGb": 80, "bandwidthGbs": 2040, "bf16Tflops": 312, "fp8Tflops": 0, "fp4Tflops": 0 },
+    { "name": "L40S", "memoryGb": 48, "bandwidthGbs": 864, "bf16Tflops": 362, "fp8Tflops": 733, "fp4Tflops": 0 },
+    { "name": "H100", "memoryGb": 80, "bandwidthGbs": 3350, "bf16Tflops": 989, "fp8Tflops": 1979, "fp4Tflops": 0 },
+    { "name": "H200", "memoryGb": 141, "bandwidthGbs": 4800, "bf16Tflops": 989, "fp8Tflops": 1979, "fp4Tflops": 0 },
+    { "name": "B200", "memoryGb": 180, "bandwidthGbs": 8000, "bf16Tflops": 2250, "fp8Tflops": 4500, "fp4Tflops": 9000 },
+    { "name": "B300", "memoryGb": 288, "bandwidthGbs": 8000, "bf16Tflops": 2250, "fp8Tflops": 4500, "fp4Tflops": 13500 },
+    { "name": "RTX 3070", "memoryGb": 8, "bandwidthGbs": 448, "bf16Tflops": 40.6, "fp8Tflops": 0, "fp4Tflops": 0 }
+  ]
+}

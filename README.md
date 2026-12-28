@@ -1,0 +1,202 @@
+<p align="center">
+  <img src="docs/brand/tokenpath-logo.png" width="560" alt="Tokenpath: LLM Inference Performance Lab">
+</p>
+
+<p align="center">
+  <b>Follow a token from prompt to GPU and back.</b><br>
+  Learn how LLMs are served, what makes them fast, and how NVIDIA's serving stack fits together: measured on your own GPU where one GPU can show it, predicted or simulated where it can't.
+</p>
+
+<table>
+  <tr>
+    <td align="center"><a href="docs/tour/labs.md"><img src="docs/tour/img/hero-labs.png" height="220" alt="A lab step: the command explained chip by chip, live output and bubbles"></a></td>
+    <td align="center"><a href="docs/tour/calculator.md"><img src="docs/tour/img/hero-calculator.png" height="220" alt="The Calculator: eleven sizing formulas on one hand"></a></td>
+    <td align="center"><a href="docs/tour/observe.md"><img src="docs/tour/img/hero-observe.png" height="220" alt="Observe: the serving stack, layer by layer"></a></td>
+  </tr>
+  <tr>
+    <td align="center"><b><a href="docs/tour/labs.md">Nine labs</a></b><br>predict · measure · explain</td>
+    <td align="center"><b><a href="docs/tour/calculator.md">Calculator</a></b><br>traffic in, GPUs out</td>
+    <td align="center"><b><a href="docs/tour/observe.md">Observe</a></b><br>watch the server work</td>
+  </tr>
+</table>
+
+**Three steps to start:**
+1. Install WSL, the .NET 10 SDK and two free keys.
+2. Clone this repo and run `.\start-labs.cmd` in its folder.
+3. Follow **Start here**.
+
+[**Quickstart**](docs/quickstart.md) · [**Tour of the app**](docs/tour/README.md) · [Full setup guide](docs/getting-started.md)
+
+Labs 2–5 run on one consumer NVIDIA GPU with 8 GB; Lab 1 uses NVIDIA's free hosted endpoint; Labs 6–9 need no GPU. No rented GPUs.
+
+> Tokenpath is an independent learning project. It is not affiliated with, sponsored or endorsed by NVIDIA. NVIDIA, NIM, Dynamo, TensorRT-LLM and AIPerf are trademarks of NVIDIA Corporation. The labs use these tools only as any developer can: free downloads, open-source code and the free tier of build.nvidia.com.
+
+## What you'll learn
+
+| Thread | What you learn | Where |
+|---|---|---|
+| **How inference works** | Prefill and decode. Why decode is bound by memory bandwidth. The KV cache, continuous batching, and TTFT, ITL and throughput. Where the throughput–latency curve bends (the knee). | Labs 1, 2, 5 · Observe |
+| **Performance techniques** | Prefix caching. Speculative decoding (EAGLE-3 and n-gram). 4-bit weights. Tensor parallelism vs replicas. Disaggregated prefill and decode. KV-aware routing. | Labs 2–4, 6–8 |
+| **Sizing and cost** | Turning a customer's traffic into GPUs, replicas, servers and cost per million tokens, from numbers you measured yourself | Calculator · Lab 5 |
+| **NVIDIA's serving stack** | AIPerf for benchmarking. build.nvidia.com's hosted endpoints. NIM containers and their profiles. The GPU's path through the Windows driver, WSL 2 and the container toolkit. AIConfigurator for planning. Dynamo's KV-aware router and its mocker. The GPU and NIM Operators on Kubernetes. | Labs 1, 5–9 · Observe |
+
+The techniques carry over to any serving engine. NVIDIA's stack is the toolbox and the map:
+- **vLLM** serves the models.
+- **AIPerf, AIConfigurator and Dynamo** are NVIDIA's open-source projects.
+- **NIM images** come from NVIDIA's registry, using your free key.
+
+## How it teaches: predict, measure, explain
+
+- **Read before you run.** Every command is split into chips, and hovering one tells you what that part does.
+- **Predict first.** Each measured step asks for your guess. The report puts it beside the measurement.
+- **Learn while it runs.** Each step runs in WSL with its output live on screen. Bubbles appear as the output arrives, pointing at the lines that matter.
+- **Explain it back.** Before a lab's report opens, three questions ask you to explain what you just measured, in your own words. Then you see what a good answer covers, beside your answer and your number. Nothing is graded: it's a self-check, and you can skip it.
+- **Explain it after.** Each report ends with a one-sentence summary filled with your numbers, and what the run can't tell you (GPU type, capacity or cost, say).
+- **Honest about what's real.** Labs 1 to 5 measure a real server: NVIDIA's hosted one in Lab 1, your own GPU in Labs 2 to 5. Labs 6 to 8 are predictions and simulations, and their reports say so wherever a number appears.
+
+## Who it's for
+
+- Engineers who serve LLMs, or are about to.
+- Anyone moving into inference or performance engineering.
+- Students who want to see the numbers behind the papers.
+
+The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more works once you change two values: see [What you need](#what-you-need).
+
+## What's inside
+
+| Page | What it does | |
+|---|---|---|
+| **Start here** | The route in four stages, a map of the token's path, and your next lab | [tour](docs/tour/start-here.md) |
+| **Setup** | Checks WSL, the GPU, your keys and the tools, with a fix for each | [tour](docs/tour/setup.md) |
+| **Labs** | Commands explained chip by chip, live output with bubbles, predictions, explain-it-back questions and a report | [tour](docs/tour/labs.md) |
+| **Calculator** | A customer's traffic turned into GPUs, servers and cost per million tokens, one formula at a time | [tour](docs/tour/calculator.md) |
+| **Observe** | An agent beside the server it calls: live from a vLLM or NIM server's `/metrics`, or simulated. Record a run and replay it slowly, with narration | [tour](docs/tour/observe.md) |
+
+**Nine labs**, each with steps, predictions and a visual report:
+
+| Lab | What you learn | Runs on |
+|---|---|---|
+| 1. Benchmark a hosted endpoint with AIPerf | Every AIPerf metric, network floor vs prefill, run-to-run noise | build.nvidia.com, free tier |
+| 2. Decode floor and the throughput–latency curve | Why decode is bandwidth-bound; fit ITL against model size, a 4-bit AWQ model included; find the knee | Your GPU, vLLM |
+| 3. Prefix caching for agents | What a shared system prompt saves in TTFT, and when it stops saving | Your GPU, vLLM |
+| 4. Speculative decoding: EAGLE-3 and n-gram | Acceptance length, and why the speed-up fades under load | Your GPU, vLLM |
+| 5. Your own NIM, one layer at a time | Nine stations from the Windows driver up to AIPerf: WSL 2, the container toolkit, NGC keys, NIM profiles, the KV cache, TTFT vs ITL, the knee | Your GPU, Docker Desktop |
+| 6. Multi-GPU on paper: AIConfigurator | TP, PP and disaggregation, predicted for H100-class GPUs | CPU (predicted) |
+| 7. Multi-GPU in simulation: Dynamo mocker, KV-aware routing | Routing on KV-cache overlap, without a GPU | CPU (simulated) |
+| 8. TP2 or two replicas? Predicted, then simulated | The latency vs throughput trade of tensor parallelism | CPU (simulated) |
+| 9. The cloud-native way: Kubernetes, CPU only | The objects a GPU cluster would use, and NVIDIA's GPU and NIM Operators, on a local kind cluster | CPU, Docker |
+
+## What you need
+
+**Setting it up for the first time?** The [quickstart](docs/quickstart.md) gets you to your first measurement; [docs/getting-started.md](docs/getting-started.md) has every detail: WSL and Ubuntu, the GPU, keys, the first run, vLLM, Observe live, and what to do when something goes wrong.
+
+- Windows 10 or 11 with WSL 2 and Ubuntu 24.04
+- An NVIDIA GPU with 8 GB or more and a current Windows driver. **The labs are tested on an RTX 3070 (8 GB)** with driver 560.94; NIM in Lab 5 needs driver 580 or later and says so before downloading anything.
+  - **On another card,** change two values before you predict: the **memory bus width** in Labs 2 and 5 (on the card's spec sheet; nvidia-smi doesn't report it), and the **memory bandwidth** in Lab 2 (its step 1 works it out from your memory clock and that bus width). The help next to each value says where to look. The defaults are the 3070's: 256 bits and 448 GB/s.
+- The [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- Docker Desktop with WSL integration, for Labs 5 and 9
+- A free API key from [build.nvidia.com](https://build.nvidia.com) (Lab 1, and NIM images in Lab 5)
+- A Hugging Face read token (model downloads and tokenizers)
+
+The labs install their own Python tools (uv, AIPerf, vLLM and others) into virtual environments in your Ubuntu home folder, as steps you run and can read first.
+
+## Keys
+
+Set them as Windows user environment variables. Never paste them into a terminal or a chat (Lab 1's **Set keys…** is the other way: it stores them in Ubuntu, readable only by you):
+
+| Variable | Holds |
+|---|---|
+| `NVIDIA_API_KEY` | The build.nvidia.com key (`nvapi-…`). The app also passes it into WSL as `NGC_API_KEY`. |
+| `HF_TOKEN` | The Hugging Face token (`hf_…`). `HUGGING_FACE_INFERENCE_LABS_READ` works as an alias. |
+
+The app passes them into WSL for each run through the environment, and never writes them into a command or a log: a lab command reads them from the environment (`$NVIDIA_API_KEY`), and AIPerf redacts them in its own logs. The only file they're written to is the one **Set keys…** creates if you use it: `~/.inferencelabs.env` in Ubuntu, readable only by you. The Setup page checks them by length, prefix and HTTP status, without showing them.
+
+## Run it
+
+Double-click `start-labs.cmd`, or run it from a terminal in the repo folder. It builds the app if anything changed (about a minute the first time, seconds after that), then opens it. Give it a page to open there directly:
+
+```bat
+start-labs                 :: Start here (Setup first while something blocks Lab 1)
+start-labs calculator      :: the Calculator
+start-labs observe         :: Observe
+start-labs lab5            :: any lab, lab1 to lab9
+```
+
+In PowerShell, type `.\start-labs.cmd`. `dotnet run --project src/InferenceLabs` works too.
+
+Start here shows the route and the lab to do next. Lab 1 needs only the hosted endpoint; Labs 2 to 5 need your GPU. Close games and video before a GPU lab, because vLLM gets only the GPU memory Windows leaves free.
+
+Your runs and notebooks go to `runs/`, which git ignores: they're measurements from your machine.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| `src/InferenceLabs` | The app: lab views, the WSL runner, reports |
+| `src/InferenceLabs.Calculator`, `src/InferenceSizer.Core` | The Calculator page and its formulas (no UI dependencies) |
+| `src/InferenceLabs.Observatory` | The Observe page: event model, metric pollers, the stack and agent views, recording, replay and narration |
+| `content/labs/labN.json` | Each lab's sections, steps, commands, annotations, bubbles, predictions and report. Generated, don't edit by hand |
+| `content/glossary.json` | Terms, flags and command words explained on hover |
+| `content/guide.json` | The learning route: the Start page's text, the map, the four stages, and per lab its time, needs, outcome, pointers and explain-it-back questions. Checked by `tools/labgen/guidecheck.py` |
+| `content/walkthroughs` | The guided tours (**? Tour** or F1), one file per page: each stop names the part it frames. The tests check every name exists |
+| `content/observe` | Observe's narration cards (`narration.json`, with the rules for when each appears) and a recorded live run (`sample-session.jsonl`) |
+| `content/lab5`, `content/k8s`, … | Small scripts and manifests that steps run |
+| `tools/labgen` | One generator per lab from Lab 2 on (`make_labN.py`; Lab 1 is edited in `content/labs/lab1.json` directly), shared helpers, `chipcheck.py` and `guidecheck.py` |
+| `tools/verify` | The harness that runs a lab's steps exactly as the app wraps them |
+| `tools/docshots` | Renders the docs' screenshots from the app, with their numbered marks |
+| `docs/quickstart.md`, `docs/tour/` | The quickstart, and a visual tour of each page (screenshots in `docs/tour/img`) |
+| `docs/getting-started.md` | Setting up from scratch, and fixes for the problems you're likely to meet |
+| `docs/lab-review.md`, `docs/observe-review.md`, `docs/guide-review.md` | Independent reviews of the labs, of Observe and of the learning route, with the resolution of each finding |
+| `docs/brand` | The logo: the mark as SVG, the header image, the social preview (1280 × 640) and a 256 px icon |
+
+The project and namespace names (`InferenceLabs.*`) are from before the name Tokenpath, and stay as they are.
+
+## Changing a lab
+
+1. Edit `tools/labgen/make_labN.py` (Lab 5's stations are in `lab5_stations.py`; Lab 1 has no generator: edit `content/labs/lab1.json`).
+2. Regenerate: `python tools/labgen/make_labN.py` (Lab 2 takes its output path: `python tools/labgen/make_lab2.py content/labs/lab2.json`).
+3. Check that every annotation matches a chip and every chip is explained: `python tools/labgen/chipcheck.py content/labs/labN.json content/glossary.json`. No output means clean.
+4. If you renamed a step or a value, or changed what a lab needs, update its entry in `content/guide.json` and run `python tools/labgen/guidecheck.py`. It checks that every pointer, need and question still names a step or value that exists.
+5. Run the steps the way the app does: `python tools/verify/run_app.py content/labs/labN.json /tmp/ilv ':step1,step2' > run.sh`, then run `run.sh` inside Ubuntu. `--sub ~/.venvs/vllm=/tmp/test-venv` points a step at a test environment, so your own is never touched.
+
+A step that decides not to run on a machine (a NIM on a driver that's too old, say) exits with code 86. The app then shows it as skipped rather than failed.
+
+## Tests
+
+```bash
+dotnet test inference-labs.slnx
+```
+
+This runs three sets of tests, and none of them needs a GPU:
+- the app's own: the learning route against the labs, progress, needs and the explain-it-back gate;
+- the Calculator's formula and guide tests;
+- the screenshot tool's scrub: `python -m unittest tools/docshots/test_make_shots.py`;
+- the Observe page's parser, simulator, agent and rendering tests. To check Observe against a real server, start one (Lab 5's vLLM step, for example) and set `OBSERVE_LIVE=http://127.0.0.1:8000` before `dotnet test`. Its frames are saved to `OBSERVE_SHOTS`, or your temp folder.
+
+## The logo
+
+The mark is a path that runs down through the stack's layers to the GPU and back up as an arrow: an orange bead goes down (the prompt) and a blue one comes back (a token), the colours Observe uses for both. It's drawn in code (`src/InferenceLabs/Views/AppIcon.cs`), so the app icon, the header image and the social preview all come from one drawing:
+
+```bash
+src/InferenceLabs/bin/Debug/net10.0/InferenceLabs.exe --render-icon <folder>
+```
+
+That writes `app.ico` (copy it to `src/InferenceLabs/Assets`), the icon PNGs, `tokenpath-logo.png` and `tokenpath-social.png`. `docs/brand/tokenpath-mark.svg` is the same drawing by hand, with the same coordinates: change both together.
+
+## The docs' screenshots
+
+Every picture in `docs/tour/img` comes from the app itself, rendered off screen, with numbered marks drawn where the app says each part sits:
+
+```bash
+python tools/docshots/make_shots.py --runs <a runs folder>
+```
+
+Build first (`dotnet build src/InferenceLabs`): the shots use the Debug build. Observe's pictures show its simulator, whatever runs on your machine, except `observe-replay`, which replays the recorded live run in `content/observe/sample-session.jsonl`.
+
+`tools/docshots/shots.json` lists the shots: the page, the window size, and each mark's target and label. The script copies the runs first and scrubs user names and the repo's own path from the copy; it stops if any remain. Your `runs/` folder is never changed. It needs Pillow (`pip install pillow`).
+
+## Licence
+
+[Apache License 2.0](LICENSE). Contributions are accepted under the same licence (its section 5), and it grants no rights to the Tokenpath name (section 6).
+
+Observe draws its text in Inter, from the `Avalonia.Fonts.Inter` package (SIL Open Font License 1.1); the repo carries no font files.

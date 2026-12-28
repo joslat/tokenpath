@@ -1,0 +1,33 @@
+# Observe
+
+An agent on the left, the server it calls on the right: requests go down, tokens come back up.
+
+<img src="img/observe.png" width="900" alt="Observe with 16 agents">
+
+1. **Live or simulated:** the endpoint, and 1, 4 or 16 agents. With no server it runs a model of one, and says SIMULATED.
+2. **Road to Live:** each step to a live server: WSL, start-up, GPU, uv, vLLM, model, server. The next one is lit, with its button.
+3. **The agent:** plan → tool → answer for each agent, and where its time went.
+4. **The server, layer by layer:** from AIPerf down to GPU memory. Watch the queue, the running batch and the KV cache.
+5. **Live numbers:** tokens per second, requests, the KV cache (the GPU memory that holds each request's context), TTFT (time to first token) and prefix-cache hits, from the server's `/metrics` (here, from the simulator).
+
+<img src="img/hero-observe.png" width="600" alt="The engine close up: waiting queue, running batch and KV cache">
+
+With 16 agents the batch fills and the KV cache climbs. When a step's token budget or the KV cache can't take a new request, it waits in the queue: the replay below caught 7 waiting at only 44% KV, so it was the token budget, not memory, holding them back while 16 long prompts were prefilled.
+
+## Replay a run, slowly, with narration
+
+<img src="img/observe-replay.png" width="900" alt="A recorded live run replayed, held on the narration card 'A queue forms'">
+
+A real run: 16 agents against vLLM on an RTX 3070, recorded with **● Record** and played back from **Replay ▾**.
+
+- **¼× ½× 1×:** how fast it plays. **Pause** holds the frame.
+- **Narrate:** cards explain what just happened, next to the part it happened in. The important ones hold the replay until you press **Continue ▸**.
+- Your own recordings go to `runs/observe/sessions/`. The app ships with this one, so the replay works without a GPU.
+
+## A guided tour
+
+<img src="img/walkthrough.png" width="900" alt="The walkthrough card on Observe's queue and batch">
+
+Press **? Tour** (or F1) on any page. A card frames each part in turn: **← Back**, **Next →**, Esc to close.
+
+[← Calculator](calculator.md) · [Tour](README.md)

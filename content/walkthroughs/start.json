@@ -1,0 +1,57 @@
+{
+  "page": "start",
+  "title": "Tokenpath",
+  "steps": [
+    {
+      "target": "TourStartHero",
+      "title": "Follow a token",
+      "text": "From your prompt down to the GPU and back: what sets its speed, and how NVIDIA's serving stack fits together. In every lab you predict a number, measure it, then explain the gap.",
+      "place": "below"
+    },
+    {
+      "target": "TourStartNext",
+      "title": "Your next lab",
+      "text": "One button, always the next thing to do.",
+      "place": "below"
+    },
+    {
+      "target": "TourStage_measure",
+      "title": "The route",
+      "text": "Four stages, in order. Each card shows a lab's time, what's real in it, and what it still needs.",
+      "place": "above"
+    },
+    {
+      "target": "TourStartMap",
+      "title": "The map",
+      "text": "The token's path, layer by layer, with each lab pinned to the layers it works on. The colour says real, predicted or simulated.",
+      "place": "above"
+    },
+    {
+      "target": "TourNav",
+      "title": "The sidebar",
+      "text": "Start here, three tools, then nine labs in four stages. A ✓ means done; a lab not done yet shows its number.",
+      "place": "right"
+    },
+    {
+      "target": [
+        "TourNavSetup",
+        "TourNavObserve"
+      ],
+      "title": "Three tools",
+      "text": "**Setup** checks your PC. The **Calculator** sizes a service, one formula at a time. **Observe** watches an agent and the server it calls.",
+      "place": "right"
+    },
+    {
+      "target": "TourStatus",
+      "title": "Status",
+      "text": "WSL, your keys and the last check, at a glance. Click any chip to open Setup.",
+      "place": "below"
+    },
+    {
+      "target": "TourHelp",
+      "title": "A tour on every page",
+      "text": "This button, or F1, starts the tour of whichever page you're on: Setup, every lab, the Calculator and Observe.",
+      "place": "below"
+    }
+  ]
+}

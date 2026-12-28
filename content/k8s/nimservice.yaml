@@ -1,0 +1,32 @@
+# Lab 9: a NIMService, the NIM Operator's way to run a NIM. Fields as in NIM Operator 3.1 (check with: kubectl explain nimservice.spec).
+# On a GPU cluster with the GPU Operator installed, this becomes a Deployment, a Service and a PVC (and an HPA when scale.enabled is true).
+# On your CPU-only kind cluster it stays Pending, because no node advertises nvidia.com/gpu: that's the point of the step.
+apiVersion: apps.nvidia.com/v1alpha1
+kind: NIMService
+metadata:
+  name: llama-8b
+spec:
+  image:
+    repository: nvcr.io/nim/meta/llama-3.1-8b-instruct
+    tag: latest
+    pullPolicy: IfNotPresent
+    pullSecrets: [ngc-secret]          # a docker-registry secret for nvcr.io (not created here)
+  authSecret: ngc-api-secret           # holds NGC_API_KEY for the model download (not created here)
+  storage:
+    pvc:                               # where the weights go; a NIMCache would pre-download them instead
+      create: true
+      size: 50Gi
+      volumeAccessMode: ReadWriteOnce
+  replicas: 1
+  resources:
+    limits:
+      nvidia.com/gpu: 1                # the GPU Operator's device plugin advertises this resource on GPU nodes
+  expose:
+    service:
+      type: ClusterIP
+      port: 8000
+  scale:                               # autoscaling: an HPA between 1 and 4 replicas
+    enabled: false                     # needs a metrics pipeline (Prometheus + adapter) to scale on queue depth
+    hpa:
+      minReplicas: 1
+      maxReplicas: 4

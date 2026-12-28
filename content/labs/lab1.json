@@ -1,0 +1,574 @@
+{
+  "id": "lab1",
+  "number": 1,
+  "status": "ready",
+  "title": "Benchmark a hosted endpoint with AIPerf",
+  "tags": [
+    "Free",
+    "About 1 hour",
+    "Any laptop, no GPU"
+  ],
+  "why": "Learn the tool NVIDIA uses for benchmarking ([[AIPerf]], the successor to GenAI-Perf) and read [[TTFT]], [[ITL]] and [[throughput]] off a real report. The endpoint is shared and sits across the internet, so the numbers teach you the metrics, not capacity.\n\nThe route: set up your bench, **calibrate the instrument** against a [[mock server|fake server]] whose physics you set, then measure the real endpoint one variable at a time. In every step: write your prediction, run, explain the gap. [[prefill|Prefill]] shows up in TTFT, [[decode]] in ITL: the whole lab is that one idea.",
+  "rateLimitRpm": 40,
+  "params": [
+    {
+      "id": "model",
+      "label": "Hosted model",
+      "default": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "help": "Model id on build.nvidia.com. Lab 1 was written for meta/llama-3.1-8b-instruct, retired on 26 Aug 2026 (HTTP 410). This hybrid MoE (30B total, 3B active per token) answers on the free tier. Setup's online check tells you whether a model answers for your account."
+    },
+    {
+      "id": "tokenizer",
+      "label": "Tokenizer",
+      "default": "nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-NVFP4",
+      "help": "The model's own tokenizer on Hugging Face (public). AIPerf counts tokens with it; a tokenizer that doesn't match the model makes every per-token number wrong."
+    },
+    {
+      "id": "url",
+      "label": "Endpoint",
+      "default": "https://integrate.api.nvidia.com",
+      "help": "Base URL of the hosted API. AIPerf appends /v1/chat/completions."
+    },
+    {
+      "id": "mock_port",
+      "label": "Mock port",
+      "default": "8765",
+      "help": "Port for the calibration server inside WSL."
+    },
+    {
+      "id": "moe_model",
+      "label": "Comparison model",
+      "default": "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      "help": "For the optional last step: a bigger MoE from the same family, 120B in total and about 12B active per token."
+    },
+    {
+      "id": "moe_tokenizer",
+      "label": "Comparison tokenizer",
+      "default": "nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-NVFP4",
+      "help": "The comparison model's tokenizer on Hugging Face (public)."
+    }
+  ],
+  "sections": [
+    {
+      "title": "Set up your bench",
+      "intro": "Everything runs in your [[WSL]] Ubuntu. Nothing here touches the hosted endpoint, and none of it needs sudo.",
+      "steps": [
+        {
+          "id": "prereq",
+          "title": "Check what Ubuntu already has",
+          "kind": "setup",
+          "explain": "AIPerf needs Python 3.11 to 3.13. Ubuntu ships Python without **ensurepip**, so the lab's `python -m venv` would fail here. We'll use [[uv]] instead: it builds the [[venv]] without ensurepip and installs about ten times faster than pip.",
+          "watch": "Four answers: the Python version, whether ensurepip exists, whether uv is installed, and how many CPU cores AIPerf can use for its workers.",
+          "command": "python3 --version\npython3 -c 'import ensurepip' 2>/dev/null && echo 'ensurepip: ok' || echo 'ensurepip: missing'\ncommand -v uv || echo 'uv: not installed yet'\nnproc",
+          "annotations": {
+            "2>/dev/null": "Throw away the error text. Without ensurepip, Python prints a traceback; we only want the ok/missing answer that follows.",
+            "'ensurepip: missing'": "Expected on Ubuntu. The fix would be sudo apt install python3.12-venv; uv avoids it.",
+            "-c 'import ensurepip'": "Try to import the module python -m venv needs to bootstrap pip.",
+            "-v": "command -v prints where a program is, or fails if it isn't installed.",
+            "'ensurepip: ok'": "Printed if the import worked.",
+            "'uv: not installed yet'": "Printed if uv isn't on the PATH yet: step 2 installs it."
+          },
+          "bubbles": [
+            {
+              "pattern": "Python 3\\.(1[1-3])\\.\\d+",
+              "kind": "success",
+              "title": "Python 3.{1}: in range",
+              "text": "Inside AIPerf's 3.11–3.13 window."
+            },
+            {
+              "pattern": "ensurepip: missing",
+              "kind": "insight",
+              "title": "As expected: no ensurepip",
+              "text": "python3 -m venv would fail here. uv creates venvs without it, with no sudo."
+            },
+            {
+              "pattern": "uv: not installed",
+              "kind": "info",
+              "title": "uv comes next",
+              "text": "The next step installs it into ~/.local/bin."
+            },
+            {
+              "pattern": "^(\\d+)$",
+              "kind": "info",
+              "title": "{1} CPU cores",
+              "text": "AIPerf starts up to min(concurrency, 0.75 × cores − 1) worker processes. Plenty for these runs."
+            }
+          ]
+        },
+        {
+          "id": "uv",
+          "title": "Install uv",
+          "kind": "setup",
+          "explain": "Downloads Astral's installer and runs it. It puts a single `uv` binary in ~/.local/bin: no sudo, nothing system-wide. It also adds one line to your shell profile so uv is on PATH in your own terminals; the app sets PATH itself, so it doesn't need that line. Piping a script into `sh` means trusting where it comes from; this is Astral's official installer.",
+          "watch": "The installer reports where it put uv and whether ~/.local/bin is on your PATH. The app adds it to the PATH for every step anyway.",
+          "command": "curl -LsSf https://astral.sh/uv/install.sh | sh",
+          "bubbles": [
+            {
+              "pattern": "(?i)installing to (.+)",
+              "kind": "info",
+              "title": "Installing to {1}",
+              "text": "One static binary, plus uvx."
+            },
+            {
+              "pattern": "(?i)everything's installed",
+              "kind": "success",
+              "title": "uv installed",
+              "text": "Next: the venv and AIPerf."
+            }
+          ],
+          "annotations": {}
+        },
+        {
+          "id": "venv",
+          "title": "Create the lab venv and install AIPerf",
+          "kind": "setup",
+          "explain": "A [[venv]] keeps AIPerf's ~150 dependencies away from Ubuntu's own Python. It lives in your Linux home (a fast disk). Results go to this repo's runs folder, so you can open them from Windows. From now on the app activates this venv before every step.",
+          "watch": "uv downloads a Python 3.12 if it needs to, resolves the dependency tree, then installs. Expect a minute; pip would take several.",
+          "command": "uv venv ~/.venvs/inferencelabs --python 3.12\nuv pip install --python ~/.venvs/inferencelabs/bin/python aiperf\n~/.venvs/inferencelabs/bin/aiperf --version",
+          "annotations": {
+            "~/.venvs/inferencelabs": "The venv folder in your Linux home. The app sources its bin/activate before every step.",
+            "aiperf": "The package to install: NVIDIA AIPerf from PyPI.",
+            "--python 3.12": "Same Python as Ubuntu's; uv reuses it rather than downloading one.",
+            "~/.venvs/inferencelabs/bin/aiperf": "The aiperf just installed, called by its full path: the venv isn't activated inside this step."
+          },
+          "bubbles": [
+            {
+              "pattern": "Using CPython (3\\.\\d+\\.\\d+)",
+              "kind": "info",
+              "title": "CPython {1}",
+              "text": "uv picked this interpreter for the venv."
+            },
+            {
+              "pattern": "Resolved (\\d+) packages",
+              "kind": "insight",
+              "title": "{1} packages resolved",
+              "text": "AIPerf pulls in transformers (tokenizers), pandas, plotly (for aiperf plot), pyzmq (its services talk over ZMQ) and aiohttp (the HTTP client that times your tokens)."
+            },
+            {
+              "pattern": "Installed (\\d+) packages in (\\S+)",
+              "kind": "success",
+              "title": "{1} packages in {2}",
+              "text": "That's uv's speed: a parallel resolver and a global cache."
+            },
+            {
+              "pattern": "^(\\d+\\.\\d+\\.\\d+)$",
+              "kind": "success",
+              "title": "AIPerf {1} ready",
+              "text": "The rest of the lab uses this version. Its flags change quickly between releases; this app was checked against 0.15."
+            }
+          ]
+        },
+        {
+          "id": "keys",
+          "title": "Give the app your keys",
+          "kind": "keys",
+          "explain": "Two ways, either is fine. **Windows user environment variables** NVIDIA_API_KEY and HF_TOKEN: [[WSL]] doesn't inherit Windows variables, so the app passes them in for each run through WSLENV, under private names that the preamble turns back into NVIDIA_API_KEY and HF_TOKEN. Or **Set keys…**, which writes them to ~/.inferencelabs.env in WSL, readable only by you (chmod 600). If both exist, the Windows variable wins. HF_TOKEN lets AIPerf download gated tokenizers (Meta's Llama, for example); Lab 1's Nemotron tokenizer is public. The app never shows either, and AIPerf redacts the key in its output: we checked, it writes \"api_key\": \"<redacted>\".",
+          "watch": "Green dots for both, then you're ready for the hosted steps. Calibration (next section) needs neither.",
+          "annotations": {}
+        }
+      ]
+    },
+    {
+      "title": "Calibrate the instrument (free, local)",
+      "intro": "Before you measure something unknown, measure something known. The [[mock server]] has physics you set: 40 ms fixed overhead, 20,000 prompt tokens per second of prefill, 8 ms per output token, +8% per extra user. If AIPerf gives those numbers back, you can trust it on the real endpoint.\n\nWhile this app was being built, the first mock server delivered every token in one burst at the end, and AIPerf faithfully reported an ITL of 0.1 ms. A setup bug that produces a believable wrong number is exactly what [[calibration]] catches.",
+      "steps": [
+        {
+          "id": "mock",
+          "title": "Start the mock server",
+          "kind": "service",
+          "readyPattern": "listening on",
+          "explain": "Runs in the background until you stop it. It speaks the same OpenAI chat API as a NIM, [[streaming|streams]] one token per [[SSE]] event and counts tokens with the same tokenizer as AIPerf's builtin, so client and server agree on lengths.",
+          "watch": "It prints its physics, the ground truth you'll check AIPerf against, then 'listening on'.",
+          "command": "python3 tools/mock_llm_server.py --port {{mock_port}} --base-ms 40 --prefill-tok-per-s 20000 --itl-ms 8 --batch-slope 0.08",
+          "bubbles": [
+            {
+              "pattern": "tiktoken o200k_base",
+              "kind": "success",
+              "title": "Tokenizers match",
+              "text": "Server and AIPerf (--tokenizer builtin) count tokens the same way, so the tokenizer check should be perfect."
+            },
+            {
+              "pattern": "len/4 approximation",
+              "kind": "warn",
+              "title": "Approximate token counts",
+              "text": "tiktoken isn't available, so the venv probably isn't active. Run the setup steps first."
+            },
+            {
+              "pattern": "listening on (\\S+)",
+              "kind": "success",
+              "title": "Ready on {1}",
+              "text": "Leave it running for the calibration steps below."
+            }
+          ],
+          "annotations": {}
+        },
+        {
+          "id": "cal-500",
+          "title": "Calibration A: 500-token prompts",
+          "kind": "local",
+          "target": "mock",
+          "aiperf": true,
+          "explain": "You know the truth here, so predict exactly. [[TTFT]] = 40 ms + 500 tokens ÷ 20,000 tokens/s. [[ITL]] = 8 ms at one user. `ignore_eos:true` makes every answer exactly 50 tokens.",
+          "watch": "The TTFT and ITL rows near the end. Then compare them with your predictions on the right.",
+          "after": "Measured above the truth by a millisecond or two? That's process and timer overhead: your instrument's own error bar.",
+          "command": "aiperf profile --model mock-llm --url http://127.0.0.1:{{mock_port}} --endpoint-type chat --streaming --tokenizer builtin --isl 500 --osl 50 --extra-inputs ignore_eos:true --concurrency 1 --request-count 8 --ui simple --artifact-dir {{run_dir}}",
+          "annotations": {
+            "--isl 500": "500 prompt tokens: 25 ms of prefill at 20,000 tokens/s.",
+            "--osl 50": "50 output tokens: 49 gaps of ~8 ms each.",
+            "--concurrency 1": "One user at a time: no queueing, no batching. Pure physics.",
+            "--request-count 8": "Eight requests: enough for a stable p50 against a quiet local server."
+          }
+        },
+        {
+          "id": "cal-4000",
+          "title": "Calibration B: 4,000-token prompts",
+          "kind": "local",
+          "target": "mock",
+          "aiperf": true,
+          "explain": "Only the prompt length changes. Predict TTFT from the same formula; ITL should not move. Two points give the [[linear fit|line]] the report draws: its intercept should come back as ~40 ms and its slope as ~0.05 ms per token.",
+          "watch": "TTFT should jump by about 175 ms; ITL should stay where it was.",
+          "after": "This is prefill versus decode in one picture: a longer prompt costs time before the first token, not between tokens.",
+          "command": "aiperf profile --model mock-llm --url http://127.0.0.1:{{mock_port}} --endpoint-type chat --streaming --tokenizer builtin --isl 4000 --osl 50 --extra-inputs ignore_eos:true --concurrency 1 --request-count 8 --ui simple --artifact-dir {{run_dir}}",
+          "annotations": {
+            "--isl 4000": "4,000 prompt tokens: 200 ms of prefill at 20,000 tokens/s."
+          }
+        },
+        {
+          "id": "cal-c4",
+          "title": "Calibration C: four users at once",
+          "kind": "local",
+          "target": "mock",
+          "aiperf": true,
+          "explain": "Four requests share the 'GPU'. Decode slows by 8% per extra user: 8 × (1 + 0.08 × 3) ≈ 9.9 ms. TTFT barely moves: four 25 ms prefills rarely collide in a closed loop of four users. Total throughput rises, but by less than 4×.",
+          "watch": "ITL a little up, TTFT about the same, total throughput up, per-user speed down. Open the request timeline afterwards: you'll see the four lanes overlap.",
+          "after": "That's batching: the GPU does more total work per second, and each user pays a little in latency.",
+          "command": "aiperf profile --model mock-llm --url http://127.0.0.1:{{mock_port}} --endpoint-type chat --streaming --tokenizer builtin --isl 500 --osl 50 --extra-inputs ignore_eos:true --concurrency 4 --request-count 16 --ui simple --artifact-dir {{run_dir}}",
+          "annotations": {
+            "--concurrency 4": "Four simulated users, each sending again as soon as its answer finishes.",
+            "--request-count 16": "Sixteen requests: four rounds of four."
+          }
+        },
+        {
+          "id": "cal-faults",
+          "title": "Calibration D: what a bad run looks like",
+          "kind": "local",
+          "target": "mock-extra",
+          "aiperf": true,
+          "explain": "A second mock on port 8799 with a 5-requests-a-minute [[rate limit]] and early stops (3% chance per token of [[EOS]]). It's the failure you might hit on the free tier, staged where it costs nothing. Watch what AIPerf's exit code says, then what the report's checks say.",
+          "watch": "429s in the error summary and an output-length mismatch warning, yet the step still ends 'exit 0'.",
+          "after": "A green exit code is not a valid benchmark. That's why every run in this app gets checked for errors, output length, tokenizer agreement and sample size.",
+          "command": "python3 tools/mock_llm_server.py --port 8799 --rate-limit-rpm 5 --eos-prob 0.03 & MOCK=$!\ntrap 'kill $MOCK' EXIT\nsleep 1\naiperf profile --model mock-llm --url http://127.0.0.1:8799 --endpoint-type chat --streaming --tokenizer builtin --isl 200 --osl 100 --concurrency 2 --request-count 10 --ui simple --artifact-dir {{run_dir}}",
+          "annotations": {
+            "MOCK=$!": "$! is the process id of the command just sent to the background; we keep it to stop that server later.",
+            "'kill $MOCK'": "The command trap runs when the step ends: stop the extra server.",
+            "EXIT": "Run the trap when the script exits, whether it succeeded or failed.",
+            "--port 8799": "A second port, so the main mock keeps running untouched.",
+            "--osl 100": "100 tokens requested, without ignore_eos, so early stops show up.",
+            "--request-count 10": "Ten requests against a limit of five a minute: half will get 429.",
+            "1": "sleep 1: give the mock server a second to start listening."
+          }
+        }
+      ]
+    },
+    {
+      "title": "Measure the hosted endpoint",
+      "intro": "These use your free-tier budget: about 40 requests a minute. The app counts what you've sent in the last minute and tells you when to wait. Each run changes one thing from the baseline. That habit matters more than any single number.",
+      "steps": [
+        {
+          "id": "smoke",
+          "title": "Smoke test: one request, timed by curl",
+          "kind": "hosted",
+          "requests": 1,
+          "explain": "One small request answers three questions: does the key work, does the model id exist, and how is the network time split? curl's timers are cumulative: **connect − dns ≈ one [[RTT]]** (the TCP handshake), tls − connect is the [[TLS]] handshake, and first byte − tls is the request plus the server's work.",
+          "watch": "'http 200' and a short JSON answer. 404 or 410 means the model id isn't served: change the Model parameter.",
+          "after": "Note connect − dns: that's your round trip to NVIDIA's edge. You'll see it again as AIPerf's Network RTT.",
+          "command": "curl -sS -o {{run_dir}}/smoke.json -w 'dns %{time_namelookup}s | connect %{time_connect}s | tls %{time_appconnect}s | first byte %{time_starttransfer}s | total %{time_total}s | http %{http_code}\\n' {{url}}/v1/chat/completions -H \"Authorization: Bearer $NVIDIA_API_KEY\" -H 'Content-Type: application/json' -d '{\"model\":\"{{model}}\",\"messages\":[{\"role\":\"user\",\"content\":\"Say hi in five words\"}],\"max_tokens\":16,\"chat_template_kwargs\":{\"enable_thinking\":false}}'\nhead -c 600 {{run_dir}}/smoke.json; echo",
+          "annotations": {
+            "-H \"Authorization: Bearer $NVIDIA_API_KEY\"": "The key as a bearer token. Double quotes let bash fill in the variable; the app shows only its name."
+          },
+          "bubbles": [
+            {
+              "pattern": "http 200",
+              "kind": "success",
+              "title": "Key works, model answers",
+              "text": "You're clear for the AIPerf runs."
+            },
+            {
+              "pattern": "http 404",
+              "kind": "error",
+              "title": "404: the model id isn't served",
+              "text": "Change the Model parameter (and the matching Tokenizer), then rerun this step."
+            },
+            {
+              "pattern": "http 410",
+              "kind": "error",
+              "title": "410: the model is retired",
+              "text": "Pick a current model on build.nvidia.com, set it and its tokenizer in the parameters, and rerun. Setup's online check tests a model for you."
+            },
+            {
+              "pattern": "http 40[13]",
+              "kind": "error",
+              "title": "Key rejected",
+              "text": "Set the NVIDIA key again in Keys."
+            },
+            {
+              "pattern": "http 429",
+              "kind": "warn",
+              "title": "Rate limited already",
+              "text": "Wait a minute before the next step."
+            },
+            {
+              "pattern": "connect ([\\d.]+)s \\| tls ([\\d.]+)s \\| first byte ([\\d.]+)s",
+              "kind": "insight",
+              "title": "Handshakes done at {2}s, first byte at {3}s",
+              "text": "TCP was done at {1}s and TLS at {2}s. Everything after that is the request travelling plus the model working. AIPerf reuses connections, so its TTFT skips most of the handshakes."
+            }
+          ]
+        },
+        {
+          "id": "floor",
+          "title": "Network floor: tiny prompt, tiny answer",
+          "kind": "hosted",
+          "aiperf": true,
+          "requests": 10,
+          "explain": "With 20 tokens in and 5 out, prefill and decode are nearly free, so TTFT is mostly the [[network floor]]: round trip, gateway, queueing. `--network-latency-automatic` also measures the [[RTT]] directly. Subtract it, and what's left is time spent at NVIDIA.",
+          "watch": "TTFT p50 and the Network RTT row. The server will count a few more prompt tokens than AIPerf: that's the [[chat template]], not a tokenizer bug.",
+          "after": "Keep this number: it's the intercept your line through the next three runs should roughly come back to.",
+          "command": "aiperf profile --model {{model}} --url {{url}} --endpoint-type chat --streaming --api-key $NVIDIA_API_KEY --tokenizer {{tokenizer}} --isl 20 --osl 5 --concurrency 1 --request-count 10 --extra-inputs '{\"ignore_eos\": true, \"chat_template_kwargs\": {\"enable_thinking\": false}}' --network-latency-automatic --no-server-metrics --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}",
+          "annotations": {
+            "--isl 20": "Twenty prompt tokens: prefill time is negligible.",
+            "--osl 5": "Five output tokens: the request ends almost as soon as it starts streaming."
+          }
+        },
+        {
+          "id": "baseline",
+          "title": "Baseline: one user, 500 tokens in, 200 out",
+          "kind": "hosted",
+          "aiperf": true,
+          "requests": 10,
+          "explain": "The lab's reference point: one variable at a time from here. Predict ITL from the [[decode floor]]: bytes read per token ÷ bandwidth. This is a [[MoE]], so each token reads only its ~3B active parameters, mostly as 4-bit [[NVFP4]] experts: roughly 1.5–3 GB. If it ran on an H100 (3.35 TB/s), the floor would be under a millisecond. Real ITL on a shared endpoint is far above that, often tens of times: kernel launches, expert routing, sharing a batch with other users. Predict a range.",
+          "watch": "ITL p50 against your range, and the Output Sequence Length row: did the model write all 200 tokens?",
+          "after": "Per-user speed ≈ 1000 ÷ ITL. Far above the floor means overhead and batching dominate, which is normal for a small active model. This endpoint may send more than one token per chunk, which would fit speculative decoding with the model's [[MTP]] heads; compare inter-chunk latency with ITL to see how often. AIPerf's ITL divides each request's decode time by its tokens, so it stays valid; [[inter-chunk latency]] shows the bursts, and the run's checks compare the two.",
+          "command": "aiperf profile --model {{model}} --url {{url}} --endpoint-type chat --streaming --api-key $NVIDIA_API_KEY --tokenizer {{tokenizer}} --isl 500 --osl 200 --concurrency 1 --request-count 10 --extra-inputs '{\"ignore_eos\": true, \"chat_template_kwargs\": {\"enable_thinking\": false}}' --network-latency-automatic --no-server-metrics --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}",
+          "annotations": {
+            "--isl 500": "500 prompt tokens: short enough that prefill is a small part of TTFT.",
+            "--osl 200": "200 output tokens: enough decode steps for a stable ITL.",
+            "--concurrency 1": "One user: no batching on your side (other tenants may still share the GPU).",
+            "--request-count 10": "Ten requests: a quarter of the per-minute budget."
+          }
+        },
+        {
+          "id": "middle",
+          "title": "Middle point: 2,000 tokens in",
+          "kind": "hosted",
+          "aiperf": true,
+          "requests": 10,
+          "explain": "A third prompt length makes the fit a real line rather than two dots. Prefill costs about 2 × active parameters FLOPs per token: about 6 GFLOP here. An H100 does about 1,000 TFLOP/s; assume you get 40–50% of that. How many ms do 1,500 extra tokens add? The [[Mamba]] and attention layers add a little on top.",
+          "watch": "TTFT should land between the baseline and the long-prompt run, on a straight line.",
+          "command": "aiperf profile --model {{model}} --url {{url}} --endpoint-type chat --streaming --api-key $NVIDIA_API_KEY --tokenizer {{tokenizer}} --isl 2000 --osl 200 --concurrency 1 --request-count 10 --extra-inputs '{\"ignore_eos\": true, \"chat_template_kwargs\": {\"enable_thinking\": false}}' --network-latency-automatic --no-server-metrics --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}",
+          "annotations": {
+            "--isl 2000": "2,000 prompt tokens: the middle point of the line."
+          }
+        },
+        {
+          "id": "long",
+          "title": "Long prompt: 4,000 tokens in",
+          "kind": "hosted",
+          "aiperf": true,
+          "requests": 10,
+          "explain": "The lab's original long-prompt run. TTFT should rise clearly; ITL should barely move. In a plain transformer, ITL creeps up because every decode step also reads 4,000 tokens of [[KV cache]]. This model is mostly [[Mamba]] layers, which carry a fixed-size state; only a few attention layers keep a KV cache, so expect ITL even flatter.",
+          "watch": "TTFT up, ITL flat.",
+          "after": "Open the Report tab: the slope of TTFT against prompt length is the endpoint's prefill speed, measured from your laptop.",
+          "command": "aiperf profile --model {{model}} --url {{url}} --endpoint-type chat --streaming --api-key $NVIDIA_API_KEY --tokenizer {{tokenizer}} --isl 4000 --osl 200 --concurrency 1 --request-count 10 --extra-inputs '{\"ignore_eos\": true, \"chat_template_kwargs\": {\"enable_thinking\": false}}' --network-latency-automatic --no-server-metrics --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}",
+          "annotations": {
+            "--isl 4000": "4,000 prompt tokens: eight times the baseline's prefill work."
+          }
+        },
+        {
+          "id": "conc4",
+          "title": "Four users at once",
+          "kind": "hosted",
+          "aiperf": true,
+          "requests": 20,
+          "explain": "Only [[concurrency]] changes. Your four requests may land in the same decode batch, so total [[throughput]] rises while [[per-user speed]] drops a little. Twenty requests finish in seconds but count fully against the per-minute budget.",
+          "watch": "Output Token Throughput (total) against the baseline's, and ITL against the baseline's.",
+          "after": "If total throughput is close to 4× the baseline, the endpoint had plenty of spare capacity at your load: you're a small part of its batch.",
+          "command": "aiperf profile --model {{model}} --url {{url}} --endpoint-type chat --streaming --api-key $NVIDIA_API_KEY --tokenizer {{tokenizer}} --isl 500 --osl 200 --concurrency 4 --request-count 20 --extra-inputs '{\"ignore_eos\": true, \"chat_template_kwargs\": {\"enable_thinking\": false}}' --network-latency-automatic --no-server-metrics --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}",
+          "annotations": {
+            "--concurrency 4": "Four simulated users in a closed loop.",
+            "--request-count 20": "Twenty requests: half the per-minute budget, which is why the app makes you wait after big runs."
+          }
+        },
+        {
+          "id": "repeat",
+          "title": "Baseline again, 20–30 minutes later",
+          "kind": "hosted",
+          "aiperf": true,
+          "requests": 10,
+          "recommendAfterStep": "baseline",
+          "recommendAfterMinutes": 20,
+          "explain": "Exactly the baseline command, later. How far it moves is your [[noise floor]] on a shared endpoint. Then you can say: \"I'd ignore differences under X%, because my baseline alone moved that much.\"",
+          "watch": "TTFT p50 and ITL p50 against the first baseline. The report shows the change in %.",
+          "command": "aiperf profile --model {{model}} --url {{url}} --endpoint-type chat --streaming --api-key $NVIDIA_API_KEY --tokenizer {{tokenizer}} --isl 500 --osl 200 --concurrency 1 --request-count 10 --extra-inputs '{\"ignore_eos\": true, \"chat_template_kwargs\": {\"enable_thinking\": false}}' --network-latency-automatic --no-server-metrics --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}",
+          "annotations": {}
+        },
+        {
+          "id": "moe",
+          "title": "Optional: a bigger MoE, 12B active",
+          "kind": "hosted",
+          "optional": true,
+          "aiperf": true,
+          "requests": 10,
+          "explain": "Same family, 120B parameters in total but about 12B active per token: four times Lightning's 3B. Predict its ITL from the active parameters, not the total, then compare with your baseline.",
+          "watch": "ITL against the Lightning baseline. Four times the active parameters raises the floor ×4, but the overhead doesn't grow with parameters, so expect well under 4× the ITL.",
+          "command": "aiperf profile --model {{moe_model}} --url {{url}} --endpoint-type chat --streaming --api-key $NVIDIA_API_KEY --tokenizer {{moe_tokenizer}} --isl 500 --osl 200 --concurrency 1 --request-count 10 --extra-inputs '{\"ignore_eos\": true, \"chat_template_kwargs\": {\"enable_thinking\": false}}' --network-latency-automatic --no-server-metrics --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}",
+          "annotations": {}
+        }
+      ]
+    }
+  ],
+  "predictions": [
+    {
+      "id": "cal_ttft_500",
+      "step": "cal-500",
+      "label": "TTFT p50 (ms)",
+      "metric": "time_to_first_token.p50",
+      "unit": "ms",
+      "hint": "40 ms + 500 ÷ 20,000 s (= 25 ms)"
+    },
+    {
+      "id": "cal_itl_500",
+      "step": "cal-500",
+      "label": "ITL p50 (ms)",
+      "metric": "inter_token_latency.p50",
+      "unit": "ms",
+      "hint": "the mock's --itl-ms"
+    },
+    {
+      "id": "cal_ttft_4000",
+      "step": "cal-4000",
+      "label": "TTFT p50 (ms)",
+      "metric": "time_to_first_token.p50",
+      "unit": "ms",
+      "hint": "40 ms + 4,000 ÷ 20,000 s (= 200 ms)"
+    },
+    {
+      "id": "cal_itl_4000",
+      "step": "cal-4000",
+      "label": "ITL p50 (ms)",
+      "metric": "inter_token_latency.p50",
+      "unit": "ms"
+    },
+    {
+      "id": "cal_itl_c4",
+      "step": "cal-c4",
+      "label": "ITL p50 at 4 users (ms)",
+      "metric": "inter_token_latency.p50",
+      "unit": "ms",
+      "hint": "8 × (1 + 0.08 × 3)"
+    },
+    {
+      "id": "cal_tput_c4",
+      "step": "cal-c4",
+      "label": "Total output tokens/s",
+      "metric": "output_token_throughput.avg",
+      "unit": "tok/s"
+    },
+    {
+      "id": "cal_err",
+      "step": "cal-faults",
+      "label": "Request error rate (%)",
+      "metric": "request_error_rate.avg",
+      "unit": "%",
+      "hint": "10 requests, 5 allowed a minute"
+    },
+    {
+      "id": "floor_ttft",
+      "step": "floor",
+      "label": "TTFT p50 (ms)",
+      "metric": "time_to_first_token.p50",
+      "unit": "ms",
+      "hint": "your round trip + a little"
+    },
+    {
+      "id": "floor_rtt",
+      "step": "floor",
+      "label": "Network RTT (ms)",
+      "metric": "network_rtt.avg",
+      "unit": "ms",
+      "hint": "Spain to the endpoint's edge"
+    },
+    {
+      "id": "base_ttft",
+      "step": "baseline",
+      "label": "TTFT p50 (ms)",
+      "metric": "time_to_first_token.p50",
+      "unit": "ms"
+    },
+    {
+      "id": "base_itl",
+      "step": "baseline",
+      "label": "ITL p50 (ms)",
+      "metric": "inter_token_latency.p50",
+      "unit": "ms",
+      "hint": "3B active at ~4 bits: floor under 1 ms; overhead dominates"
+    },
+    {
+      "id": "mid_ttft",
+      "step": "middle",
+      "label": "TTFT p50 (ms)",
+      "metric": "time_to_first_token.p50",
+      "unit": "ms"
+    },
+    {
+      "id": "long_ttft",
+      "step": "long",
+      "label": "TTFT p50 (ms)",
+      "metric": "time_to_first_token.p50",
+      "unit": "ms"
+    },
+    {
+      "id": "long_itl",
+      "step": "long",
+      "label": "ITL p50 (ms)",
+      "metric": "inter_token_latency.p50",
+      "unit": "ms"
+    },
+    {
+      "id": "c4_tput",
+      "step": "conc4",
+      "label": "Total output tokens/s",
+      "metric": "output_token_throughput.avg",
+      "unit": "tok/s"
+    },
+    {
+      "id": "c4_user",
+      "step": "conc4",
+      "label": "Per-user tokens/s (p50)",
+      "metric": "output_token_throughput_per_user.p50",
+      "unit": "tok/s"
+    },
+    {
+      "id": "rep_ttft",
+      "step": "repeat",
+      "label": "TTFT p50 (ms)",
+      "metric": "time_to_first_token.p50",
+      "unit": "ms"
+    },
+    {
+      "id": "moe_itl",
+      "step": "moe",
+      "label": "ITL p50 (ms)",
+      "metric": "inter_token_latency.p50",
+      "unit": "ms",
+      "hint": "12B active vs Lightning's 3B: the floor ×4, the overhead not"
+    }
+  ],
+  "cannotConclude": [
+    "Which GPU serves you, or how many: the endpoint is a black box behind a gateway.",
+    "Capacity or maximum throughput: other tenants share it, and the rate limit caps you long before the GPU does.",
+    "Cost per token: you don't know the batch size, the hardware or the utilisation.",
+    "Anything smaller than your noise floor: compare with the baseline repeat first.",
+    "How much speculative decoding (MTP) helps: tokens arriving 2–3 per chunk suggest it is on, but the API doesn't say how many guesses are accepted."
+  ]
+}

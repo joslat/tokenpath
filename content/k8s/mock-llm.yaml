@@ -1,0 +1,49 @@
+# Lab 9: the mock LLM server (tools/mock_llm_server.py) as a Kubernetes Deployment behind a Service.
+# It stands in for a NIM: same OpenAI API, same /health, same /metrics idea, but it needs no GPU,
+# so the whole pattern (replicas, readiness, load balancing, scaling) runs on a CPU-only kind cluster.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mock-llm
+  labels: {app: mock-llm}
+spec:
+  replicas: 2                       # each replica is one "GPU" with its own batch
+  selector:
+    matchLabels: {app: mock-llm}
+  template:
+    metadata:
+      labels: {app: mock-llm}
+    spec:
+      containers:
+      - name: server
+        image: python:3.12-slim     # the server is one file of standard-library Python
+        command: ["python", "/app/mock_llm_server.py", "--host", "0.0.0.0", "--port", "8000",
+                  "--base-ms", "40", "--prefill-tok-per-s", "20000", "--itl-ms", "8", "--batch-slope", "0.08"]
+        ports:
+        - {name: http, containerPort: 8000}
+        readinessProbe:             # no traffic until /health answers; a NIM answers only once its model is loaded
+          httpGet: {path: /health, port: http}
+          initialDelaySeconds: 2
+          periodSeconds: 2
+        livenessProbe:              # restart the container if it stops answering
+          httpGet: {path: /health, port: http}
+          initialDelaySeconds: 10
+          periodSeconds: 10
+        resources:                  # a NIM would ask for nvidia.com/gpu: 1 here
+          requests: {cpu: 250m, memory: 64Mi}
+          limits: {cpu: "1", memory: 256Mi}
+        volumeMounts:
+        - {name: app, mountPath: /app}
+      volumes:
+      - name: app
+        configMap: {name: mock-llm}  # created from tools/mock_llm_server.py by the deploy step
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mock-llm
+spec:
+  type: NodePort                    # reachable from outside the cluster on the node's port 30080
+  selector: {app: mock-llm}         # every ready pod with this label gets a share of the connections
+  ports:
+  - {name: http, port: 80, targetPort: http, nodePort: 30080}

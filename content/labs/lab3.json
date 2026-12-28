@@ -1,0 +1,701 @@
+{
+  "id": "lab3",
+  "number": 3,
+  "status": "ready",
+  "title": "Prefix caching for agents",
+  "tags": [
+    "Free",
+    "About 40 minutes",
+    "Your RTX 3070, in WSL"
+  ],
+  "why": "Agents send the same long beginning with every call: a system prompt, tool definitions, the conversation so far. [[Prefix caching]] keeps the [[KV cache]] of that beginning on the GPU, so the next request that starts the same way skips its [[prefill]] and only computes the new tokens. Here you measure what that buys in [[TTFT]] and throughput, then see its limit: the cache only helps while the prefixes you reuse fit in it.\n\nThis lab was first written for a rented GPU and Llama 3.1 8B with a 6,000-token prefix. Here it runs on your RTX 3070 with Qwen3-0.6B and a 4,000-token prefix: same mechanism, numbers sized for 8 GB. It reuses Lab 2's vLLM install.",
+  "rateLimitRpm": 0,
+  "params": [
+    {
+      "id": "model",
+      "label": "Model",
+      "default": "Qwen/Qwen3-0.6B",
+      "help": "Lab 2's small model: its 1.2 GB of weights leave most of your budget for KV cache, which this lab needs for long prompts."
+    },
+    {
+      "id": "port",
+      "label": "Server port",
+      "default": "8000",
+      "help": "Where vLLM listens inside WSL."
+    },
+    {
+      "id": "headroom",
+      "label": "Headroom for Windows (MiB)",
+      "default": "1024",
+      "help": "GPU memory left free when vLLM starts. Twice Lab 2's: in testing, long prompts with only 512 MiB to spare ran into stalls of 20–30 seconds when Windows needed GPU memory at the same moment."
+    },
+    {
+      "id": "max_len",
+      "label": "Max model length",
+      "default": "6144",
+      "help": "Room for a 4,000-token prefix, the new tokens and the answer."
+    },
+    {
+      "id": "prefix",
+      "label": "Shared prefix (tokens)",
+      "default": "4000",
+      "help": "The long, repeated beginning of every prompt: an agent's system prompt and tools."
+    },
+    {
+      "id": "new",
+      "label": "New tokens per request",
+      "default": "400",
+      "help": "What changes from call to call: the user's message or a tool result."
+    },
+    {
+      "id": "osl",
+      "label": "Output tokens",
+      "default": "100",
+      "help": "Short answers, so TTFT is a large part of each request."
+    },
+    {
+      "id": "users",
+      "label": "Users at once",
+      "default": "4",
+      "help": "Concurrency: requests in flight at the same time."
+    },
+    {
+      "id": "requests",
+      "label": "Requests per run",
+      "default": "40",
+      "help": "Measured requests per run, after the warm-up."
+    },
+    {
+      "id": "pool",
+      "label": "Different prefixes (step 4)",
+      "default": "16",
+      "help": "Step 4 picks each request's prefix at random from this many. 16 × 4,000 = 64,000 prefix tokens: more than the KV cache of an 8 GB card holds (the server's start-up log gives yours)."
+    }
+  ],
+  "sections": [
+    {
+      "title": "Ready",
+      "intro": "This lab reuses Lab 2's [[vLLM]] venv and model. The check makes sure both are there, and downloads anything missing, because the servers below start offline.",
+      "steps": [
+        {
+          "id": "check",
+          "title": "Check vLLM and the model",
+          "kind": "setup",
+          "explain": "Confirms Lab 2's vLLM install, then asks Hugging Face for the model. If it's complete in your cache, nothing downloads. The servers in this lab then start with [[HF_HUB_OFFLINE]], so they never wait on the network.",
+          "watch": "The vLLM version and the model's folder.",
+          "command": "test -x ~/.venvs/vllm/bin/vllm || { echo 'No vLLM venv yet: run Lab 2 steps 2 and 3 first.'; exit 1; }\n~/.venvs/vllm/bin/python -c \"import vllm; print('vLLM', vllm.__version__)\"\nexport HF_HUB_DISABLE_TELEMETRY=1\nHF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model}} --quiet",
+          "annotations": {
+            "-x ~/.venvs/vllm/bin/vllm": "test -x: is there an executable vllm in Lab 2's venv?",
+            "||": "Run what follows only if the command before it failed.",
+            "HF_HUB_OFFLINE=1": "First look only in your cache, without the network: if everything is there, the step ends in a second. In testing, Ubuntu's connection to huggingface.co sometimes hung for minutes.",
+            "2>/dev/null": "Hide the error the cache-only attempt prints when something is missing; the download after || follows.",
+            "'No vLLM venv yet: run Lab 2 steps 2 and 3 first.'": "The message you see if Lab 2's install hasn't run.",
+            "1": "exit 1: stop the step as failed.",
+            "test": "test checks a condition and fails if it's false.",
+            "~/.venvs/vllm/bin/python": "Lab 2's venv: uv's Python 3.12 with vLLM installed.",
+            "-c \"import vllm; print('vLLM', vllm.__version__)\"": "Import vLLM and print its version.",
+            "HF_HUB_DISABLE_TELEMETRY=1": "Hugging Face's client sends no telemetry.",
+            "~/.venvs/vllm/bin/hf": "Hugging Face's CLI, installed with vLLM.",
+            "download": "Fetch every file of the repo into ~/.cache/huggingface/hub. Already there? It only checks, in a second or two.",
+            "--quiet": "Print only the folder, not a progress bar per file."
+          },
+          "bubbles": [
+            {
+              "pattern": "vLLM (\\S+)",
+              "kind": "success",
+              "title": "vLLM {1}",
+              "text": "Lab 2's install is there."
+            },
+            {
+              "pattern": "No vLLM venv yet",
+              "kind": "error",
+              "title": "Do Lab 2's install first",
+              "text": "Lab 2's step 2 installs vLLM. This step then downloads the model itself."
+            },
+            {
+              "pattern": "snapshots/\\w+",
+              "kind": "success",
+              "title": "Model complete in your cache",
+              "text": "The servers can start offline."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "With prefix caching",
+      "intro": "vLLM caches prefixes by default. It splits each prompt into blocks of 16 tokens and identifies each block by a hash of all the tokens up to its end, so two prompts share a block only if everything before it is identical. When a new request arrives, vLLM looks up its blocks from the start; every block it finds is KV it doesn't have to compute. All requests here start with the same {{prefix}} tokens, so after the first, only the {{new}} new tokens need [[prefill]].",
+      "steps": [
+        {
+          "id": "serve-cache",
+          "title": "Start vLLM (prefix caching on, the default)",
+          "kind": "service",
+          "group": "gpu",
+          "readyPattern": "Application startup complete",
+          "explain": "The same start-up as Lab 2, with room for long prompts. Predict how many {{prefix}}-token prefixes fit in the KV cache it reports: KV tokens ÷ {{prefix}}.",
+          "watch": "KV cache size, then 'Application startup complete'. While the next steps run, vLLM prints a summary line every 10 seconds with its prefix cache hit rate.",
+          "after": "Leave it running for steps 3 and 4.",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log 2>&1 | tee -a {{run_dir}}/server.log",
+          "annotations": {
+            "--query-gpu": "Ask nvidia-smi for specific fields: free memory, then total memory.",
+            "--format": "csv,noheader,nounits: just the number in MiB, no header and no unit.",
+            "FREE=$(nvidia-smi": "$( ) runs a command and captures its output: FREE becomes the free memory in MiB.",
+            "TOTAL=$(nvidia-smi": "The card's total memory in MiB.",
+            "UTIL=$(awk": "Bash can't do decimals, so awk computes the fraction.",
+            "-v": "awk: set a variable before its program runs.",
+            "f=$FREE": "awk's f: the free memory.",
+            "t=$TOTAL": "awk's t: the total memory.",
+            "h={{headroom}}": "awk's h: the headroom parameter, in MiB.",
+            "\"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\"": "Print the budget, so you see it, and start the server log with it: the report reads it back from there.",
+            "-a {{run_dir}}/server.log": "tee -a appends: the server's output goes after the budget line instead of replacing it.",
+            "'BEGIN { printf \"%.2f\", (f - h) / t }')": "(free − headroom) ÷ total, to two decimals: the fraction of the whole card vLLM may use.",
+            "HF_HUB_OFFLINE=1": "Don't contact Hugging Face: the weights are already in your cache (by Lab 2, or by this lab's check step). Without it vLLM checks the Hub at every start, and one stalled request can hang the start for minutes.",
+            "VLLM_NO_USAGE_STATS=1": "vLLM reports anonymous usage statistics by default. This turns that off.",
+            "DO_NOT_TRACK=1": "The common opt-out, which vLLM also honours.",
+            "HF_HUB_DISABLE_TELEMETRY=1": "Hugging Face's client sends no telemetry either.",
+            "~/.venvs/vllm/bin/vllm": "The vllm command from Lab 2's venv.",
+            "serve": "Start the OpenAI-compatible HTTP server: /v1/chat/completions, plus /health and /metrics.",
+            "--gpu-memory-utilization $UTIL": "The fraction of the whole card's memory vLLM may use, for everything. vLLM refuses to start if that much isn't free.",
+            "{{run_dir}}/server.log": "The server's log, saved with this run: the report reads numbers back from it.",
+            "--disable-uvicorn-access-log": "Don't log every HTTP request. AIPerf polls /metrics during a benchmark, and each poll would add a line.",
+            "--port {{port}}": "Where the server listens inside WSL.",
+            "--max-model-len {{max_len}}": "Longest request vLLM accepts: prefix + new tokens + answer must fit."
+          },
+          "bubbles": [
+            {
+              "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
+              "kind": "info",
+              "title": "Budget: {3} of the GPU",
+              "text": "{1} MiB were free, minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+            },
+            {
+              "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
+              "kind": "insight",
+              "title": "Weights: {1} GiB",
+              "text": "Loaded in {2} s. Everything left in the budget after the weights and working memory becomes KV cache."
+            },
+            {
+              "pattern": "GPU KV cache size: ([\\d,]+) tokens",
+              "kind": "success",
+              "title": "KV cache: {1} tokens",
+              "text": "The total context that fits across all requests at once."
+            },
+            {
+              "pattern": "Maximum concurrency for ([\\d,]+) tokens per request: ([\\d.]+)x",
+              "kind": "insight",
+              "title": "{2} requests of {1} tokens fit at once",
+              "text": "Shorter requests fit more."
+            },
+            {
+              "pattern": "Application startup complete",
+              "kind": "success",
+              "title": "Serving",
+              "text": "OpenAI-compatible API on 127.0.0.1. Leave it running for the next steps."
+            },
+            {
+              "pattern": "less than desired GPU memory utilization",
+              "kind": "error",
+              "title": "Not enough free GPU memory",
+              "text": "Something took GPU memory between the check and the start. Close GPU-hungry apps, or raise the headroom parameter, then start again."
+            },
+            {
+              "pattern": "(?i)CUDA out of memory|OutOfMemoryError",
+              "kind": "error",
+              "title": "Out of GPU memory",
+              "text": "The budget was too small. Lower the max model length, raise free memory by closing apps, then start again."
+            },
+            {
+              "pattern": "(?i)(larger than the available KV cache memory|No available memory for the cache blocks)",
+              "kind": "error",
+              "title": "No room for even one full request",
+              "text": "The KV cache can't hold one request of the max model length. Lower the max model length parameter, or free GPU memory."
+            },
+            {
+              "pattern": "(?i)IncompleteSnapshotError|We couldn't connect to|OfflineModeIsEnabled|Cannot find an appropriate cached snapshot",
+              "kind": "error",
+              "title": "Weights not in the cache",
+              "text": "This step runs offline. Run this lab's check step first: it downloads anything missing. Then start again."
+            },
+            {
+              "pattern": "Address already in use",
+              "kind": "error",
+              "title": "Port taken",
+              "text": "Another server is still running on this port: stop it (a running service step, or another lab's), then start again."
+            },
+            {
+              "pattern": "Running: (\\d+) reqs, Waiting: (\\d+) reqs, GPU KV cache usage: ([\\d.]+)%, Prefix cache hit rate: ([\\d.]+)%",
+              "kind": "info",
+              "once": false,
+              "title": "{1} running · {2} waiting · KV {3}% · hits {4}%",
+              "text": "vLLM's own 10-second summary. The hit rate counts every prompt token since the server started."
+            }
+          ]
+        },
+        {
+          "id": "shared-cache",
+          "title": "Agents sharing one prefix",
+          "kind": "local",
+          "target": "serve-cache",
+          "aiperf": true,
+          "explain": "{{users}} users at a time, every prompt = the same {{prefix}}-token prefix + {{new}} new tokens. The counters before and after the run give the share of prompt tokens found in the cache. Predict it: each request looks up {{prefix}} + {{new}} tokens and should find the prefix.",
+          "watch": "TTFT p50 in the table, then the last line: how many prompt tokens came from the cache.",
+          "after": "Most of each prompt was already computed: prefill only did the new tokens. Hold that TTFT against step 6's, where the same requests run without the cache.",
+          "command": "hits() { curl -s http://127.0.0.1:{{port}}/metrics | awk '/^vllm:prefix_cache_hits_total/ { h += $2 } /^vllm:prefix_cache_queries_total/ { q += $2 } END { printf \"%d %d\", h, q }'; }\nread H0 Q0 <<< \"$(hits)\"\nHF_HUB_OFFLINE=1 aiperf profile --model {{model}} --url http://127.0.0.1:{{port}} --endpoint-type chat --streaming --tokenizer {{model}} --prefix-prompt-length {{prefix}} --num-prefix-prompts 1 --isl {{new}} --osl {{osl}} --extra-inputs ignore_eos:true --concurrency {{users}} --request-count {{requests}} --warmup-request-count 8 --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}\nread H1 Q1 <<< \"$(hits)\"\nawk -v h=$((H1-H0)) -v q=$((Q1-Q0)) 'BEGIN { if (q > 0) printf \"prefix cache: %d of %d prompt tokens came from the cache (%.1f%%)\\n\", h, q, 100 * h / q; else print \"prefix cache: no lookups (caching is off)\" }' | tee {{run_dir}}/hits.txt",
+          "annotations": {
+            "HF_HUB_OFFLINE=1": "For this command only: load the tokenizer from your Hugging Face cache without asking the Hub. This lab's first step downloaded it. In testing, Ubuntu's connection to huggingface.co sometimes hung, and AIPerf gave up after 5 minutes of waiting for it.",
+            "--url http://127.0.0.1:{{port}}": "The server in WSL: no network between AIPerf and the GPU.",
+            "--extra-inputs ignore_eos:true": "Every answer runs to exactly the requested length, so runs compare fairly.",
+            "--no-gpu-telemetry": "Don't look for NVIDIA's DCGM exporter, which a desktop doesn't run.",
+            "--ui simple": "Plain progress lines instead of a full-screen dashboard, so the output reads well here.",
+            "--artifact-dir {{run_dir}}": "Write AIPerf's results into this run's folder, where the report finds them.",
+            "hits()": "Define a small shell function, hits, used before and after the benchmark.",
+            "-s": "curl -s: silent, no progress bar.",
+            "http://127.0.0.1:{{port}}/metrics": "vLLM's Prometheus counters. Two of them count prompt tokens: looked up in the prefix cache (queries) and found there (hits).",
+            "'/^vllm:prefix_cache_hits_total/ { h += $2 } /^vllm:prefix_cache_queries_total/ { q += $2 } END { printf \"%d %d\", h, q }'": "Add up the two counters' values (the second field of each line) and print them as two whole numbers.",
+            "read": "Read the two numbers into variables: before the run (H0, Q0) and after it (H1, Q1).",
+            "H0": "Prompt tokens found in the cache so far.",
+            "Q0": "Prompt tokens looked up so far.",
+            "H1": "The same counters after the run.",
+            "Q1": "The same counters after the run.",
+            "}": "The end of the function.",
+            "<<<": "A here-string: feed the text that follows to read's input.",
+            "\"$(hits)\"": "Run the hits function and use its output, quoted so both numbers arrive together.",
+            "--prefix-prompt-length {{prefix}}": "Each prompt starts with a long prefix of this many tokens, like an agent's system prompt with its tool definitions.",
+            "--isl {{new}}": "After the prefix, this many new tokens per request: the user's turn, different every time.",
+            "--osl {{osl}}": "A short answer, so the run is mostly about prefill and TTFT.",
+            "--concurrency {{users}}": "Requests in flight at once, like several agents sharing one server.",
+            "--request-count {{requests}}": "Requests measured in total.",
+            "--warmup-request-count 8": "Eight unmeasured requests first: they put the prefix into the cache and warm up vLLM's kernels.",
+            "-v": "awk: set a variable before its program runs.",
+            "h=$((H1-H0))": "Hits during this run: $(( )) is bash arithmetic.",
+            "q=$((Q1-Q0))": "Lookups during this run.",
+            "'BEGIN { if (q > 0) printf \"prefix cache: %d of %d prompt tokens came from the cache (%.1f%%)\\n\", h, q, 100 * h / q; else print \"prefix cache: no lookups (caching is off)\" }'": "Print the share of prompt tokens served from the cache during this run, warm-up included.",
+            "{{run_dir}}/hits.txt": "Save the line with the run; the report reads the hit rate from it.",
+            "--num-prefix-prompts 1": "One prefix for every request: the best case, like many calls of one agent."
+          },
+          "bubbles": [
+            {
+              "pattern": "prefix cache: (\\d+) of (\\d+) prompt tokens came from the cache \\(([\\d.]+)%\\)",
+              "kind": "insight",
+              "title": "{3}% of prompt tokens came from the cache",
+              "text": "{1} of {2} prompt tokens were found in the cache, warm-up included. The rest were prefilled: the new tokens of each request, and the prefix once."
+            }
+          ]
+        },
+        {
+          "id": "many",
+          "title": "Many different prefixes: when the cache is too small",
+          "kind": "local",
+          "target": "serve-cache",
+          "aiperf": true,
+          "explain": "The same load, but each request picks one of {{pool}} different prefixes at random, like many different agents on one server. {{pool}} × {{prefix}} tokens is more than the KV cache holds, so vLLM has to evict prefixes (the least recently used first) to make room. Predict the hit rate: if about N prefixes fit, a random pick finds its prefix roughly N ÷ {{pool}} of the time. Expect less than that: the counter counts every prompt token, and each request's {{new}} new tokens are never cached, so even a perfect hit is {{prefix}} ÷ ({{prefix}} + {{new}}); the first use of each prefix is a miss; and the requests in flight hold their own new and output tokens (their prefixes stay shared, so a new request can still hit them).",
+          "watch": "TTFT p50 rising towards step 6's, and a much lower cache share in the last line.",
+          "after": "One server's cache is a working set: it helps only while the prefixes in use fit. Across several servers, sending each request to whichever has a free slot (round-robin) spreads every prefix everywhere and makes this worse; sending it to the server that already holds its prefix is what KV-aware routing does. Lab 7 simulates exactly that.",
+          "command": "hits() { curl -s http://127.0.0.1:{{port}}/metrics | awk '/^vllm:prefix_cache_hits_total/ { h += $2 } /^vllm:prefix_cache_queries_total/ { q += $2 } END { printf \"%d %d\", h, q }'; }\nread H0 Q0 <<< \"$(hits)\"\nHF_HUB_OFFLINE=1 aiperf profile --model {{model}} --url http://127.0.0.1:{{port}} --endpoint-type chat --streaming --tokenizer {{model}} --prefix-prompt-length {{prefix}} --num-prefix-prompts {{pool}} --isl {{new}} --osl {{osl}} --extra-inputs ignore_eos:true --concurrency {{users}} --request-count {{requests}} --warmup-request-count 8 --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}\nread H1 Q1 <<< \"$(hits)\"\nawk -v h=$((H1-H0)) -v q=$((Q1-Q0)) 'BEGIN { if (q > 0) printf \"prefix cache: %d of %d prompt tokens came from the cache (%.1f%%)\\n\", h, q, 100 * h / q; else print \"prefix cache: no lookups (caching is off)\" }' | tee {{run_dir}}/hits.txt",
+          "annotations": {
+            "HF_HUB_OFFLINE=1": "For this command only: load the tokenizer from your Hugging Face cache without asking the Hub. This lab's first step downloaded it. In testing, Ubuntu's connection to huggingface.co sometimes hung, and AIPerf gave up after 5 minutes of waiting for it.",
+            "--url http://127.0.0.1:{{port}}": "The server in WSL: no network between AIPerf and the GPU.",
+            "--extra-inputs ignore_eos:true": "Every answer runs to exactly the requested length, so runs compare fairly.",
+            "--no-gpu-telemetry": "Don't look for NVIDIA's DCGM exporter, which a desktop doesn't run.",
+            "--ui simple": "Plain progress lines instead of a full-screen dashboard, so the output reads well here.",
+            "--artifact-dir {{run_dir}}": "Write AIPerf's results into this run's folder, where the report finds them.",
+            "hits()": "Define a small shell function, hits, used before and after the benchmark.",
+            "-s": "curl -s: silent, no progress bar.",
+            "http://127.0.0.1:{{port}}/metrics": "vLLM's Prometheus counters. Two of them count prompt tokens: looked up in the prefix cache (queries) and found there (hits).",
+            "'/^vllm:prefix_cache_hits_total/ { h += $2 } /^vllm:prefix_cache_queries_total/ { q += $2 } END { printf \"%d %d\", h, q }'": "Add up the two counters' values (the second field of each line) and print them as two whole numbers.",
+            "read": "Read the two numbers into variables: before the run (H0, Q0) and after it (H1, Q1).",
+            "H0": "Prompt tokens found in the cache so far.",
+            "Q0": "Prompt tokens looked up so far.",
+            "H1": "The same counters after the run.",
+            "Q1": "The same counters after the run.",
+            "}": "The end of the function.",
+            "<<<": "A here-string: feed the text that follows to read's input.",
+            "\"$(hits)\"": "Run the hits function and use its output, quoted so both numbers arrive together.",
+            "--prefix-prompt-length {{prefix}}": "Each prompt starts with a long prefix of this many tokens, like an agent's system prompt with its tool definitions.",
+            "--isl {{new}}": "After the prefix, this many new tokens per request: the user's turn, different every time.",
+            "--osl {{osl}}": "A short answer, so the run is mostly about prefill and TTFT.",
+            "--concurrency {{users}}": "Requests in flight at once, like several agents sharing one server.",
+            "--request-count {{requests}}": "Requests measured in total.",
+            "--warmup-request-count 8": "Eight unmeasured requests first: they put the prefix into the cache and warm up vLLM's kernels.",
+            "-v": "awk: set a variable before its program runs.",
+            "h=$((H1-H0))": "Hits during this run: $(( )) is bash arithmetic.",
+            "q=$((Q1-Q0))": "Lookups during this run.",
+            "'BEGIN { if (q > 0) printf \"prefix cache: %d of %d prompt tokens came from the cache (%.1f%%)\\n\", h, q, 100 * h / q; else print \"prefix cache: no lookups (caching is off)\" }'": "Print the share of prompt tokens served from the cache during this run, warm-up included.",
+            "{{run_dir}}/hits.txt": "Save the line with the run; the report reads the hit rate from it.",
+            "--num-prefix-prompts {{pool}}": "A pool of different prefixes; each request picks one at random."
+          },
+          "bubbles": [
+            {
+              "pattern": "prefix cache: (\\d+) of (\\d+) prompt tokens came from the cache \\(([\\d.]+)%\\)",
+              "kind": "insight",
+              "title": "Only {3}% from the cache",
+              "text": "With {{pool}} prefixes competing for room, most requests found their prefix evicted and prefilled it again."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Without prefix caching",
+      "intro": "Change one thing: restart the server with caching off. **Stop step 2 first**; only one server fits on your GPU. Every request now prefills its whole prompt, prefix included.",
+      "steps": [
+        {
+          "id": "serve-nocache",
+          "title": "Start vLLM with prefix caching off",
+          "kind": "service",
+          "group": "gpu",
+          "readyPattern": "Application startup complete",
+          "explain": "The same server with [[--no-enable-prefix-caching]]. The KV cache is the same size; it just isn't reused across requests any more.",
+          "watch": "The same KV cache size as step 2. The 10-second summary lines now show a prefix cache hit rate of 0%.",
+          "after": "Leave it running for step 6.",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log --no-enable-prefix-caching 2>&1 | tee -a {{run_dir}}/server.log",
+          "annotations": {
+            "--query-gpu": "Ask nvidia-smi for specific fields: free memory, then total memory.",
+            "--format": "csv,noheader,nounits: just the number in MiB, no header and no unit.",
+            "FREE=$(nvidia-smi": "$( ) runs a command and captures its output: FREE becomes the free memory in MiB.",
+            "TOTAL=$(nvidia-smi": "The card's total memory in MiB.",
+            "UTIL=$(awk": "Bash can't do decimals, so awk computes the fraction.",
+            "-v": "awk: set a variable before its program runs.",
+            "f=$FREE": "awk's f: the free memory.",
+            "t=$TOTAL": "awk's t: the total memory.",
+            "h={{headroom}}": "awk's h: the headroom parameter, in MiB.",
+            "\"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\"": "Print the budget, so you see it, and start the server log with it: the report reads it back from there.",
+            "-a {{run_dir}}/server.log": "tee -a appends: the server's output goes after the budget line instead of replacing it.",
+            "'BEGIN { printf \"%.2f\", (f - h) / t }')": "(free − headroom) ÷ total, to two decimals: the fraction of the whole card vLLM may use.",
+            "HF_HUB_OFFLINE=1": "Don't contact Hugging Face: the weights are already in your cache (by Lab 2, or by this lab's check step). Without it vLLM checks the Hub at every start, and one stalled request can hang the start for minutes.",
+            "VLLM_NO_USAGE_STATS=1": "vLLM reports anonymous usage statistics by default. This turns that off.",
+            "DO_NOT_TRACK=1": "The common opt-out, which vLLM also honours.",
+            "HF_HUB_DISABLE_TELEMETRY=1": "Hugging Face's client sends no telemetry either.",
+            "~/.venvs/vllm/bin/vllm": "The vllm command from Lab 2's venv.",
+            "serve": "Start the OpenAI-compatible HTTP server: /v1/chat/completions, plus /health and /metrics.",
+            "--gpu-memory-utilization $UTIL": "The fraction of the whole card's memory vLLM may use, for everything. vLLM refuses to start if that much isn't free.",
+            "{{run_dir}}/server.log": "The server's log, saved with this run: the report reads numbers back from it.",
+            "--disable-uvicorn-access-log": "Don't log every HTTP request. AIPerf polls /metrics during a benchmark, and each poll would add a line.",
+            "--port {{port}}": "Where the server listens inside WSL.",
+            "--max-model-len {{max_len}}": "The same as step 2.",
+            "--no-enable-prefix-caching": "Turn prefix caching off: each request's KV is computed from scratch and freed when it finishes."
+          },
+          "bubbles": [
+            {
+              "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
+              "kind": "info",
+              "title": "Budget: {3} of the GPU",
+              "text": "{1} MiB were free, minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+            },
+            {
+              "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
+              "kind": "insight",
+              "title": "Weights: {1} GiB",
+              "text": "Loaded in {2} s. Everything left in the budget after the weights and working memory becomes KV cache."
+            },
+            {
+              "pattern": "GPU KV cache size: ([\\d,]+) tokens",
+              "kind": "success",
+              "title": "KV cache: {1} tokens",
+              "text": "The total context that fits across all requests at once."
+            },
+            {
+              "pattern": "Maximum concurrency for ([\\d,]+) tokens per request: ([\\d.]+)x",
+              "kind": "insight",
+              "title": "{2} requests of {1} tokens fit at once",
+              "text": "Shorter requests fit more."
+            },
+            {
+              "pattern": "Application startup complete",
+              "kind": "success",
+              "title": "Serving",
+              "text": "OpenAI-compatible API on 127.0.0.1. Leave it running for the next steps."
+            },
+            {
+              "pattern": "less than desired GPU memory utilization",
+              "kind": "error",
+              "title": "Not enough free GPU memory",
+              "text": "Something took GPU memory between the check and the start. Close GPU-hungry apps, or raise the headroom parameter, then start again."
+            },
+            {
+              "pattern": "(?i)CUDA out of memory|OutOfMemoryError",
+              "kind": "error",
+              "title": "Out of GPU memory",
+              "text": "The budget was too small. Lower the max model length, raise free memory by closing apps, then start again."
+            },
+            {
+              "pattern": "(?i)(larger than the available KV cache memory|No available memory for the cache blocks)",
+              "kind": "error",
+              "title": "No room for even one full request",
+              "text": "The KV cache can't hold one request of the max model length. Lower the max model length parameter, or free GPU memory."
+            },
+            {
+              "pattern": "(?i)IncompleteSnapshotError|We couldn't connect to|OfflineModeIsEnabled|Cannot find an appropriate cached snapshot",
+              "kind": "error",
+              "title": "Weights not in the cache",
+              "text": "This step runs offline. Run this lab's check step first: it downloads anything missing. Then start again."
+            },
+            {
+              "pattern": "Address already in use",
+              "kind": "error",
+              "title": "Port taken",
+              "text": "Another server is still running on this port: stop it (a running service step, or another lab's), then start again."
+            },
+            {
+              "pattern": "Running: (\\d+) reqs, Waiting: (\\d+) reqs, GPU KV cache usage: ([\\d.]+)%, Prefix cache hit rate: ([\\d.]+)%",
+              "kind": "info",
+              "once": false,
+              "title": "{1} running · {2} waiting · KV {3}% · hits {4}%",
+              "text": "vLLM's own 10-second summary. The hit rate counts every prompt token since the server started."
+            }
+          ]
+        },
+        {
+          "id": "shared-nocache",
+          "title": "The same agents, no cache",
+          "kind": "local",
+          "target": "serve-nocache",
+          "aiperf": true,
+          "explain": "Exactly step 3's command. Predict TTFT: every request now prefills {{prefix}} + {{new}} tokens, and {{users}} of them arrive together.",
+          "watch": "TTFT p50 against step 3's, and 'no lookups' in the last line.",
+          "after": "The Report tab puts the three runs side by side. The ratio of TTFTs is what caching bought on this workload; the throughput difference is prefill that no longer steals GPU time from decoding.",
+          "command": "hits() { curl -s http://127.0.0.1:{{port}}/metrics | awk '/^vllm:prefix_cache_hits_total/ { h += $2 } /^vllm:prefix_cache_queries_total/ { q += $2 } END { printf \"%d %d\", h, q }'; }\nread H0 Q0 <<< \"$(hits)\"\nHF_HUB_OFFLINE=1 aiperf profile --model {{model}} --url http://127.0.0.1:{{port}} --endpoint-type chat --streaming --tokenizer {{model}} --prefix-prompt-length {{prefix}} --num-prefix-prompts 1 --isl {{new}} --osl {{osl}} --extra-inputs ignore_eos:true --concurrency {{users}} --request-count {{requests}} --warmup-request-count 8 --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}\nread H1 Q1 <<< \"$(hits)\"\nawk -v h=$((H1-H0)) -v q=$((Q1-Q0)) 'BEGIN { if (q > 0) printf \"prefix cache: %d of %d prompt tokens came from the cache (%.1f%%)\\n\", h, q, 100 * h / q; else print \"prefix cache: no lookups (caching is off)\" }' | tee {{run_dir}}/hits.txt",
+          "annotations": {
+            "HF_HUB_OFFLINE=1": "For this command only: load the tokenizer from your Hugging Face cache without asking the Hub. This lab's first step downloaded it. In testing, Ubuntu's connection to huggingface.co sometimes hung, and AIPerf gave up after 5 minutes of waiting for it.",
+            "--url http://127.0.0.1:{{port}}": "The server in WSL: no network between AIPerf and the GPU.",
+            "--extra-inputs ignore_eos:true": "Every answer runs to exactly the requested length, so runs compare fairly.",
+            "--no-gpu-telemetry": "Don't look for NVIDIA's DCGM exporter, which a desktop doesn't run.",
+            "--ui simple": "Plain progress lines instead of a full-screen dashboard, so the output reads well here.",
+            "--artifact-dir {{run_dir}}": "Write AIPerf's results into this run's folder, where the report finds them.",
+            "hits()": "Define a small shell function, hits, used before and after the benchmark.",
+            "-s": "curl -s: silent, no progress bar.",
+            "http://127.0.0.1:{{port}}/metrics": "vLLM's Prometheus counters. Two of them count prompt tokens: looked up in the prefix cache (queries) and found there (hits).",
+            "'/^vllm:prefix_cache_hits_total/ { h += $2 } /^vllm:prefix_cache_queries_total/ { q += $2 } END { printf \"%d %d\", h, q }'": "Add up the two counters' values (the second field of each line) and print them as two whole numbers.",
+            "read": "Read the two numbers into variables: before the run (H0, Q0) and after it (H1, Q1).",
+            "H0": "Prompt tokens found in the cache so far.",
+            "Q0": "Prompt tokens looked up so far.",
+            "H1": "The same counters after the run.",
+            "Q1": "The same counters after the run.",
+            "}": "The end of the function.",
+            "<<<": "A here-string: feed the text that follows to read's input.",
+            "\"$(hits)\"": "Run the hits function and use its output, quoted so both numbers arrive together.",
+            "--prefix-prompt-length {{prefix}}": "Each prompt starts with a long prefix of this many tokens, like an agent's system prompt with its tool definitions.",
+            "--isl {{new}}": "After the prefix, this many new tokens per request: the user's turn, different every time.",
+            "--osl {{osl}}": "A short answer, so the run is mostly about prefill and TTFT.",
+            "--concurrency {{users}}": "Requests in flight at once, like several agents sharing one server.",
+            "--request-count {{requests}}": "Requests measured in total.",
+            "--warmup-request-count 8": "Eight unmeasured requests first: they put the prefix into the cache and warm up vLLM's kernels.",
+            "-v": "awk: set a variable before its program runs.",
+            "h=$((H1-H0))": "Hits during this run: $(( )) is bash arithmetic.",
+            "q=$((Q1-Q0))": "Lookups during this run.",
+            "'BEGIN { if (q > 0) printf \"prefix cache: %d of %d prompt tokens came from the cache (%.1f%%)\\n\", h, q, 100 * h / q; else print \"prefix cache: no lookups (caching is off)\" }'": "Print the share of prompt tokens served from the cache during this run, warm-up included.",
+            "{{run_dir}}/hits.txt": "Save the line with the run; the report reads the hit rate from it.",
+            "--num-prefix-prompts 1": "The same single prefix as step 3."
+          },
+          "bubbles": [
+            {
+              "pattern": "no lookups \\(caching is off\\)",
+              "kind": "insight",
+              "title": "No cache lookups",
+              "text": "Every prompt token was prefilled, the prefix every time."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "predictions": [
+    {
+      "id": "fit",
+      "step": "serve-cache",
+      "label": "Prefixes that fit in the KV cache",
+      "metric": "log:kv_tokens/prefix",
+      "unit": "",
+      "hint": "KV tokens ÷ 4,000"
+    },
+    {
+      "id": "hit_one",
+      "step": "shared-cache",
+      "label": "Prompt tokens from the cache (%)",
+      "metric": "file:hits.txt:\\(([\\d.]+)%\\)",
+      "unit": "%",
+      "hint": "prefix ÷ (prefix + new) ≈ 4,000 ÷ 4,400"
+    },
+    {
+      "id": "ttft_cache",
+      "step": "shared-cache",
+      "label": "TTFT p50 with the cache (ms)",
+      "metric": "time_to_first_token.p50",
+      "unit": "ms",
+      "hint": "prefill of 400 tokens, 4 at a time"
+    },
+    {
+      "id": "hit_many",
+      "step": "many",
+      "label": "Prompt tokens from the cache, 16 prefixes (%)",
+      "metric": "file:hits.txt:\\(([\\d.]+)%\\)",
+      "unit": "%",
+      "hint": "KV cache ÷ prefix size = prefixes that fit; ÷ 16, × 91% (the new tokens never hit), and a little lower for first-use misses"
+    },
+    {
+      "id": "ttft_nocache",
+      "step": "shared-nocache",
+      "label": "TTFT p50 without the cache (ms)",
+      "metric": "time_to_first_token.p50",
+      "unit": "ms",
+      "hint": "prefill of 4,400 tokens, 4 at a time"
+    }
+  ],
+  "values": {
+    "ttft_c": {
+      "step": "shared-cache",
+      "metric": "time_to_first_token.p50"
+    },
+    "ttft_nc": {
+      "step": "shared-nocache",
+      "metric": "time_to_first_token.p50"
+    },
+    "ttft_many": {
+      "step": "many",
+      "metric": "time_to_first_token.p50"
+    },
+    "speedup": {
+      "op": "ratio",
+      "a": "ttft_nc",
+      "b": "ttft_c"
+    },
+    "tput_c": {
+      "step": "shared-cache",
+      "metric": "output_token_throughput.avg"
+    },
+    "tput_nc": {
+      "step": "shared-nocache",
+      "metric": "output_token_throughput.avg"
+    },
+    "tput_gain": {
+      "op": "pct",
+      "a": "tput_c",
+      "b": "tput_nc"
+    },
+    "hit1": {
+      "step": "shared-cache",
+      "metric": "file:hits.txt:\\(([\\d.]+)%\\)"
+    },
+    "hitN": {
+      "step": "many",
+      "metric": "file:hits.txt:\\(([\\d.]+)%\\)"
+    },
+    "kv": {
+      "step": "serve-cache",
+      "metric": "log:kv_tokens"
+    },
+    "prefix": {
+      "param": "prefix"
+    },
+    "new": {
+      "param": "new"
+    },
+    "pool": {
+      "param": "pool"
+    },
+    "fit": {
+      "op": "ratio",
+      "a": "kv",
+      "b": "prefix"
+    }
+  },
+  "report": [
+    {
+      "type": "tiles",
+      "title": "What caching bought",
+      "sub": "Same model, same GPU, same requests: only the cache changed between steps 3 and 6.",
+      "tiles": [
+        {
+          "label": "TTFT, cache versus none",
+          "value": "speedup",
+          "fmt": "x0.0",
+          "sub": "{=ttft_nc:0} ms without ÷ {=ttft_c:0} ms with (p50)"
+        },
+        {
+          "label": "Prompt tokens from the cache",
+          "value": "hit1",
+          "fmt": "%0",
+          "sub": "one shared prefix (step 3), warm-up included"
+        },
+        {
+          "label": "Throughput, cache versus none",
+          "value": "tput_gain",
+          "fmt": "+%0",
+          "sub": "{=tput_c:0} against {=tput_nc:0} output tokens/s"
+        },
+        {
+          "label": "Prefixes that fit",
+          "value": "fit",
+          "fmt": "0.0",
+          "sub": "{=kv:#,0} KV tokens ÷ {=prefix:#,0} tokens per prefix"
+        }
+      ]
+    },
+    {
+      "type": "compare",
+      "title": "Three runs side by side",
+      "sub": "TTFT is where the cache shows most. ITL improves too: without the cache, long prefills share each engine step with decoding.",
+      "rows": [
+        {
+          "label": "One prefix, cache on",
+          "step": "shared-cache"
+        },
+        {
+          "label": "Many prefixes, cache on",
+          "step": "many"
+        },
+        {
+          "label": "One prefix, cache off",
+          "step": "shared-nocache"
+        }
+      ],
+      "cols": [
+        {
+          "label": "TTFT p50",
+          "metric": "time_to_first_token.p50",
+          "unit": "ms",
+          "fmt": "#,0"
+        },
+        {
+          "label": "TTFT p95",
+          "metric": "time_to_first_token.p95",
+          "unit": "ms",
+          "fmt": "#,0"
+        },
+        {
+          "label": "ITL p50",
+          "metric": "inter_token_latency.p50",
+          "unit": "ms",
+          "fmt": "0.0"
+        },
+        {
+          "label": "Output tok/s",
+          "metric": "output_token_throughput.avg",
+          "fmt": "#,0"
+        },
+        {
+          "label": "From the cache",
+          "metric": "file:hits.txt:\\(([\\d.]+)%\\)",
+          "fmt": "%0"
+        }
+      ],
+      "bar": {
+        "label": "TTFT p50 (ms): lower is better",
+        "metric": "time_to_first_token.p50",
+        "unit": "ms",
+        "fmt": "#,0"
+      }
+    },
+    {
+      "type": "text",
+      "title": "If a run shows seconds-long outliers",
+      "text": "A TTFT p95 of many seconds while p50 is small means a few requests stalled. In testing that happened when Windows needed GPU memory while vLLM was running: the driver pauses the GPU to make room. Open the step's run on the Run tab: if the slow requests arrived together, rerun the step with more headroom and fewer apps open."
+    }
+  ],
+  "say": "\"With one shared {=prefix:#,0}-token prefix, prefix caching cut median TTFT from {=ttft_nc:0} ms to {=ttft_c:0} ms on my RTX 3070, {=speedup:0.0}× faster, because only the {=new:0} new tokens were prefilled: {=hit1:0}% of prompt tokens came from the cache. With {=pool:0} different prefixes the hit rate fell to {=hitN:0}%, because only about {=fit:0.0} prefixes fit in the KV cache at once. So the cache is a working set, and across replicas it only pays if the router sends each request to the replica that already holds its prefix, which is what Dynamo's KV-aware router does.\"",
+  "cannotConclude": [
+    "Speed-ups for real agent traffic: AIPerf's prefixes are synthetic and identical to the token, while real prompts drift (timestamps, retrieved documents), which breaks the match from the first difference onward.",
+    "What a big GPU would show: an H100 prefills far faster, so the absolute gain shrinks, while its larger KV cache holds many more prefixes.",
+    "Multi-replica behaviour: one server here. How routing changes hit rates across replicas is Lab 7's question."
+  ]
+}

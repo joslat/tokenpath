@@ -1,0 +1,723 @@
+{
+  "terms": {
+    "vLLM": {
+      "title": "vLLM",
+      "text": "An open-source LLM serving engine. It pages the KV cache in blocks (PagedAttention), batches requests continuously, and serves an OpenAI-compatible API. It's one of the engines inside NVIDIA NIM, next to TensorRT-LLM and SGLang."
+    },
+    "memory bandwidth": {
+      "title": "Memory bandwidth",
+      "text": "How many bytes per second the GPU can read from its memory: 448 GB/s on an RTX 3070 (GDDR6), 3,350 GB/s on an H100 (HBM3). Decode at small batch reads every weight once per token, so bandwidth sets its speed limit."
+    },
+    "throughput–latency curve": {
+      "title": "Throughput–latency curve",
+      "text": "Total tokens per second against per-user latency, one point per load level. More users raise throughput and latency together until a resource runs out; the useful operating point is the highest throughput that still meets the latency targets."
+    },
+    "gpu-memory-utilization": {
+      "title": "--gpu-memory-utilization",
+      "text": "vLLM's memory budget, as a fraction of the whole card. Weights, working memory and CUDA graphs come out of it first; everything left becomes KV cache. On a shared GPU (your Windows desktop), base it on free memory, not total."
+    },
+    "profiling run": {
+      "title": "Profiling run",
+      "text": "At start-up vLLM pushes one dummy batch of the largest size it will ever schedule through the model and measures the peak memory. That peak is reserved as working memory; the KV cache gets the rest."
+    },
+    "CUDA graphs": {
+      "title": "CUDA graphs",
+      "text": "A recording of a fixed sequence of GPU kernel launches that can be replayed with one call. vLLM captures one per batch size, which removes most of the per-token launch overhead from Python. It costs a little memory and start-up time."
+    },
+    "enforce-eager": {
+      "title": "--enforce-eager",
+      "text": "vLLM flag that turns off torch.compile and CUDA graphs: every op launches separately. Useful for debugging, and for measuring how much per-token overhead graphs remove."
+    },
+    "AWQ": {
+      "title": "AWQ: activation-aware weight quantisation",
+      "text": "4-bit weights in groups (often 128) with a scale per group, chosen to protect the weights that matter most for activations. Reads a quarter of BF16's bytes; the kernel unpacks to 16-bit before multiplying."
+    },
+    "safetensors": {
+      "title": "safetensors",
+      "text": "Hugging Face's file format for weights: raw tensor bytes plus a small header, loaded without running any code. Their size on disk is usually close to what the GPU reads per decode step, unless the files store a tied output matrix separately, as Qwen3's do; vLLM's 'Model loading took' line is the number to use."
+    },
+    "ignore_eos": {
+      "title": "ignore_eos",
+      "text": "Ask the server to keep generating past the end-of-sequence token, up to max tokens. Every answer then has the same length, so runs compare fairly."
+    },
+    "AIPerf": {
+      "title": "AIPerf",
+      "text": "NVIDIA's open-source benchmarking client for inference servers, the successor to GenAI-Perf. It sends synthetic or recorded requests, times every streamed token and reports TTFT, ITL, throughput and goodput. It runs on the client side, so it sees what a user sees, network included."
+    },
+    "NIM": {
+      "title": "NIM (NVIDIA Inference Microservice)",
+      "text": "A container that packages a model, an optimised engine (TensorRT-LLM, vLLM or SGLang) and an OpenAI-compatible API. build.nvidia.com serves hosted NIMs; you can also run them on your own GPUs."
+    },
+    "TTFT": {
+      "title": "TTFT: time to first token",
+      "text": "From sending the request to receiving the first generated token. It is network round trip + queueing + prefill (+ tokenisation). It grows with prompt length, because prefill has to process the whole prompt before the first token can come out."
+    },
+    "ITL": {
+      "title": "ITL: inter-token latency",
+      "text": "The average gap between tokens after the first one, also called TPOT (time per output token). It is one decode step, which re-reads all model weights from GPU memory, so it barely depends on prompt length and rises as more users share the GPU."
+    },
+    "TPOT": {
+      "title": "TPOT: time per output token",
+      "text": "Another name for ITL: the time one decode step takes, seen from the user's side."
+    },
+    "prefill": {
+      "title": "Prefill",
+      "text": "The first phase of a request: the model processes all prompt tokens in parallel and fills the KV cache. It is compute-bound (big matrix multiplies), costs about 2 × parameters FLOPs per token, and shows up as TTFT."
+    },
+    "decode": {
+      "title": "Decode",
+      "text": "The second phase: tokens are generated one at a time. Each step reads every weight (plus the KV cache) from GPU memory to produce one token per user, so it is memory-bandwidth-bound. Batching many users into one step is what makes it efficient."
+    },
+    "KV cache": {
+      "title": "KV cache",
+      "text": "The attention keys and values of every token seen so far, kept in GPU memory so decode doesn't recompute them. Size per token depends on layers, KV heads and precision: Llama 3.1 8B in BF16 needs 128 KiB per token."
+    },
+    "memory-bound": {
+      "title": "Memory-bound",
+      "text": "Limited by how fast data moves out of GPU memory, not by arithmetic. Decode at small batch sizes is memory-bound: time per token ≈ bytes of weights ÷ memory bandwidth."
+    },
+    "compute-bound": {
+      "title": "Compute-bound",
+      "text": "Limited by arithmetic throughput (FLOP/s). Prefill is compute-bound: thousands of prompt tokens share every weight read."
+    },
+    "throughput": {
+      "title": "Throughput",
+      "text": "Work per second across all users: output tokens/s (total) or requests/s. It rises with concurrency until the GPU saturates, then flattens while latency keeps climbing."
+    },
+    "per-user speed": {
+      "title": "Per-user speed",
+      "text": "Tokens per second one user sees ≈ 1000 ÷ ITL in ms. It falls a little as concurrency rises, because each decode step now serves more users."
+    },
+    "concurrency": {
+      "title": "Concurrency",
+      "text": "How many requests AIPerf keeps in flight at once. Concurrency 4 = four simulated users, each sending its next request as soon as the last one finishes (a closed loop)."
+    },
+    "goodput": {
+      "title": "Goodput",
+      "text": "Throughput that counts only requests meeting the SLO (for example TTFT < 300 ms and ITL < 20 ms). It is the number that matters for sizing."
+    },
+    "SLO": {
+      "title": "SLO: service-level objective",
+      "text": "The latency target each request must meet, usually on TTFT and ITL. Sizing answers: how many GPUs to meet the SLO at the peak load?"
+    },
+    "p50": {
+      "title": "p50 (median)",
+      "text": "Half the requests were faster than this. With small samples it is the number to quote: stable and honest."
+    },
+    "p99": {
+      "title": "p99",
+      "text": "Only 1% of requests were slower. With 10 requests it is simply the slowest one; you need hundreds of requests before p99 means anything."
+    },
+    "tokenizer": {
+      "title": "Tokenizer",
+      "text": "Splits text into the model's tokens. AIPerf counts input and output tokens on your machine with the tokenizer you give it. If that differs from the model's own, ISL, ITL and every per-token number are wrong. AIPerf cross-checks against the server's reported usage when the server returns it."
+    },
+    "ISL": {
+      "title": "ISL: input sequence length",
+      "text": "Prompt length in tokens. AIPerf builds synthetic prompts of exactly this length with your tokenizer."
+    },
+    "OSL": {
+      "title": "OSL: output sequence length",
+      "text": "Tokens generated per request. AIPerf asks for it with max_completion_tokens, but the model may stop earlier at EOS."
+    },
+    "EOS": {
+      "title": "EOS: end of sequence",
+      "text": "The token a model emits when it decides it's done. Servers that support ignore_eos:true keep generating until max tokens, which makes runs comparable."
+    },
+    "streaming": {
+      "title": "Streaming",
+      "text": "The server sends each token as soon as it's generated (Server-Sent Events) instead of one response at the end. Without streaming there is no TTFT or ITL, only total latency."
+    },
+    "SSE": {
+      "title": "SSE: Server-Sent Events",
+      "text": "An HTTP response that stays open and carries 'data: {...}' lines, one per chunk. It's how OpenAI-compatible servers stream tokens."
+    },
+    "rate limit": {
+      "title": "Rate limit",
+      "text": "The free tier allows about 40 requests a minute per model. Above it the server answers HTTP 429, AIPerf counts errors, and the run is measuring the limiter, not the GPU."
+    },
+    "429": {
+      "title": "HTTP 429 Too Many Requests",
+      "text": "The server's way of saying 'slow down': you hit the rate limit. A run with 429s is not a measurement of the model."
+    },
+    "RTT": {
+      "title": "RTT: round-trip time",
+      "text": "How long a packet takes to reach the server and come back. A TCP handshake costs one RTT, TLS one more. From Spain to a US endpoint expect roughly 90–160 ms; to a European edge, much less."
+    },
+    "network floor": {
+      "title": "Network floor",
+      "text": "The part of TTFT that isn't the model: network round trip, TLS, gateway and queueing. Measure it with a tiny prompt and a tiny answer, then subtract it."
+    },
+    "calibration": {
+      "title": "Calibration",
+      "text": "Checking an instrument against a known reference before trusting it on an unknown. Here: AIPerf against a mock server whose physics you set yourself."
+    },
+    "mock server": {
+      "title": "Mock server",
+      "text": "tools/mock_llm_server.py: a fake OpenAI-compatible LLM with a known timing model (overhead, prefill speed, decode speed, batch slowdown, optional rate limit and early stops)."
+    },
+    "MoE": {
+      "title": "MoE: mixture of experts",
+      "text": "Each token passes through only a few 'expert' sub-networks. A 30B-total, 3B-active model reads about 3B parameters per decode step, so its ITL behaves like a ~3B dense model's, while memory still holds all 30B."
+    },
+    "Mamba": {
+      "title": "Mamba-2: a state-space layer",
+      "text": "A layer that carries a fixed-size state from token to token instead of keeping keys and values for every past token. Its memory and per-token cost don't grow with the context, so a model built mostly from Mamba layers has a small KV cache and an ITL that barely changes with prompt length."
+    },
+    "NVFP4": {
+      "title": "NVFP4: NVIDIA's 4-bit float",
+      "text": "4-bit floating-point weights with a shared scale per small block of values. Native on Blackwell; on Hopper it runs as 4-bit weights with 16-bit maths (W4A16). Half the bytes of FP8 and a quarter of BF16, so each decode step reads that much less."
+    },
+    "MTP": {
+      "title": "MTP: multi-token prediction",
+      "text": "Extra heads trained to guess the next few tokens. Serving can use them for speculative decoding: guess several tokens, check them all in one pass, keep the ones that match. Fewer passes per token lowers ITL, and tokens can arrive in bursts."
+    },
+    "inter-chunk latency": {
+      "title": "Inter-chunk latency",
+      "text": "The gap between streamed chunks, as AIPerf reports it. When every chunk carries one token it equals ITL. When the server sends several tokens per chunk (speculative decoding, or the server batching its writes), chunks come less often and inter-chunk latency is a multiple of ITL."
+    },
+    "reasoning tokens": {
+      "title": "Reasoning (thinking) tokens",
+      "text": "Text a reasoning model writes before its answer, often streamed in a separate field (reasoning_content). It costs decode time like any output. The hosted runs turn it off (enable_thinking: false) so every streamed token is ordinary answer text and counts the same way."
+    },
+    "BF16": {
+      "title": "BF16",
+      "text": "16-bit 'brain' floating point: 2 bytes per parameter. An 8B model is about 16 GB of weights."
+    },
+    "FP8": {
+      "title": "FP8",
+      "text": "8-bit floating point: 1 byte per parameter, so half the bytes to read per decode step, and about twice the decode speed limit."
+    },
+    "HBM": {
+      "title": "HBM bandwidth",
+      "text": "High-bandwidth memory on data-centre GPUs. An H100 SXM reads about 3.35 TB/s; an RTX 3070 about 0.45 TB/s. That number sets the decode floor."
+    },
+    "decode floor": {
+      "title": "Decode floor",
+      "text": "The fastest a decode step can be: bytes of weights ÷ memory bandwidth. Llama 3.1 8B in BF16 on an H100: 16 GB ÷ 3.35 TB/s ≈ 4.8 ms. Real ITL lands above it."
+    },
+    "venv": {
+      "title": "venv (virtual environment)",
+      "text": "A self-contained folder of Python packages, so a project's dependencies don't touch the system Python. Ours lives in ~/.venvs/inferencelabs inside WSL."
+    },
+    "uv": {
+      "title": "uv",
+      "text": "A fast Python package and venv manager written in Rust. Here it replaces python -m venv + pip, because Ubuntu's Python ships without ensurepip and the venv module fails without it."
+    },
+    "WSL": {
+      "title": "WSL",
+      "text": "Windows Subsystem for Linux: a real Linux kernel in a lightweight VM. Every step in this app runs in your Ubuntu there, through wsl.exe."
+    },
+    "warmup": {
+      "title": "Warmup",
+      "text": "Requests sent before measuring, to absorb one-off costs (new connections, caches, compilation). AIPerf can send them with --warmup-request-count."
+    },
+    "linear fit": {
+      "title": "Linear fit TTFT = a + b × ISL",
+      "text": "Fit a straight line through runs that differ only in prompt length. The intercept a is the fixed cost (network + overhead); the slope b is prefill time per prompt token, so 1000 ÷ b is the endpoint's prefill speed in tokens per second."
+    },
+    "noise floor": {
+      "title": "Noise floor",
+      "text": "How much the same run moves on its own. Differences smaller than this are not findings."
+    },
+    "chat template": {
+      "title": "Chat template",
+      "text": "The wrapper a chat model expects around messages: role headers and special tokens. The server counts these; AIPerf by default doesn't, so prompts look about 10–30 tokens longer to the server. With a 20-token prompt that's a big percentage, and it isn't a tokenizer bug."
+    },
+    "TLS": {
+      "title": "TLS",
+      "text": "The encryption handshake behind HTTPS. On a fresh connection it costs one or two extra round trips; keep-alive connections skip it."
+    },
+    "keep-alive": {
+      "title": "Keep-alive",
+      "text": "Reusing one TCP + TLS connection for many requests, so only the first one pays the handshakes. AIPerf pools connections."
+    },
+    "Nagle": {
+      "title": "Nagle's algorithm",
+      "text": "A TCP feature that holds back small packets so it can merge them. Streaming servers disable it (TCP_NODELAY); otherwise, or with a buffering event loop, tokens arrive in bursts and ITL looks impossibly small."
+    },
+    "closed loop": {
+      "title": "Closed loop",
+      "text": "Each simulated user waits for its response before sending the next request. Load then adapts to the server's speed. The alternative, a fixed request rate (open loop), keeps sending regardless and shows queueing."
+    },
+    "prefix caching": {
+      "title": "prefix caching",
+      "text": "vLLM keeps the KV cache of prompts it has seen, in blocks of 16 tokens, each identified by a hash of all tokens up to its end. A new request that starts with the same tokens reuses those blocks and skips their prefill. On by default in vLLM; blocks are evicted least recently used first when room runs out."
+    },
+    "HF_HUB_OFFLINE": {
+      "title": "HF_HUB_OFFLINE",
+      "text": "An environment variable for Hugging Face's client: use only what's in the local cache and never contact the Hub. Starts are faster and can't hang on the network, but anything not downloaded yet fails."
+    },
+    "--no-enable-prefix-caching": {
+      "title": "--no-enable-prefix-caching",
+      "text": "vLLM: turn prefix caching off. Each request computes its KV from scratch and frees it when it finishes."
+    },
+    "eviction": {
+      "title": "eviction",
+      "text": "Making room in a full cache by throwing something out. vLLM evicts the least recently used prefix blocks first, so a prefix that isn't reused soon gets recomputed next time."
+    },
+    "round-robin": {
+      "title": "round-robin",
+      "text": "Hand requests to replicas in turn, ignoring what each has cached or how busy it is. What a plain load balancer does."
+    },
+    "KV-aware routing": {
+      "title": "KV-aware routing",
+      "text": "Route each request to the replica that already holds most of its prompt in the KV cache, balanced against how loaded each replica is. Needs the router to know what every replica caches: in Dynamo, the workers publish an event for every block they store or evict."
+    },
+    "Dynamo": {
+      "title": "Dynamo",
+      "text": "NVIDIA's open-source distributed inference framework. It sits around engines like vLLM, SGLang and TensorRT-LLM: an OpenAI-compatible frontend, a KV-aware router, disaggregated prefill and decode, KV cache offloading (KVBM), fast KV transfer (NIXL) and a planner that scales workers on load."
+    },
+    "--router-mode": {
+      "title": "--router-mode",
+      "text": "Dynamo frontend: how requests are routed. round-robin and random ignore caches; kv uses KV-aware routing; least-loaded picks the worker with the fewest active requests."
+    },
+    "mocker": {
+      "title": "mocker",
+      "text": "Dynamo's mock engine: no weights and no GPU, but a real KV block table, real prefix matching and eviction, and simulated prefill and decode times. Behind the real frontend it behaves like a fleet of vLLM workers."
+    },
+    "speculative decoding": {
+      "title": "speculative decoding",
+      "text": "A small, fast drafter guesses the next few tokens; the big model checks all of them in one forward pass and keeps the longest correct run, plus one token of its own. When guesses are often right, each expensive pass yields several tokens. The output follows the same distribution as the big model alone, and is identical text at temperature 0."
+    },
+    "EAGLE-3": {
+      "title": "EAGLE-3",
+      "text": "A speculative decoding drafter that is a single small transformer layer on top of the target model's own hidden states (from several of its layers), trained to predict the target's next tokens. Much cheaper than a separate draft model and usually more accurate."
+    },
+    "acceptance rate": {
+      "title": "acceptance rate",
+      "text": "The share of drafted tokens the target model accepts. Mean acceptance length is tokens produced per target pass: 1 + accepted drafts per step. It depends on the text: high for code and predictable answers, low for free-form or high-temperature sampling."
+    },
+    "temperature": {
+      "title": "temperature",
+      "text": "How random sampling is. 0 means always the most likely token (greedy); higher values spread the choice over less likely tokens. Qwen3's own defaults sample at 0.6, which makes drafts harder to guess."
+    },
+    "n-gram speculation": {
+      "title": "n-gram speculation",
+      "text": "Speculative decoding with no drafter model: look for the last few generated tokens earlier in the prompt and propose what followed them there. Free, and very good when the answer copies from the prompt (code edits, RAG quotes), useless otherwise."
+    },
+    "--speculative-config": {
+      "title": "--speculative-config",
+      "text": "vLLM: turn on speculative decoding, as JSON: the method (eagle3, ngram, draft_model ...), the drafter model, and num_speculative_tokens, how many tokens to guess per step."
+    },
+    "NIM profile": {
+      "title": "NIM profile",
+      "text": "One pre-built way to run a model in a NIM: engine, precision (bf16, fp8 ...), tensor parallelism (tp1, tp2 ...), and the GPUs it fits. list-model-profiles shows which ones your hardware can run."
+    },
+    "NGC": {
+      "title": "NGC",
+      "text": "NVIDIA GPU Cloud: NVIDIA's catalogue of containers, models and Helm charts, served from the registry nvcr.io. Logging Docker in with your API key lets it pull NIMs."
+    },
+    "Docker": {
+      "title": "Docker",
+      "text": "Runs software in containers: a packaged filesystem with everything a program needs. On Windows, Docker Desktop runs the containers in its own WSL distribution and passes the GPU through."
+    },
+    "NVIDIA Container Toolkit": {
+      "title": "NVIDIA Container Toolkit",
+      "text": "The piece that lets a container use the host's NVIDIA GPU (--gpus all). Docker Desktop with the WSL 2 backend includes it."
+    },
+    "AIConfigurator": {
+      "title": "AIConfigurator",
+      "text": "NVIDIA's sizing tool, now published as AISimulate. From kernel timings measured on each GPU type it predicts TTFT, ITL and throughput for a model, and searches tensor parallelism, replicas and aggregated versus disaggregated serving for the best layout under your SLOs. No GPU needed."
+    },
+    "tensor parallelism": {
+      "title": "tensor parallelism",
+      "text": "Split every layer's matrices across several GPUs (TP2, TP4 ...): each GPU holds and reads a fraction of the weights per token, so ITL can drop, but the GPUs must combine partial results (all-reduce) twice per layer."
+    },
+    "replica": {
+      "title": "replica",
+      "text": "A complete, independent copy of the model serving its own requests. More replicas add throughput, not speed per user."
+    },
+    "disaggregated serving": {
+      "title": "disaggregated serving",
+      "text": "Prefill and decode on separate GPUs (workers), with the KV cache moved from one to the other. Prefill bursts then can't stall decoding, and each side can be sized and parallelised for its own job."
+    },
+    "aggregated serving": {
+      "title": "aggregated serving",
+      "text": "Prefill and decode on the same GPUs, interleaved by the engine's scheduler: the usual setup."
+    },
+    "Pareto frontier": {
+      "title": "Pareto frontier",
+      "text": "The configurations no other configuration beats on both axes at once: here, tokens per second per GPU (cost) against tokens per second per user (speed). Everything below the line is dominated."
+    },
+    "tokens/s/gpu": {
+      "title": "tokens/s/gpu",
+      "text": "Total output tokens per second divided by the GPUs used: the cost side of a configuration."
+    },
+    "tokens/s/user": {
+      "title": "tokens/s/user",
+      "text": "Output tokens per second one user sees, 1000 ÷ ITL: the speed side."
+    },
+    "all-reduce": {
+      "title": "all-reduce",
+      "text": "Every GPU contributes a partial result and every GPU receives the sum. Tensor parallelism needs two per layer, so its cost depends on the link between the GPUs."
+    },
+    "NVLink": {
+      "title": "NVLink",
+      "text": "NVIDIA's direct GPU-to-GPU link: on an H100, 900 GB/s against about 128 GB/s for PCIe Gen5 x16, roughly 7×. It's what keeps tensor parallelism's all-reduces cheap."
+    },
+    "Kubernetes": {
+      "title": "Kubernetes",
+      "text": "Runs containers across a cluster of machines: you declare what should run (a Deployment with N replicas, a Service in front), it keeps it so, restarting and rescheduling as needed."
+    },
+    "kind": {
+      "title": "kind",
+      "text": "Kubernetes in Docker: a whole cluster in containers on your PC, for learning and testing."
+    },
+    "Helm": {
+      "title": "Helm",
+      "text": "Kubernetes' package manager: a chart bundles the manifests of an application with its settings. NVIDIA ships the GPU Operator, the NIM Operator and Dynamo as Helm charts."
+    },
+    "GPU Operator": {
+      "title": "GPU Operator",
+      "text": "Installs everything a Kubernetes node needs to run GPU work: the driver, the container toolkit, the device plugin that advertises nvidia.com/gpu, and monitoring (DCGM)."
+    },
+    "NIM Operator": {
+      "title": "NIM Operator",
+      "text": "Kubernetes operator for NIMs: a NIMCache pre-downloads a model's weights to a volume, a NIMService runs the NIM with replicas, autoscaling and a Service in front."
+    },
+    "HPA": {
+      "title": "HPA",
+      "text": "Horizontal Pod Autoscaler: Kubernetes adds or removes replicas to keep a metric near a target. For LLM serving, scale on queue depth or latency, not CPU or GPU utilisation."
+    },
+    "readiness probe": {
+      "title": "readiness probe",
+      "text": "A check Kubernetes runs on each pod; until it passes, the Service sends it no traffic. For an LLM server: answer /health only once the model is loaded."
+    },
+    "continuous batching": {
+      "title": "Continuous batching",
+      "text": "The engine runs one step for every sequence in the batch at once, and adds or removes sequences between steps instead of waiting for a whole batch to finish. A new request joins as soon as there's room in the KV cache, so short answers don't wait for long ones."
+    }
+  },
+  "flags": {
+    "--max-model-len": "vLLM: the longest request, prompt plus answer, in tokens. It also sizes the profiling batch.",
+    "--gpu-memory-utilization": "vLLM: the fraction of the GPU's total memory this server may use for weights, working memory and KV cache together.",
+    "--enforce-eager": "vLLM: run the model op by op, with no torch.compile and no CUDA graphs.",
+    "--benchmark-duration": "AIPerf: send requests for this many seconds instead of a fixed count. A list (10,20) sweeps.",
+    "--benchmark-grace-period": "AIPerf: after the duration, wait this long for requests still in flight and include them.",
+    "--format": "nvidia-smi: output format, e.g. csv,noheader,nounits for bare numbers.",
+    "--query-gpu": "nvidia-smi: the fields to print, comma-separated.",
+    "--quiet": "Print less.",
+    "--managed-python": "uv: use a Python that uv installs and manages, not the system's.",
+    "--allow-existing": "uv venv: keep the venv if it already exists.",
+    "profile": "AIPerf's benchmark command: build the prompts, send the load, time every token, export the results.",
+    "--model": "Model name sent in every request (the \"model\" field). It must be a model the server actually serves.",
+    "-m": "Short for --model.",
+    "--url": "Base URL of the server. AIPerf appends /v1/chat/completions for --endpoint-type chat.",
+    "-u": "Short for --url.",
+    "--endpoint-type": "Which API shape to speak. chat = OpenAI /v1/chat/completions with a list of messages.",
+    "--streaming": "Ask the server to stream tokens (SSE). Without it there is no TTFT or ITL, only total latency.",
+    "--api-key": "Sent as 'Authorization: Bearer …'. Bash fills in $NVIDIA_API_KEY from ~/.inferencelabs.env at run time; AIPerf redacts it in all its output and files.",
+    "--tokenizer": "Tokenizer used to count tokens on your side and to build prompts of exactly --isl tokens. 'builtin' is tiktoken's o200k_base: no download, and the mock server uses the same one.",
+    "--isl": "Mean prompt length in tokens (long name --synthetic-input-tokens-mean). AIPerf builds synthetic prompts of this length.",
+    "--synthetic-input-tokens-mean": "Mean prompt length in tokens (short name --isl). AIPerf builds synthetic prompts of this length.",
+    "--osl": "Output tokens requested per response (long name --output-tokens-mean), sent as max_completion_tokens. The model may stop earlier.",
+    "--output-tokens-mean": "Output tokens requested per response (short name --osl), sent as max_completion_tokens. The model may stop earlier.",
+    "--concurrency": "How many requests to keep in flight at once: simulated users in a closed loop. A comma list (1,4,16) runs a sweep.",
+    "--request-count": "How many requests to measure. Kept small here to respect the rate limit, which is also why p99 means little.",
+    "--extra-inputs": "Extra fields added to every request body. ignore_eos asks the server to keep generating until max tokens, so every response has the same length. The hosted runs also send chat_template_kwargs.enable_thinking=false, which turns off the model's reasoning mode, so every streamed token is answer text.",
+    "--ui": "Progress display. simple = plain progress bars, which work in this app's console (the default dashboard needs a real terminal).",
+    "--artifact-dir": "Where AIPerf writes its results: profile_export_aiperf.json/.csv, per-request records and logs. The app gives each run its own folder and reads the JSON for the report.",
+    "--network-latency-automatic": "During the run AIPerf opens fresh TCP connections to the endpoint, times the handshake (one RTT) and reports network-adjusted TTFT with that RTT subtracted. Handshakes aren't requests, so they don't touch the rate limit.",
+    "--no-server-metrics": "Skip scraping <url>/metrics (Prometheus). A hosted endpoint doesn't expose it; on your own vLLM or NIM it gives the server's view of queues and KV cache.",
+    "--no-gpu-telemetry": "Skip GPU telemetry (DCGM). There is no GPU of yours in the path when you call a hosted endpoint.",
+    "--goodput": "SLO thresholds, for example \"time_to_first_token:300 inter_token_latency:20\". AIPerf then reports goodput: the requests that met all of them.",
+    "--warmup-request-count": "Requests to send before measuring, to absorb one-off costs. They still count against a rate limit.",
+    "--show-trace-timing": "Print a DNS / connect / TLS / waiting / receiving breakdown at the end of the run.",
+    "-sS": "curl: silent (no progress meter) but still Show errors.",
+    "-LsSf": "curl: -L follow redirects, -s silent, -S still show errors, -f fail on HTTP errors instead of piping an error page into the next command.",
+    "-o": "curl: write the response body to this file instead of the console.",
+    "-w": "curl: after the transfer, print this template filled with curl's timers. time_namelookup = DNS done, time_connect = TCP handshake done, time_appconnect = TLS done, time_starttransfer = first byte, time_total = everything.",
+    "-H": "curl: add an HTTP header.",
+    "-d": "curl: the request body (JSON here). Implies POST.",
+    "-c": "python3 -c: run the Python code given as a string.",
+    "--python": "uv: which Python to use for the venv, or which venv's Python to install packages into.",
+    "--version": "Print the program's version and exit: the quickest proof it's installed and on the PATH.",
+    "--port": "TCP port the mock server listens on (only on 127.0.0.1 inside WSL).",
+    "--base-ms": "Mock physics: fixed overhead per request in ms (think: API gateway, scheduling, tokenisation).",
+    "--prefill-tok-per-s": "Mock physics: prefill speed. 20,000 tokens/s means 0.05 ms per prompt token. Prefills run one at a time, like a single GPU.",
+    "--itl-ms": "Mock physics: decode time per token at batch 1.",
+    "--batch-slope": "Mock physics: each extra request decoding at the same time makes every decode step this fraction slower (0.08 = +8%).",
+    "--rate-limit-rpm": "Mock physics: answer HTTP 429 above this many requests per minute, like the free tier does.",
+    "--eos-prob": "Mock physics: chance per token that the model stops early (EOS), unless the request says ignore_eos.",
+    "--prefix-prompt-length": "AIPerf: tokens in each shared prefix prepended to the prompts.",
+    "--num-prefix-prompts": "AIPerf: how many different prefixes to generate; each request picks one at random.",
+    "--prompt-corpus": "AIPerf: what synthetic prompts are made of: sonnet (Shakespeare, the default), coding (code, shell output, JSON, diffs) or random.",
+    "--speculative-config": "vLLM: speculative decoding settings, as JSON.",
+    "--router-mode": "Dynamo: how the frontend routes requests (round-robin, kv, least-loaded ...).",
+    "--discovery-backend": "Dynamo: how components find each other: file, etcd or kubernetes.",
+    "--num-workers": "Dynamo mocker: simulated workers in one process.",
+    "--num-gpu-blocks-override": "Dynamo mocker: KV cache size per worker, in blocks.",
+    "--http-port": "Dynamo frontend: the HTTP port.",
+    "--model-path": "The model, as a Hugging Face id or a folder.",
+    "--system": "AIConfigurator: the GPU system to size for, e.g. h100_sxm, h200_sxm, b200_sxm, l40s.",
+    "--backend": "AIConfigurator: the engine whose kernels to model: trtllm, vllm or sglang.",
+    "--total-gpus": "AIConfigurator: the GPU budget to fill.",
+    "--ttft": "AIConfigurator: the TTFT target in ms.",
+    "--tpot": "AIConfigurator: the time-per-output-token target in ms (16.67 ms = 60 tokens/s per user).",
+    "--save-dir": "AIConfigurator: where to write the results and generated configs.",
+    "--gpus": "docker: which GPUs the container may use; all for every GPU.",
+    "--rm": "docker: delete the container when it exits."
+  },
+  "words": {
+    "nvidia-smi": "NVIDIA's command-line tool: GPU name, memory, clocks, temperature, processes. In WSL it talks to the Windows driver.",
+    "awk": "A small text-processing language. Used here as a calculator, because bash arithmetic has no decimals.",
+    "grep": "Print only the lines that match a pattern.",
+    "tee": "Copy what it reads to the screen and to a file at the same time.",
+    "export": "Set environment variables for this command and everything it starts.",
+    "2>&1": "Send error output (stream 2) to the same place as normal output (stream 1).",
+    "2>/dev/null": "Throw error output away.",
+    "/dev/null": "The empty device: anything written there disappears.",
+    "cut": "Keep only some characters or fields of each line.",
+    "tail": "Print the last lines of its input.",
+    "for": "Loop: run the body once for each item after 'in'.",
+    "in": "The list a for loop walks through.",
+    "do": "Start of a loop body.",
+    "done": "End of a loop body.",
+    "until": "Repeat the body until the condition succeeds.",
+    "exit": "Stop the script with this exit code (non-zero means failure).",
+    "true": "A command that always succeeds: here it stops a harmless failure from ending the step.",
+    "{": "Group commands so they run together.",
+    "}": "End of the command group.",
+    "wait": "Wait for a background process to finish.",
+    "aiperf": "NVIDIA's benchmarking CLI, from the lab venv (the app activates ~/.venvs/inferencelabs before every step).",
+    "curl": "The command-line HTTP client. Here it sends one request and reports its timing breakdown.",
+    "uv": "Fast Python package and venv manager (installed in ~/.local/bin by the uv step).",
+    "python3": "Python. After the setup steps the app activates the lab venv, so this is the venv's Python 3.12.",
+    "sh": "The POSIX shell: here it runs the installer script curl downloaded.",
+    "head": "Print the beginning of a file (-c 600 = the first 600 bytes).",
+    "echo": "Print text.",
+    "command": "command -v NAME prints where NAME is found on the PATH, or fails if it isn't.",
+    "nproc": "Number of CPU cores Linux can use. AIPerf sizes its worker processes from it.",
+    "venv": "uv venv PATH: create a virtual environment at PATH.",
+    "pip": "uv pip: uv's fast, pip-compatible installer.",
+    "install": "Install the named packages and their dependencies.",
+    "kill": "Send a signal to a process; here it stops the extra mock server when the run ends.",
+    "trap": "Run a command when the script exits, even on failure: here it guarantees the extra mock server is stopped.",
+    "sleep": "Wait a little: here, one second for the extra mock server to start listening.",
+    "|": "Pipe: the output of the command on the left becomes the input of the command on the right.",
+    "&&": "Run the next command only if the previous one succeeded.",
+    "||": "Run the next command only if the previous one failed.",
+    "&": "Start the command in the background and carry on.",
+    ";": "Run the commands one after another, whatever happens.",
+    "$NVIDIA_API_KEY": "Your NVIDIA key. Bash reads it from ~/.inferencelabs.env when the step runs; the app never displays it and AIPerf redacts it.",
+    "mock-llm": "The model name the mock server answers to.",
+    "builtin": "AIPerf's zero-download tokenizer (tiktoken o200k_base), the same one the mock server counts with.",
+    "chat": "OpenAI chat-completions API shape.",
+    "simple": "Plain progress bars.",
+    "ignore_eos:true": "Keep generating until max tokens, even if the model wants to stop.",
+    "tools/mock_llm_server.py": "The mock server shipped with this app: an OpenAI-compatible LLM with physics you set on the command line.",
+    "https://astral.sh/uv/install.sh": "Astral's official uv installer script.",
+    "aiperf.exe": "AIPerf.",
+    "hits()": "Define a shell function called hits.",
+    "sort": "Sort lines.",
+    "uniq": "Collapse repeated lines; -c counts them.",
+    "ls": "List files.",
+    "rm": "Remove files.",
+    "test": "Check a condition; fails if it's false.",
+    "read": "Read a line of input into variables.",
+    "docker": "Docker's command-line client.",
+    "kubectl": "Kubernetes' command-line client.",
+    "helm": "Helm, Kubernetes' package manager.",
+    "kind": "kind: Kubernetes clusters in Docker containers.",
+    "HF_HUB_OFFLINE=1": "For this command only: Hugging Face's libraries use the files already in your cache and never contact the Hub. In testing, Ubuntu's connection to huggingface.co sometimes hung for minutes."
+  },
+  "bubbles": [
+    {
+      "id": "aiperf-start",
+      "pattern": "Starting AIPerf System",
+      "kind": "info",
+      "title": "AIPerf is starting",
+      "text": "AIPerf is a small distributed system: a controller, a dataset manager that builds the prompts, a timing manager that hands out 'credits' (permission to send), workers that send requests, and record processors. They talk over ZMQ on localhost."
+    },
+    {
+      "id": "osl-warn",
+      "pattern": "Using --osl without ignore_eos",
+      "kind": "warn",
+      "title": "Output length is not guaranteed",
+      "text": "AIPerf asks for max tokens, but the model may stop earlier at EOS. Watch the 'Output Sequence Length' row: if it's below what you asked for, latency and throughput shrink with it."
+    },
+    {
+      "id": "tok-download",
+      "pattern": "(?i)(downloading|fetching).*(tokenizer|\\.json)|tokenizer_config\\.json",
+      "kind": "info",
+      "title": "Fetching the tokenizer",
+      "text": "First run with this tokenizer: it is downloaded from Hugging Face into ~/.cache/huggingface. Later runs use the cached copy."
+    },
+    {
+      "id": "hf-gated",
+      "pattern": "(?i)gated repo|is restricted|access to model .* is restricted|401 Client Error.*huggingface",
+      "kind": "error",
+      "title": "Hugging Face refused the tokenizer",
+      "text": "Llama 3.1 is gated: request access on its Hugging Face page and put your HF token in Keys. Or set the Tokenizer parameter to unsloth/Llama-3.1-8B-Instruct, which has the same vocabulary and isn't gated."
+    },
+    {
+      "id": "configured",
+      "pattern": "System state: configuring -> ready",
+      "kind": "info",
+      "title": "Services ready",
+      "text": "Prompts are built with your tokenizer, so each one is exactly --isl tokens. Next, the timing manager starts issuing credits and the workers send requests."
+    },
+    {
+      "id": "server-metrics",
+      "pattern": "Server metrics enabled - (\\d+)/(\\d+) endpoint",
+      "kind": "insight",
+      "title": "Scraping the server's own metrics",
+      "text": "AIPerf found a Prometheus /metrics endpoint ({1}/{2} reachable) and records the server's view in parallel. vLLM and NIM expose queue depth and KV-cache usage there: the inside view to set against what the client measures."
+    },
+    {
+      "id": "dcgm",
+      "pattern": "DCGM telemetry skipped",
+      "kind": "info",
+      "title": "No GPU telemetry",
+      "text": "No DCGM exporter is reachable. That's expected: there's no GPU of yours in this path."
+    },
+    {
+      "id": "profiling",
+      "pattern": "Profiling: \\d+/(\\d+)",
+      "kind": "info",
+      "title": "Requests in flight",
+      "text": "Each tick of the bar is a finished request, {1} in total. At concurrency 1 they go strictly one after another, so the bar's pace is your request latency."
+    },
+    {
+      "id": "processing",
+      "pattern": "Processing Records",
+      "kind": "info",
+      "title": "Turning timestamps into metrics",
+      "text": "Every request's timestamps (sent, first token, each token, done) become TTFT, ITL and latency, then avg and percentiles across requests."
+    },
+    {
+      "id": "ttft-row",
+      "pattern": "│\\s+Time to First Token \\(ms\\)\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)",
+      "kind": "metric",
+      "title": "TTFT p50 {6} ms (avg {1})",
+      "text": "Network + queue + prefill. Compare it with your prediction. With few requests, quote p50; the max here was {3} ms."
+    },
+    {
+      "id": "ttft-adj-row",
+      "pattern": "│\\s+Network-Adjusted Time to First Token\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)",
+      "kind": "metric",
+      "title": "Network-adjusted TTFT p50 {6} ms",
+      "text": "TTFT with one measured round trip subtracted: closer to the time spent at the provider (gateway, queue, prefill)."
+    },
+    {
+      "id": "itl-row",
+      "pattern": "│\\s+Inter Token Latency \\(ms\\)\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)\\s*│\\s*([\\d,.]+)",
+      "kind": "metric",
+      "title": "ITL p50 {6} ms (avg {1})",
+      "text": "One decode step. A single user sees about 1000 ÷ ITL tokens per second. Is it near the decode floor you predicted, or far above it?"
+    },
+    {
+      "id": "rtt-row",
+      "pattern": "│\\s+Network RTT \\(ms\\)\\s*│\\s*([\\d,.]+)",
+      "kind": "insight",
+      "title": "Network RTT {1} ms",
+      "text": "One TCP handshake to the endpoint. Subtract it from TTFT and what's left is time at the provider: gateway, queue and prefill."
+    },
+    {
+      "id": "osl-row",
+      "pattern": "│\\s+Output Sequence Length \\(tokens\\)\\s*│\\s*([\\d,.]+)",
+      "kind": "insight",
+      "title": "Output length: {1} tokens on average",
+      "text": "Is that what you asked for with --osl? If it's lower, the model stopped early, and latency and throughput aren't comparable with full-length runs."
+    },
+    {
+      "id": "tput-row",
+      "pattern": "│\\s+Output Token Throughput \\(tokens/sec\\)\\s*│\\s*([\\d,.]+)",
+      "kind": "metric",
+      "title": "Total throughput {1} tokens/s",
+      "text": "All simulated users together. At concurrency 1 it's roughly per-user speed × the fraction of time spent decoding."
+    },
+    {
+      "id": "rps-row",
+      "pattern": "│\\s+Request Throughput \\(requests/sec\\)\\s*│\\s*([\\d,.]+)",
+      "kind": "metric",
+      "title": "{1} requests/s",
+      "text": "Finished requests per second over the run."
+    },
+    {
+      "id": "err-rate",
+      "pattern": "│\\s+Request Error Rate \\(%\\)\\s*│\\s*([1-9][\\d,.]*|0\\.\\d*[1-9]\\d*)",
+      "kind": "error",
+      "title": "{1}% of requests failed",
+      "text": "AIPerf still exits with code 0. The report marks this run as unreliable: the metrics only describe the requests that got through."
+    },
+    {
+      "id": "err-summary",
+      "pattern": "NVIDIA AIPerf \\| Error Summary",
+      "kind": "error",
+      "title": "Error summary",
+      "text": "Read the code column: 429 = rate limit, 401/403 = the key, 404 = the model id, 400 = a request field the server rejects."
+    },
+    {
+      "id": "e429",
+      "pattern": "│\\s*429\\s*│",
+      "kind": "error",
+      "title": "429: rate limited",
+      "text": "You went over the requests-per-minute budget. Wait a minute and rerun; don't trust this run's numbers."
+    },
+    {
+      "id": "e404",
+      "pattern": "│\\s*404\\s*│",
+      "kind": "error",
+      "title": "404: model not found",
+      "text": "The endpoint doesn't serve this model id. Change the Model parameter and run the smoke test again."
+    },
+    {
+      "id": "e401",
+      "pattern": "│\\s*40[13]\\s*│",
+      "kind": "error",
+      "title": "Key rejected",
+      "text": "401/403: the API key is missing or wrong. Open Keys and set it again."
+    },
+    {
+      "id": "osl-mismatch",
+      "pattern": "Output Sequence Length Mismatch Warning",
+      "kind": "warn",
+      "title": "Some outputs weren't the length you asked for",
+      "text": "Check the 'Output Sequence Length' row. Below your --osl: the model stopped early, so compare ITL and TTFT with other runs, but not total latency or throughput. Slightly above, as with the Dynamo mocker's random tokens: AIPerf recounted the returned text with your tokenizer and got a few more tokens than the server generated, which is harmless."
+    },
+    {
+      "id": "prompt-cache",
+      "pattern": "no prompt-cache read tokens were seen",
+      "kind": "info",
+      "title": "No prefix-cache report",
+      "text": "The server returned token usage but no cached-token counts. That matters in Lab 3 (prefix caching); here it's fine."
+    },
+    {
+      "id": "duration",
+      "pattern": "Benchmark Duration: ([\\d.]+) sec",
+      "kind": "info",
+      "title": "Measured for {1} s",
+      "text": "Wall time of the measured phase. Total throughput = tokens ÷ this."
+    },
+    {
+      "id": "json-export",
+      "pattern": "JSON Export: ",
+      "kind": "success",
+      "title": "Results saved",
+      "text": "The app reads profile_export_aiperf.json from this run's folder for the checks and the report."
+    },
+    {
+      "id": "traceback",
+      "pattern": "Traceback \\(most recent call last\\)",
+      "kind": "error",
+      "title": "Python error",
+      "text": "Something crashed. The last lines of the traceback say what and where."
+    },
+    {
+      "id": "not-found",
+      "pattern": "(?i)command not found",
+      "kind": "error",
+      "title": "Command not found",
+      "text": "Did the setup steps run? uv lives in ~/.local/bin and aiperf in ~/.venvs/inferencelabs."
+    },
+    {
+      "id": "conn-refused",
+      "pattern": "(?i)connection refused|cannot connect to host",
+      "kind": "error",
+      "title": "Nothing is listening there",
+      "text": "Nothing is listening on that port: start the server step this benchmark needs, and wait until it shows ready."
+    }
+  ]
+}

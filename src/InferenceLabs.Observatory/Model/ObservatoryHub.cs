@@ -1,0 +1,668 @@
+using System.Collections.Concurrent;
+using InferenceLabs.Observatory.Replay;
+
+namespace InferenceLabs.Observatory.Model;
+
+/// <summary>
+/// Live: a real OpenAI-compatible server. Simulated: the built-in model of one replica. Replay: a recorded session
+/// played back (no server, no simulator: every number is the recorded one; <see cref="ServerInfo.RecordedMode"/> says
+/// where it was recorded).
+/// </summary>
+public enum ObservatoryMode { Live, Simulated, Replay }
+
+/// <summary>What we know about the server.</summary>
+public sealed record ServerInfo
+{
+    public ObservatoryMode Mode { get; init; } = ObservatoryMode.Simulated;
+    public string Endpoint { get; init; } = "";
+    public string Model { get; init; } = "";
+    /// <summary>"vLLM", "NIM", "simulated vLLM" or "unknown".</summary>
+    public string Kind { get; init; } = "unknown";
+    public string? Version { get; init; }
+    /// <summary>True when the server is a NIM. False draws the NIM layer as bypassed.</summary>
+    public bool IsNim { get; init; }
+    /// <summary>True when the server runs in a container (a NIM does). False draws the Docker layer as bypassed.</summary>
+    public bool InContainer { get; init; }
+    /// <summary>Live: the server answers. False after a failed Connect, or once the metrics poller loses it.</summary>
+    public bool Connected { get; init; }
+    /// <summary>A Connect is probing the endpoint: nothing is known about the server yet.</summary>
+    public bool Connecting { get; init; }
+    /// <summary>A one-line explanation for the header (why Simulated was picked, what failed).</summary>
+    public string Message { get; init; } = "";
+    public string? MetricsPath { get; init; }
+    public string MetricsStatus { get; init; } = "not polled yet";
+    /// <summary>In a replay: the mode the session was recorded in (Live or Simulated). Null otherwise.</summary>
+    public ObservatoryMode? RecordedMode { get; init; }
+
+    public bool IsReplay => Mode == ObservatoryMode.Replay;
+
+    /// <summary>Where the numbers come from: Live or Simulated, also in a replay (the mode it was recorded in).</summary>
+    public ObservatoryMode Source => Mode == ObservatoryMode.Replay ? RecordedMode ?? ObservatoryMode.Live : Mode;
+}
+
+/// <summary>Traffic the server reports beyond our own agents' requests (for example an AIPerf sweep).</summary>
+public sealed record ExternalLoad(bool Active, int InSystem, int Running, int Waiting, double TokensPerSecond, double RequestsPerSecond)
+{
+    public static readonly ExternalLoad None = new(false, 0, 0, 0, 0, 0);
+}
+
+/// <summary>A replay in progress: what it plays, from when (hub time), for how long, and where it stands.</summary>
+public sealed record ReplayInfo
+{
+    /// <summary>A short label for the banner ("28 Dec 21:10 · live · 16 agents · Qwen3-0.6B · 24 s").</summary>
+    public string Title { get; init; } = "";
+    public string? Path { get; init; }
+    public ObservatoryMode RecordedMode { get; init; } = ObservatoryMode.Live;
+    public DateTimeOffset RecordedAt { get; init; }
+    public string? Gpu { get; init; }
+    /// <summary>Hub time at which the session's first second plays.</summary>
+    public double Base { get; init; }
+    /// <summary>Recorded seconds the replay lasts.</summary>
+    public double Duration { get; init; }
+    /// <summary>The last event has played: the page holds the last frame.</summary>
+    public bool Ended { get; init; }
+    /// <summary>The clock stands still on a narration card until the user continues.</summary>
+    public bool WaitingForCue { get; init; }
+    /// <summary>The user pressed Pause.</summary>
+    public bool UserPaused { get; init; }
+
+    /// <summary>Recorded seconds played so far.</summary>
+    public double Position(double hubNow) => Math.Clamp(hubNow - Base, 0, Duration);
+}
+
+/// <summary>A fixed-length history of one measure, for a sparkline. NaN = not reported.</summary>
+public sealed class MetricSeries
+{
+    readonly float[] _values;
+    int _start, _count;
+
+    public MetricSeries(string label, string unit, int capacity = 120)
+    {
+        Label = label; Unit = unit;
+        _values = new float[capacity];
+    }
+
+    public string Label { get; }
+    public string Unit { get; }
+    public int Capacity => _values.Length;
+    public int Count { get { lock (_values) return _count; } }
+
+    public void Add(double value)
+    {
+        lock (_values)
+        {
+            float v = double.IsFinite(value) ? (float)value : float.NaN;
+            if (_count < _values.Length) _values[(_start + _count++) % _values.Length] = v;
+            else { _values[_start] = v; _start = (_start + 1) % _values.Length; }
+        }
+    }
+
+    /// <summary>Copy oldest-first into <paramref name="into"/>; returns the count.</summary>
+    public int CopyTo(float[] into)
+    {
+        lock (_values)
+        {
+            int n = Math.Min(_count, into.Length);
+            int skip = _count - n;
+            for (int i = 0; i < n; i++) into[i] = _values[(_start + skip + i) % _values.Length];
+            return n;
+        }
+    }
+
+    public float Last { get { lock (_values) return _count == 0 ? float.NaN : _values[(_start + _count - 1) % _values.Length]; } }
+
+    public void Clear() { lock (_values) { _start = 0; _count = 0; } }
+}
+
+/// <summary>
+/// The shared state between the data sources, the agents and the visuals. Any thread may write;
+/// the render thread drains <see cref="Events"/> and reads lanes under <see cref="Sync"/>.
+/// <para>
+/// Every input goes through the methods and setters here, each stamped with the hub's <see cref="Clock"/>; a
+/// <see cref="SessionRecorder"/> attached with <see cref="StartRecording"/> sees them all, and a replay feeds them back
+/// with their recorded times. During a replay the hub is sealed: only the replay's own thread may write, so a source
+/// that is still stopping can't leak a live number into it.
+/// </para>
+/// </summary>
+public sealed class ObservatoryHub
+{
+    readonly Dictionary<long, (int Agent, AgentStep Step, int Chunks)> _requests = new();
+    long _nextRequestId;
+    long _ourTokens, _ourTokensAtPoll, _ourFinished, _ourFinishedAtPoll;
+    int _inFlight, _inFlightPeak, _externalPolls;
+    volatile ServerInfo _server = new() { Mode = ObservatoryMode.Live, Connecting = true, Message = "Starting…" };
+    volatile MetricsSnapshot? _metrics;
+    volatile MetricsWindow? _window;
+    volatile GpuSample? _gpu;
+    volatile ExternalLoad _external = ExternalLoad.None;
+    volatile string _gpuStatus = "nvidia-smi not started";
+    volatile string? _driverVersion, _lastTracePath;
+    TimeSpan _toolPause;
+    AgentLane[] _lanes = [];
+    // This batch's progress, for narration: requests sent, first tokens, tools started, agents finished.
+    int _sent, _firstTokens, _toolsStarted, _agentsFinished;
+    double? _lastClientTtft;
+    volatile SessionRecorder? _recorder;
+    volatile ReplayInfo? _replay;
+    volatile bool _sealed;
+    [ThreadStatic] static ObservatoryHub? t_writer;
+
+    public ObservatoryHub(HubClock? clock = null) => Clock = clock ?? new HubClock();
+
+    /// <summary>Guards the lanes and their spans and transcripts.</summary>
+    public object Sync { get; } = new();
+
+    /// <summary>The clock every span and event uses. Real time, except in a replay (slower, or paused).</summary>
+    public HubClock Clock { get; }
+
+    /// <summary>Seconds since the hub was created, on <see cref="Clock"/>.</summary>
+    public double Now => Clock.Now;
+
+    public ConcurrentQueue<VisualEvent> Events { get; } = new();
+
+    // Sealed for a replay: inputs from any other thread are dropped.
+    bool Blocked => _sealed && !ReferenceEquals(t_writer, this);
+
+    public ServerInfo Server
+    {
+        get => _server;
+        set
+        {
+            if (Blocked) return;
+            var old = _server;
+            _server = value;
+            if (!Equals(old, value)) _recorder?.Record(new ServerEvent(Now, value));
+        }
+    }
+
+    public MetricsSnapshot? Metrics => _metrics;
+    public MetricsWindow? Window => _window;
+    public GpuSample? Gpu => _gpu;
+
+    public string GpuStatus
+    {
+        get => _gpuStatus;
+        set
+        {
+            if (Blocked) return;
+            var old = _gpuStatus;
+            _gpuStatus = value;
+            if (old != value) _recorder?.Record(new GpuStatusEvent(Now, value));
+        }
+    }
+
+    public string? DriverVersion
+    {
+        get => _driverVersion;
+        set
+        {
+            if (Blocked) return;
+            var old = _driverVersion;
+            _driverVersion = value;
+            if (old != value) _recorder?.Record(new DriverEvent(Now, value));
+        }
+    }
+
+    public ExternalLoad External => _external;
+
+    /// <summary>
+    /// The last window that had observations, and when (hub seconds). The sparklines show gaps for quiet windows;
+    /// these say what the last real value was and how old it is.
+    /// </summary>
+    public double? LastTtftMean { get; private set; }
+    public double? LastTtftAt { get; private set; }
+    /// <summary>The median of that same window, read from the histogram buckets: an estimate.</summary>
+    public double? LastTtftP50 { get; private set; }
+    public (double Low, double High)? LastTtftP50Bucket { get; private set; }
+    public double? LastItlMean { get; private set; }
+    public double? LastItlAt { get; private set; }
+    public double? LastHitRate { get; private set; }
+    public double? LastHitAt { get; private set; }
+
+    /// <summary>The demo agent's fixed pause in its tool step (the tool itself takes microseconds).</summary>
+    public TimeSpan ToolPause
+    {
+        get => _toolPause;
+        set
+        {
+            if (Blocked) return;
+            var old = _toolPause;
+            _toolPause = value;
+            if (old != value) _recorder?.Record(new ToolPauseEvent(Now, value));
+        }
+    }
+
+    public MetricSeries TokensPerSecond { get; } = new("Tokens per second", "tok/s");
+    public MetricSeries Running { get; } = new("Running", "requests");
+    public MetricSeries Waiting { get; } = new("Waiting", "requests");
+    public MetricSeries KvPercent { get; } = new("KV cache used", "%");
+    /// <summary>Server-side TTFT per poll window: the histogram's sum ÷ count (exact). NaN when no request got its first token.</summary>
+    public MetricSeries TtftMeanMs { get; } = new("TTFT mean (server)", "ms");
+    public MetricSeries PrefixHitPercent { get; } = new("Prefix-cache hit rate", "%");
+
+    public int BatchId { get; private set; }
+    public double BatchStartedAt { get; private set; }
+    public double? BatchFinishedAt { get; private set; }
+    public bool BatchRunning { get; private set; }
+
+    /// <summary>Where the last batch's trace was written (a local path: never recorded in a session).</summary>
+    public string? LastTracePath
+    {
+        get => _lastTracePath;
+        set { if (!Blocked) _lastTracePath = value; }
+    }
+
+    /// <summary>Our agents' requests between sending and their last token.</summary>
+    public int InFlight => Volatile.Read(ref _inFlight);
+
+    /// <summary>The current batch's lanes. Read under <see cref="Sync"/>.</summary>
+    public IReadOnlyList<AgentLane> Lanes => _lanes;
+
+    /// <summary>The client-side TTFT of this batch's latest first token (seconds), as the agent measured it.</summary>
+    public double? LastClientTtft { get { lock (Sync) return _lastClientTtft; } }
+
+    /// <summary>The replay being played (null outside a replay).</summary>
+    public ReplayInfo? Replay => _replay;
+
+    /// <summary>The recorder attached, if a recording is in progress.</summary>
+    public SessionRecorder? Recorder => _recorder;
+
+    /// <summary>Hub time a recording started at (null when not recording).</summary>
+    public double? RecordingSince => _recorder?.StartedAtHub;
+
+    /// <summary>This batch's progress (narration's events read it).</summary>
+    internal (int BatchId, bool Running, int Sent, int FirstTokens, int ToolsStarted, int AgentsFinished) Progress()
+    {
+        lock (Sync) return (BatchId, BatchRunning, _sent, _firstTokens, _toolsStarted, _agentsFinished);
+    }
+
+    // ---- recording and replay ------------------------------------------------------------------
+
+    /// <summary>Attach a recorder: it starts with the current state, then sees every input. Null while a replay plays.</summary>
+    public SessionRecorder? StartRecording(string? app = null)
+    {
+        if (_sealed) return null;
+        var r = new SessionRecorder(this, app);
+        _recorder = r;
+        return r;
+    }
+
+    /// <summary>Detach the recorder (null when none was attached). Save it with <see cref="SessionRecorder.Save"/>.</summary>
+    public SessionRecorder? StopRecording() => Interlocked.Exchange(ref _recorder, null);
+
+    /// <summary>
+    /// Start a replay: the hub forgets the last run, the series, the GPU and the metrics (a fresh page), shows
+    /// <paramref name="server"/> and is sealed: from now on only the thread that calls <see cref="EnterReplayWriter"/>
+    /// may write. Any recording stops.
+    /// </summary>
+    internal void BeginReplay(ServerInfo server, ReplayInfo info)
+    {
+        _recorder = null;
+        _sealed = true;
+        double now = Now;
+        lock (Sync)
+        {
+            _lanes = [];
+            _requests.Clear();
+            BatchRunning = false;
+            BatchFinishedAt = null;
+            BatchStartedAt = now;
+            _sent = _firstTokens = _toolsStarted = _agentsFinished = 0;
+            _lastClientTtft = null;
+        }
+        Interlocked.Exchange(ref _inFlight, 0);
+        Interlocked.Exchange(ref _inFlightPeak, 0);
+        Interlocked.Exchange(ref _ourTokens, 0); _ourTokensAtPoll = 0;
+        Interlocked.Exchange(ref _ourFinished, 0); _ourFinishedAtPoll = 0;
+        ClearSeries();
+        _gpu = null;
+        _gpuStatus = "recorded GPU numbers follow";
+        _driverVersion = null;
+        _lastTracePath = null;
+        _server = server;
+        _replay = info;
+        Events.Enqueue(new VisualEvent(VisualEventKind.Cleared, 0, 0, AgentStep.Plan, 0, 0, 0, now));
+    }
+
+    /// <summary>The calling thread becomes the replay's writer (its inputs pass the seal).</summary>
+    internal void EnterReplayWriter() => t_writer = this;
+    internal static void LeaveReplayWriter() => t_writer = null;
+
+    /// <summary>Update the replay's state (position, pause, end) for the banner.</summary>
+    internal void SetReplayInfo(ReplayInfo info) { if (_sealed) _replay = info; }
+
+    /// <summary>
+    /// Leave the replay: what was still open is cut (lanes stop, requests leave the picture), the seal comes off and the
+    /// clock goes back to real time.
+    /// </summary>
+    internal void EndReplay()
+    {
+        if (!_sealed && _replay is null) return;
+        double now = Now;
+        lock (Sync)
+        {
+            foreach (var l in _lanes)
+                if (l.Active) { CutTool(l, now); l.Status = LaneStatus.Stopped; l.FinishedAt ??= now; l.Version++; }
+            _requests.Clear();
+            if (BatchRunning) { BatchRunning = false; BatchFinishedAt ??= now; }
+        }
+        Interlocked.Exchange(ref _inFlight, 0);
+        Interlocked.Exchange(ref _inFlightPeak, 0);
+        Events.Enqueue(new VisualEvent(VisualEventKind.Cleared, 0, 0, AgentStep.Plan, 0, 0, 0, now));
+        _replay = null;
+        _sealed = false;
+        Clock.RealTime();
+    }
+
+    // ---- server side ---------------------------------------------------------------------------
+
+    public void ResetServerSeries()
+    {
+        if (Blocked) return;
+        ClearSeries();
+        _recorder?.Record(new SeriesResetEvent(Now));
+    }
+
+    void ClearSeries()
+    {
+        _metrics = null; _window = null; _external = ExternalLoad.None; _externalPolls = 0;
+        LastTtftMean = null; LastTtftAt = null; LastTtftP50 = null; LastTtftP50Bucket = null;
+        LastItlMean = null; LastItlAt = null; LastHitRate = null; LastHitAt = null;
+        TokensPerSecond.Clear(); Running.Clear(); Waiting.Clear(); KvPercent.Clear(); TtftMeanMs.Clear(); PrefixHitPercent.Clear();
+    }
+
+    /// <summary>The latest GPU sample; null clears it (a mode switch: no number from the old source survives).</summary>
+    public void SetGpu(GpuSample? sample)
+    {
+        if (Blocked) return;
+        _gpu = sample;
+        _recorder?.Record(new GpuEvent(Now, sample));
+    }
+
+    /// <summary>A metrics poll failed or the server has none: series get gaps, the UI says "not reported".</summary>
+    public void OnMetricsMissing()
+    {
+        if (Blocked) return;
+        _metrics = null;
+        _window = null;
+        Interlocked.Exchange(ref _inFlightPeak, Volatile.Read(ref _inFlight));
+        TokensPerSecond.Add(double.NaN); Running.Add(double.NaN); Waiting.Add(double.NaN);
+        KvPercent.Add(double.NaN); TtftMeanMs.Add(double.NaN); PrefixHitPercent.Add(double.NaN);
+        _recorder?.Record(new MetricsMissingEvent(Now));
+    }
+
+    /// <summary>A new metrics snapshot: derive the window, the external load, and extend the sparklines.</summary>
+    public void OnMetrics(MetricsSnapshot snapshot) => OnMetrics(snapshot, null);
+
+    /// <param name="external">A replay passes the external load the recording hub derived, so it shows exactly that.</param>
+    internal void OnMetrics(MetricsSnapshot snapshot, ExternalLoad? external)
+    {
+        if (Blocked) return;
+        var prev = _metrics;
+        var window = MetricsWindow.Between(prev, snapshot);
+        _metrics = snapshot;
+        _window = window;
+        double at = snapshot.At;
+        if (window?.TtftMean is double t)
+        {
+            LastTtftMean = t; LastTtftAt = at;
+            LastTtftP50 = window.TtftP50; LastTtftP50Bucket = window.TtftP50Bucket;
+        }
+        if (window?.ItlMean is double i) { LastItlMean = i; LastItlAt = at; }
+        // Only this window's hits ÷ queries; older vLLM (V0) reports a hit-rate gauge instead, which is current too.
+        double? hitNow = window?.PrefixHitRate ?? snapshot.PrefixHitRateGauge;
+        if (hitNow is double h) { LastHitRate = h; LastHitAt = at; }
+
+        // External load: what the server holds beyond the most of our own requests in flight since the last poll.
+        int ourPeak = Interlocked.Exchange(ref _inFlightPeak, Volatile.Read(ref _inFlight));
+        long ourTokens = Interlocked.Read(ref _ourTokens), ourFinished = Interlocked.Read(ref _ourFinished);
+        long dTok = ourTokens - _ourTokensAtPoll, dFin = ourFinished - _ourFinishedAtPoll;
+        _ourTokensAtPoll = ourTokens; _ourFinishedAtPoll = ourFinished;
+        if (external is { } forced) _external = forced;
+        else
+        {
+            int ourPending = 0;
+            lock (Sync) foreach (var l in _lanes) if (l.Status == LaneStatus.WaitingFirstToken) ourPending++;
+            int running = (int)Math.Round(snapshot.Running ?? 0), waiting = (int)Math.Round(snapshot.Waiting ?? 0);
+            int extTotal = snapshot.Running is null ? 0 : Math.Max(0, running + waiting - ourPeak);
+            int extWaiting = Math.Min(extTotal, Math.Max(0, waiting - ourPending));
+            double extTok = window is { GenerationTokens: double g2 } ? Math.Max(0, g2 - dTok) / window.Seconds : 0;
+            double extReq = window is { RequestsFinished: double r2 } ? Math.Max(0, r2 - dFin) / window.Seconds : 0;
+            _externalPolls = extTotal > 0 || extTok > 30 ? _externalPolls + 1 : 0;
+            bool active = _externalPolls >= 2;
+            _external = active ? new ExternalLoad(true, extTotal, extTotal - extWaiting, extWaiting, extTok, extReq) : ExternalLoad.None;
+        }
+
+        TokensPerSecond.Add(window?.GenerationTokensPerSecond ?? (prev is null && snapshot.GenerationTokens is not null ? 0 : double.NaN));
+        Running.Add(snapshot.Running ?? double.NaN);
+        Waiting.Add(snapshot.Waiting ?? double.NaN);
+        KvPercent.Add(snapshot.KvUsage is double kv ? kv * 100 : double.NaN);
+        TtftMeanMs.Add(window?.TtftMean is double tt ? tt * 1000 : double.NaN);
+        PrefixHitPercent.Add(hitNow is double hr ? hr * 100 : double.NaN);
+        _recorder?.Record(new MetricsEvent(Now, snapshot, _external));
+    }
+
+    // ---- agent side ----------------------------------------------------------------------------
+    // Each input has an overload with an explicit hub time, which a replay uses so every span keeps its recorded length.
+
+    public void BeginBatch(int agents) => BeginBatch(agents, Now);
+
+    internal void BeginBatch(int agents, double now)
+    {
+        if (Blocked) return;
+        lock (Sync)
+        {
+            _lanes = new AgentLane[agents];
+            for (int i = 0; i < agents; i++) _lanes[i] = new AgentLane(i) { StartedAt = now };
+            BatchId++;
+            BatchStartedAt = now;
+            BatchFinishedAt = null;
+            BatchRunning = true;
+            _requests.Clear();
+            _sent = _firstTokens = _toolsStarted = _agentsFinished = 0;
+            _lastClientTtft = null;
+        }
+        Events.Enqueue(new VisualEvent(VisualEventKind.BatchStarted, agents, 0, AgentStep.Plan, 0, 0, 0, now));
+        _recorder?.Record(new BatchStartEvent(now, agents));
+    }
+
+    public void EndBatch() => EndBatch(Now);
+
+    internal void EndBatch(double now)
+    {
+        if (Blocked) return;
+        lock (Sync)
+        {
+            BatchRunning = false;
+            BatchFinishedAt = now;
+            foreach (var l in _lanes)
+                if (l.Active) { CutTool(l, now); l.Status = LaneStatus.Stopped; l.FinishedAt ??= now; l.Version++; }
+        }
+        _recorder?.Record(new BatchEndEvent(now));
+    }
+
+    AgentLane? Lane(int agent) => agent >= 0 && agent < _lanes.Length ? _lanes[agent] : null;
+
+    /// <summary>A tool step that was stopped still took its time: keep it as a cut span. Call under <see cref="Sync"/>.</summary>
+    static void CutTool(AgentLane l, double now)
+    {
+        if (l.Status == LaneStatus.RunningTool && l.ToolStartedAt is double t)
+            l.Spans.Add(new AgentSpan(l.Index, AgentStep.Tool, SpanKind.Tool, t, now) { Cut = true });
+    }
+
+    /// <summary>An agent sends a chat request. Returns the request id the other calls use.</summary>
+    public long CallStarted(int agent, AgentStep step, int estimatedPromptTokens, int maxTokens) => CallStarted(agent, step, estimatedPromptTokens, maxTokens, Now);
+
+    internal long CallStarted(int agent, AgentStep step, int estimatedPromptTokens, int maxTokens, double now)
+    {
+        if (Blocked) return 0;
+        long id = Interlocked.Increment(ref _nextRequestId);
+        lock (Sync)
+        {
+            _requests[id] = (agent, step, 0);
+            _sent++;
+            if (Lane(agent) is { } l)
+            {
+                l.Step = step; l.Status = LaneStatus.WaitingFirstToken; l.CallTokens = 0;
+                l.CallStartedAt = now; l.FirstTokenAt = null; l.LastTokenAt = null;
+                l.EstimatedPromptTokens = estimatedPromptTokens;
+                l.Transcript.Append(l.Transcript.Length > 0 ? "\n" : "").Append(step == AgentStep.Plan ? "PLAN  " : "ANSWER  ");
+                l.Version++;
+            }
+        }
+        int f = Interlocked.Increment(ref _inFlight);
+        int peak;
+        do { peak = Volatile.Read(ref _inFlightPeak); } while (f > peak && Interlocked.CompareExchange(ref _inFlightPeak, f, peak) != peak);
+        Events.Enqueue(new VisualEvent(VisualEventKind.RequestSent, agent, id, step, estimatedPromptTokens, maxTokens, 0, now));
+        _recorder?.Record(new CallStartEvent(now, id, agent, step, estimatedPromptTokens, maxTokens));
+        return id;
+    }
+
+    public void Tokens(long requestId, string text, int count = 1) => Tokens(requestId, text, count, Now);
+
+    internal void Tokens(long requestId, string text, int count, double now)
+    {
+        if (Blocked) return;
+        bool first = false;
+        int agent = -1; AgentStep step = AgentStep.Plan;
+        lock (Sync)
+        {
+            if (!_requests.TryGetValue(requestId, out var r)) return;
+            agent = r.Agent; step = r.Step;
+            first = r.Chunks == 0;
+            _requests[requestId] = (r.Agent, r.Step, r.Chunks + count);
+            if (Lane(agent) is { } l)
+            {
+                if (first)
+                {
+                    l.FirstTokenAt = now;
+                    l.Status = LaneStatus.Streaming;
+                    _lastClientTtft = now - l.CallStartedAt;
+                }
+                l.CallTokens += count;
+                l.LastTokenAt = now;
+                l.Transcript.Append(text);
+                l.Version++;
+            }
+            if (first) _firstTokens++;
+        }
+        Interlocked.Add(ref _ourTokens, count);
+        if (first) Events.Enqueue(new VisualEvent(VisualEventKind.FirstToken, agent, requestId, step, 0, 0, 0, now));
+        Events.Enqueue(new VisualEvent(VisualEventKind.Tokens, agent, requestId, step, count, 0, 0, now));
+        _recorder?.Record(new TokensEvent(now, requestId, text, count));
+    }
+
+    /// <summary>The stream ended. Records the TTFT and decode spans.</summary>
+    public void CallFinished(long requestId, Usage? usage, string text) => CallFinished(requestId, usage, text, Now);
+
+    internal void CallFinished(long requestId, Usage? usage, string text, double now)
+    {
+        if (Blocked) return;
+        int agent; AgentStep step; int chunks;
+        lock (Sync)
+        {
+            if (!_requests.Remove(requestId, out var r)) return;
+            (agent, step, chunks) = r;
+            if (Lane(agent) is { } l)
+            {
+                double first = l.FirstTokenAt ?? now, last = l.LastTokenAt ?? now;
+                l.Spans.Add(new AgentSpan(agent, step, SpanKind.QueuePrefill, l.CallStartedAt, first, 0, usage?.PromptTokens ?? l.EstimatedPromptTokens, usage?.CachedTokens));
+                l.Spans.Add(new AgentSpan(agent, step, SpanKind.Decode, first, last, usage?.CompletionTokens ?? l.CallTokens));
+                if (usage is not null) { l.LastUsage = usage; l.Usages.Add((step, usage)); }
+                if (step == AgentStep.Plan) l.Plan = text; else l.Answer = text;
+                l.Version++;
+            }
+        }
+        if (usage is not null && usage.CompletionTokens > chunks) Interlocked.Add(ref _ourTokens, usage.CompletionTokens - chunks);
+        Interlocked.Decrement(ref _inFlight);
+        Interlocked.Increment(ref _ourFinished);
+        Events.Enqueue(new VisualEvent(VisualEventKind.RequestDone, agent, requestId, step,
+            usage?.PromptTokens ?? -1, usage?.CompletionTokens ?? -1, usage?.CachedTokens ?? -1, now));
+        _recorder?.Record(new CallEndEvent(now, requestId, usage, text));
+    }
+
+    public void CallFailed(long requestId, string error, bool cancelled) => CallFailed(requestId, error, cancelled, Now);
+
+    internal void CallFailed(long requestId, string error, bool cancelled, double now)
+    {
+        if (Blocked) return;
+        int agent = -1; AgentStep step = AgentStep.Plan;
+        lock (Sync)
+        {
+            if (!_requests.Remove(requestId, out var r)) return;
+            agent = r.Agent; step = r.Step;
+            if (Lane(agent) is { } l)
+            {
+                // What the call measured before it ended still counts: its spans are kept, marked as cut.
+                double first = l.FirstTokenAt ?? now;
+                l.Spans.Add(new AgentSpan(agent, step, SpanKind.QueuePrefill, l.CallStartedAt, first, 0, l.EstimatedPromptTokens) { Cut = true });
+                if (l.FirstTokenAt is double f)
+                    l.Spans.Add(new AgentSpan(agent, step, SpanKind.Decode, f, l.LastTokenAt ?? now, l.CallTokens) { Cut = true });
+                l.Status = cancelled ? LaneStatus.Stopped : LaneStatus.Failed;
+                l.Error = cancelled ? null : error;
+                l.FinishedAt = now;
+                l.Version++;
+            }
+        }
+        Interlocked.Decrement(ref _inFlight);
+        Events.Enqueue(new VisualEvent(VisualEventKind.RequestFailed, agent, requestId, step, 0, 0, 0, now));
+        _recorder?.Record(new CallFailEvent(now, requestId, error, cancelled));
+    }
+
+    public void ToolStarted(int agent) => ToolStarted(agent, Now);
+
+    internal void ToolStarted(int agent, double now)
+    {
+        if (Blocked) return;
+        lock (Sync)
+        {
+            if (Lane(agent) is { } l)
+            {
+                l.Step = AgentStep.Tool; l.Status = LaneStatus.RunningTool; l.ToolStartedAt = now;
+                l.Transcript.Append("\nTOOL  ");
+                l.Version++;
+                _toolsStarted++;
+            }
+        }
+        Events.Enqueue(new VisualEvent(VisualEventKind.ToolStarted, agent, 0, AgentStep.Tool, 0, 0, 0, now));
+        _recorder?.Record(new ToolStartEvent(now, agent));
+    }
+
+    public void ToolFinished(int agent, string result) => ToolFinished(agent, result, Now);
+
+    internal void ToolFinished(int agent, string result, double now)
+    {
+        if (Blocked) return;
+        lock (Sync)
+        {
+            if (Lane(agent) is { } l)
+            {
+                l.Spans.Add(new AgentSpan(agent, AgentStep.Tool, SpanKind.Tool, l.ToolStartedAt ?? now, now));
+                l.ToolResult = result;
+                l.Transcript.Append(result);
+                l.Version++;
+            }
+        }
+        Events.Enqueue(new VisualEvent(VisualEventKind.ToolFinished, agent, 0, AgentStep.Tool, 0, 0, 0, now));
+        _recorder?.Record(new ToolEndEvent(now, agent, result));
+    }
+
+    public void AgentFinished(int agent, LaneStatus status, string? error = null) => AgentFinished(agent, status, error, Now);
+
+    internal void AgentFinished(int agent, LaneStatus status, string? error, double now)
+    {
+        if (Blocked) return;
+        lock (Sync)
+        {
+            if (Lane(agent) is not { } l) return;
+            if (l.Status is LaneStatus.Failed or LaneStatus.Stopped && status == LaneStatus.Done) return;
+            if (status != LaneStatus.Done) CutTool(l, now);
+            l.Status = status;
+            l.Error ??= error;
+            l.FinishedAt ??= now;
+            l.Version++;
+            _agentsFinished++;
+        }
+        _recorder?.Record(new AgentEndEvent(now, agent, status, error));
+    }
+}

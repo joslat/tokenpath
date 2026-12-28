@@ -1,0 +1,715 @@
+using System.Numerics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+using InferenceLabs.Observatory.Model;
+using InferenceLabs.Observatory.Rendering;
+using InferenceLabs.Observatory.Replay;
+using SkiaSharp;
+
+namespace InferenceLabs.Observatory.Controls;
+
+/// <summary>
+/// The Observe page: what a scripted agent does (left) and what the inference stack does for it (right),
+/// side by side, with live sparklines underneath. Create it with options, put it anywhere in the tree,
+/// and <see cref="Dispose"/> it when the page goes away for good (it stops the metrics poller, the agents and
+/// nvidia-smi). Detaching from the tree pauses the poller and nvidia-smi (a run keeps going); attaching again resumes
+/// them, in the mode last chosen.
+/// <code>
+/// var view = new ObservatoryView(new ObservatoryOptions { Endpoint = "http://127.0.0.1:8000", TraceFolder = folder });
+/// </code>
+/// <para>
+/// Record and replay: <see cref="StartRecording"/>, <see cref="RunAgents"/>, then <see cref="StopRecording"/> saves a
+/// session; <see cref="StartReplayAsync"/> plays one back slowly, narrated: <see cref="CueChanged"/> says which card to
+/// show next to which region (see <see cref="TourRegions"/>), and <see cref="ContinueAfterCue"/> plays on.
+/// </para>
+/// </summary>
+public sealed class ObservatoryView : UserControl, IDisposable
+{
+    static readonly int[] AgentChoices = [1, 4, 16];
+    static readonly double[] SpeedChoices = [0.25, 0.5, 1];
+
+    readonly SkiaSceneHost _host;
+    readonly DispatcherTimer _timer;
+    readonly TextBox _endpoint;
+    readonly Button _connect, _live, _sim, _run, _stop, _external, _record, _replay, _pause, _narrate;
+    readonly Button[] _agentButtons, _speedButtons;
+    readonly MenuFlyout _replayMenu = new();
+    readonly TextBlock _status;
+    // The local server bar: shown when the host can install and start a server (Tokenpath can).
+    readonly SetupStrip? _road;  // the road to a live server: WSL, the GPU, uv, vLLM, the model, the server
+    LocalServerState? _lastServer;
+    int _agents;
+    bool _connecting, _connected, _disposed, _externalOn, _attached;
+    // The mode last asked for (null = probe): attaching again after a failed connect uses it, not the options' default.
+    ObservatoryMode? _mode;
+    string _note = "";
+    double _speed = 0.25;          // the speed the next replay starts at
+    bool _autoStopRecording;       // started with the Record button: it stops by itself after the run
+
+    public ObservatoryView() : this(new ObservatoryOptions()) { }
+
+    public ObservatoryView(ObservatoryOptions options)
+    {
+        Options = options;
+        Hub = new ObservatoryHub();
+        Controller = new ObservatoryController(options, Hub);
+        Scene = new ObservatoryScene(Hub)
+        {
+            ReducedMotion = options.ReducedMotion ?? MotionPreference.IsReduced(),
+            WeightsBytes = options.Simulation.WeightsBytes,
+            KvBytesPerToken = options.Simulation.KvBytesPerToken,
+            SizedModel = options.Simulation.Model,
+        };
+        _agents = AgentChoices.Contains(options.Agents) ? options.Agents : 4;
+
+        _endpoint = new TextBox
+        {
+            Text = Controller.Endpoint,
+            Width = 230,
+            PlaceholderText = "http://127.0.0.1:8000",
+            VerticalAlignment = VerticalAlignment.Center,
+        };
+        ToolTip.SetTip(_endpoint, "The OpenAI-compatible server: vLLM in WSL (Lab 2) or a NIM (Lab 5), for example http://127.0.0.1:8000. Metrics come from /metrics or /v1/metrics.");
+        _connect = Btn("Connect", "ghost", "Probe the endpoint: Live if a server answers, otherwise the simulator.");
+        _connect.Click += (_, _) => Connect(null);
+        _live = Btn("Live", "ghost", "Talk to the real server at the endpoint.");
+        _live.Click += (_, _) => Connect(ObservatoryMode.Live);
+        _sim = Btn("Simulated", "ghost", "No server: a model of one vLLM replica of Qwen3-0.6B on an RTX 3070 (1.2 GB weights, 448 GB/s, 20,000 KV tokens).");
+        _sim.Click += (_, _) => Connect(ObservatoryMode.Simulated);
+        _agentButtons = AgentChoices.Select(n =>
+        {
+            var b = Btn(n.ToString(System.Globalization.CultureInfo.InvariantCulture), "ghost", n == 1 ? "One agent: the cleanest timeline." : $"{n} agents at once: they share the batch, then queue.");
+            b.MinWidth = 38;
+            b.Click += (_, _) => { _agents = n; Refresh(); };
+            return b;
+        }).ToArray();
+        _run = Btn("Run agents", "nv", "Start the scripted agents: plan → tool → answer, every call with the same long system prompt.");
+        _run.Click += (_, _) => RunSelected();
+        _stop = Btn("Stop", "stop", "Cancel the agents: their streams close and the server aborts the requests.");
+        _stop.Click += (_, _) => Controller.StopAgents();
+        _external = Btn("Other client: off", "ghost", "Simulated only: keep 8 AIPerf-like requests in flight, so you see traffic that is not ours.");
+        _external.Click += (_, _) =>
+        {
+            _externalOn = !_externalOn;
+            Controller.SetExternalLoad(_externalOn ? 8 : 0);
+            Refresh();
+        };
+        _record = Btn("● Record", "ghost", "Record what this page receives (calls, tokens, metrics, GPU numbers), to replay later: slowly, with narration. Press it, then Run agents: it stops by itself 2 s after the run ends.");
+        _record.Click += (_, _) => ToggleRecording();
+        _replayMenu.Opening += (_, _) => BuildReplayMenu();
+        _replay = Btn("Replay ▾", "ghost", "Play a recorded session back slowly, with narration that explains each moment: the bundled sample, or a session you recorded.");
+        _replay.Flyout = _replayMenu;
+        _speedButtons = SpeedChoices.Select(v =>
+        {
+            var b = Btn(v == 0.25 ? "¼×" : v == 0.5 ? "½×" : "1×", "ghost",
+                v == 1 ? "Play at the recorded pace." : $"Play at {(v == 0.25 ? "a quarter" : "half")} of the recorded pace: every duration shown stays the recorded one.");
+            b.MinWidth = 38;
+            b.Click += (_, _) => { _speed = v; Controller.SetReplaySpeed(v); Refresh(); };
+            return b;
+        }).ToArray();
+        _pause = Btn("Pause", "ghost", "Hold the replay on this frame, or play on.");
+        _pause.Click += (_, _) => PauseOrContinue();
+        _narrate = Btn("Narrate: off", "ghost", "Explain what happens, card by card, next to the part of the page it is about. A replay narrates by default; Live and Simulated runs when this is on.");
+        _narrate.Click += (_, _) => { Controller.Narrate = !Controller.Narrate; Refresh(); };
+
+        _status = new TextBlock
+        {
+            Foreground = Brush(Palette.Soft),
+            FontSize = 12,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(4, 0, 0, 0),
+        };
+
+        var row = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 6, LineSpacing = 6, Name = "TourObserveBar" };
+        row.Children.Add(Label("Observe", Palette.Nv, 15, FontWeight.SemiBold, new Thickness(0, 0, 10, 0)));
+        row.Children.Add(Label("endpoint", Palette.Soft, 12));
+        row.Children.Add(_endpoint);
+        row.Children.Add(_connect);
+        row.Children.Add(Gap());
+        row.Children.Add(_live);
+        row.Children.Add(_sim);
+        row.Children.Add(Gap());
+        row.Children.Add(Label("agents", Palette.Soft, 12));
+        foreach (var b in _agentButtons) row.Children.Add(b);
+        row.Children.Add(_run);
+        row.Children.Add(_stop);
+        row.Children.Add(Gap());
+        row.Children.Add(_external);
+        row.Children.Add(_record);
+        row.Children.Add(Gap());
+        row.Children.Add(_replay);
+        foreach (var b in _speedButtons) row.Children.Add(b);
+        row.Children.Add(_pause);
+        row.Children.Add(_narrate);
+
+        if (options.LocalServer is { } local)
+        {
+            _road = new SetupStrip(local, LiveStep) { Name = "TourRoad" };
+            _road.Acted += id => OnRoad(local, id);
+        }
+
+        var header = new Border
+        {
+            Background = Brush(Palette.Panel),
+            BorderBrush = Brush(Palette.Line),
+            BorderThickness = new Thickness(0, 0, 0, 1),
+            Padding = new Thickness(14, 8),
+            Child = _road is null
+                ? new StackPanel { Spacing = 6, Children = { row, _status } }
+                : new StackPanel { Spacing = 6, Children = { row, _road, _status } },
+        };
+
+        _host = new SkiaSceneHost(Scene) { Focusable = false };
+        _host.PointerMoved += OnPointerMoved;
+        _host.PointerExited += (_, _) => { Scene.HoverLayer = -1; Scene.HoverCard = -1; Scene.HoverPoint = new(-1, -1); _host.Poke(); };
+        _host.PointerPressed += OnPointerPressed;
+
+        var dock = new DockPanel { Background = Brush(Palette.Bg) };
+        DockPanel.SetDock(header, Dock.Top);
+        dock.Children.Add(header);
+        dock.Children.Add(_host);
+        Content = dock;
+
+        // The controller raises these on background threads: the page hears them on the UI thread, in order.
+        Controller.CueChanged += cue => Dispatcher.UIThread.Post(() =>
+        {
+            if (_disposed) return;
+            _shownCue = cue;
+            CueChanged?.Invoke(cue);
+            Refresh();
+        });
+        Controller.ReplayEnded += () => Dispatcher.UIThread.Post(() => { if (!_disposed) Refresh(); });
+
+        _timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(250) };
+        _timer.Tick += (_, _) => Refresh();
+        Refresh();
+    }
+
+    // ---- record, replay, narration (the host's walkthrough overlay draws the cards) ------------------
+
+    /// <summary>
+    /// A narration card to show next to its <see cref="ObserveCue.Target"/> region, or null to hide the card. Raised on
+    /// the UI thread. A cue with <see cref="ObserveCue.Pause"/> holds the replay until <see cref="ContinueAfterCue"/>.
+    /// </summary>
+    public event Action<ObserveCue?>? CueChanged;
+
+    /// <summary>The card showing now, if any: the last one <see cref="CueChanged"/> delivered on the UI thread (the
+    /// controller's own value can be a moment ahead of it).</summary>
+    public ObserveCue? CurrentCue => _shownCue;
+    ObserveCue? _shownCue;
+
+    /// <summary>
+    /// Also write the card's title and text in the status line under the buttons (default true). A host that draws
+    /// the card itself (from <see cref="CueChanged"/>) turns this off so the words don't show twice.
+    /// </summary>
+    public bool CueInStatusLine { get; set; } = true;
+
+    /// <summary>The user read the card: hide it and play on (the next card may follow at once).</summary>
+    public void ContinueAfterCue()
+    {
+        if (_disposed) return;
+        Controller.ContinueAfterCue();
+        _shownCue = Controller.CurrentCue; // the card goes now; the event that says so follows
+        Refresh();
+    }
+
+    /// <summary>Narrate what the page shows now (a replay: on by default; Live and Simulated: off by default).</summary>
+    public bool Narrate
+    {
+        get => Controller.Narrate;
+        set { Controller.Narrate = value; if (!value) _shownCue = null; Refresh(); }
+    }
+
+    /// <summary>How many agents the next run starts (the lit 1 / 4 / 16 button).</summary>
+    public int AgentCount => _agents;
+
+    /// <summary>Select <paramref name="count"/> agents (its button lights up) and run them: the one way to start a run from code.</summary>
+    public void RunAgents(int count)
+    {
+        if (_disposed) return;
+        _agents = Math.Clamp(count, 1, 64);
+        RunSelected();
+    }
+
+    /// <summary>A replay is playing or paused (false once it reached its end, where the page holds the last frame).</summary>
+    public bool IsReplaying => Controller.IsReplaying;
+
+    /// <summary>The page shows a replay (playing, paused or at its end) until Live or Simulated is pressed.</summary>
+    public bool ShowsReplay => Controller.ReplayActive;
+
+    public bool IsRecording => Controller.IsRecording;
+
+    /// <summary>
+    /// Play a session file back at <paramref name="speed"/> (0.25, 0.5 or 1; anything from 0.05 to 8 works). Everything
+    /// live stops first; the page says REPLAY. Throws <see cref="InvalidDataException"/> for a file that isn't a session.
+    /// </summary>
+    public async Task StartReplayAsync(string sessionPath, double speed)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _speed = speed;
+        _note = "Loading the session…";
+        Refresh();
+        try
+        {
+            await Controller.StartReplayAsync(sessionPath, speed);
+            _connected = false;
+            _externalOn = false;
+            _note = "";
+        }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            _note = "Couldn't play that session: " + ex.Message;
+            throw;
+        }
+        finally
+        {
+            if (!_disposed) Refresh();
+        }
+    }
+
+    /// <summary>Change the replay's speed while it plays.</summary>
+    public void SetReplaySpeed(double speed)
+    {
+        _speed = speed;
+        Controller.SetReplaySpeed(speed);
+        Refresh();
+    }
+
+    /// <summary>Hold the replay on its frame (true) or play on (false).</summary>
+    public void PauseReplay(bool paused)
+    {
+        Controller.PauseReplay(paused);
+        Refresh();
+    }
+
+    /// <summary>
+    /// Start recording (Live or Simulated, once connected). From code: StartRecording, RunAgents(16), wait until
+    /// <c>Controller.AgentsRunning</c> is false plus a second for the last metrics poll, then <see cref="StopRecording"/>.
+    /// Throws <see cref="InvalidOperationException"/> when it can't record now (and says why).
+    /// </summary>
+    public void StartRecording()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        Controller.StartRecording();
+        _autoStopRecording = false;
+        _note = "Recording: run the agents, then stop the recording.";
+        Refresh();
+    }
+
+    /// <summary>Stop recording and save the session; returns the file's path (null when nothing was being recorded).</summary>
+    public string? StopRecording()
+    {
+        _autoStopRecording = false;
+        string? path = Controller.StopRecording();
+        if (path is not null) _note = $"Session saved to {path}. Replay ▾ plays it back slowly, with narration.";
+        if (!_disposed) Refresh();
+        return path;
+    }
+
+    void ToggleRecording()
+    {
+        if (Controller.IsRecording) { SaveRecordingFromButton(); Refresh(); return; }
+        try
+        {
+            Controller.StartRecording();
+            _autoStopRecording = true;
+            _note = "Recording. Press Run agents: the recording stops by itself 2 s after the run ends (or press Stop recording).";
+        }
+        catch (InvalidOperationException ex) { _note = ex.Message; }
+        Refresh();
+    }
+
+    void SaveRecordingFromButton()
+    {
+        _autoStopRecording = false;
+        try
+        {
+            if (Controller.StopRecording() is { } p) _note = $"Session saved to {p}. Replay ▾ plays it back slowly, with narration.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _note = "Couldn't save the session: " + ex.Message; }
+    }
+
+    void PauseOrContinue()
+    {
+        if (Controller.Player is not { } p) return;
+        if (p.Ended)
+        {
+            if (p.Session.Path is { } path) Guard(() => StartReplayAsync(path, _speed), "play the session again");
+            return;
+        }
+        if (p.CuePaused) { ContinueAfterCue(); return; }
+        Controller.PauseReplay(!p.UserPaused);
+        Refresh();
+    }
+
+    void BuildReplayMenu()
+    {
+        _replayMenu.Items.Clear();
+        if (Controller.Player?.Session.Path is { } current) Add("↻ This session again, from the start", current);
+        var list = Controller.ListSessions(15);
+        foreach (var s in list) Add(s.Label, s.Path);
+        if (list.Count == 0)
+            _replayMenu.Items.Add(new MenuItem
+            {
+                Header = Controller.SessionsFolder is null ? "No sessions: recording is off on this page" : "No sessions yet: press ● Record, then Run agents",
+                IsEnabled = false,
+            });
+
+        void Add(string header, string path)
+        {
+            var mi = new MenuItem { Header = header };
+            mi.Click += (_, _) => Guard(() => StartReplayAsync(path, _speed), "play the session");
+            _replayMenu.Items.Add(mi);
+        }
+    }
+
+    public ObservatoryOptions Options { get; }
+
+    /// <summary>The state the page draws: server info, metrics, lanes, spans. Thread-safe to read.</summary>
+    public ObservatoryHub Hub { get; }
+
+    /// <summary>Connect, switch Live/Simulated, run and stop the agents from code (the header buttons call these).</summary>
+    public ObservatoryController Controller { get; }
+
+    /// <summary>The Skia scene (render-thread state); exposed for headless snapshots.</summary>
+    public ObservatoryScene Scene { get; }
+
+    /// <summary>Where the scene draws its parts, in this view's coordinates: the docs' screenshots mark them (the scene
+    /// is drawn in Skia, so its parts aren't controls with bounds of their own).</summary>
+    public IReadOnlyList<(string Name, Rect Box)> TourRegions()
+    {
+        var list = new List<(string, Rect)>();
+        if (Scene.Layout is not { } L || _host.TranslatePoint(new Point(0, 0), this) is not Point o) return list;
+        void Add(string name, SKRect r) { if (r.Width > 0 && r.Height > 0) list.Add((name, new Rect(o.X + r.Left, o.Y + r.Top, r.Width, r.Height))); }
+        Add("TourBanner", L.Banner);
+        Add("TourAgentPane", L.Left);
+        Add("TourStack", L.Stack);
+        Add("TourEngine", SKRect.Union(L.QueueBox, L.SlotGrid));
+        Add("TourGpuMemory", L.MemoryBar);
+        Add("TourMetrics", L.Strip);
+        // Finer parts, for narration cards and walkthrough stops that point at one thing. The names are written out
+        // (they are ObserveRegions' names; a test checks they agree) so the app's walkthrough check finds them here.
+        Add("TourLanes", L.LanesArea);
+        Add("TourTranscript", L.TextBox);           // empty (so absent) when the window is too small for it
+        Add("TourSpans", L.Waterfall);
+        Add("TourSplit", L.Split);
+        Add("TourQueue", L.QueueBox);
+        Add("TourBatch", L.SlotGrid);
+        Add("TourKvMeter", new SKRect(L.KvMeter.Left, L.KvMeter.Top - 3, L.KvMeter.Right, MathF.Min(L.KvMeter.Bottom + 16, L.Slabs[3].Bottom)));
+        Add("TourEngineNumbers", L.LabelZones[3]);
+        Add("TourGpu", L.Slabs[7]);
+        Add("TourCardTokens", L.Cards[0]);
+        Add("TourCardRequests", L.Cards[1]);
+        Add("TourCardKv", L.Cards[2]);
+        Add("TourCardTtft", L.Cards[3]);
+        Add("TourCardPrefix", L.Cards[4]);
+        return list;
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        if (_disposed) return;
+        _attached = true;
+        _timer.Start();
+        // Coming back: resume what was paused (a run, or a replay, kept its place); connect only if nothing is up.
+        if (!_connecting && !((_connected || Controller.ReplayActive) && Controller.Resume()))
+        {
+            _connected = false;
+            Connect(_mode ?? Options.Mode);
+        }
+        if (Options.LocalServer is { State: LocalServerState.Checking or LocalServerState.Stopped or LocalServerState.NotInstalled or LocalServerState.ModelMissing } ls)
+            Guard(ls.CheckAsync, "check the local server");
+    }
+
+    /// <summary>
+    /// Runs a button's async work and turns any failure into a note on the status line: an exception thrown from an
+    /// async void handler would otherwise take the app down.
+    /// </summary>
+    async void Guard(Func<Task> action, string what)
+    {
+        try
+        {
+            Refresh();
+            await action();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { _note = $"Couldn't {what}: {ex.Message}"; }
+        if (!_disposed) Refresh();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _attached = false;
+        _timer.Stop();
+        // Pause the poller and nvidia-smi; the backend and a running batch stay, so coming back resumes them.
+        if (!_disposed) Controller.Suspend();
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    async void Connect(ObservatoryMode? mode, string? afterNote = null)
+    {
+        if (_disposed || _connecting) return;
+        if (mode == ObservatoryMode.Replay) mode = null;     // a replay is started with a session, not connected to
+        _connecting = true;
+        _mode = mode;
+        _note = mode == ObservatoryMode.Simulated ? "Starting the simulator…" : $"Looking for a server at {_endpoint.Text}…";
+        _externalOn = false;
+        Refresh();
+        try
+        {
+            await Controller.ConnectAsync(_endpoint.Text, mode);
+            // A Connect overtaken by leaving the page returns without a backend: attaching again connects,
+            // or, if the page is already back, connect again now.
+            _connected = Controller.HasBackend;
+            if (!_connected && !_disposed && _attached && !Controller.ReplayActive)
+                Dispatcher.UIThread.Post(() => Connect(mode, afterNote));
+            if (_connected) _endpoint.Text = Controller.Endpoint;
+            _note = afterNote ?? "";
+            // Asked for Live, got the simulator: say what to do instead of leaving a quiet badge.
+            if (mode == ObservatoryMode.Live && Hub.Server.Mode == ObservatoryMode.Simulated)
+                _note = Options.LocalServer is null
+                    ? $"Nothing answered at {_endpoint.Text}: start a vLLM or NIM server there, then press Live."
+                    : $"Nothing answered at {_endpoint.Text}. Follow the Road to Live above to start vLLM: Observe switches to Live by itself once it answers.";
+        }
+        catch (ArgumentException ex)
+        {
+            // Not an address (nothing changed): keep what is running and say what to type.
+            _note = ex.Message.Split(" (Parameter", 2)[0];
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _connected = Controller.HasBackend;
+            _note = "Could not connect: " + ex.Message;
+        }
+        finally
+        {
+            _connecting = false;
+            if (!_disposed) Refresh();
+        }
+    }
+
+    async void RunSelected()
+    {
+        if (_disposed || Controller.AgentsRunning || !_connected || Controller.ReplayActive) return;
+        Scene.SelectedAgent = 0;
+        _note = "";
+        var task = Controller.RunAgentsAsync(_agents);
+        Refresh();
+        try { await task; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { _note = "The run failed: " + ex.Message; }
+        if (!_disposed) Refresh();
+    }
+
+    void Refresh()
+    {
+        if (_disposed) return;
+        var server = Hub.Server;
+        var player = Controller.Player;
+        bool replay = player is not null;
+        bool sim = server.Mode == ObservatoryMode.Simulated && _connected && !replay;
+        bool live = server.Mode == ObservatoryMode.Live && _connected && !replay;
+        bool running = Controller.AgentsRunning;
+        bool recording = Controller.IsRecording;
+        // A Live server that stopped answering (the poller saw it): no new runs until it answers again.
+        bool offline = live && !server.Connected && !server.Connecting;
+        SetAccent(_live, live);
+        SetAccent(_sim, sim);
+        // A replay shows the run it plays (16 agents), not the choice for the next run.
+        int lit = replay && player!.Session.Header.Agents > 0 ? player.Session.Header.Agents : _agents;
+        for (int i = 0; i < _agentButtons.Length; i++) SetAccent(_agentButtons[i], AgentChoices[i] == lit);
+        // Live, Simulated and Connect also leave a replay.
+        _connect.IsEnabled = !_connecting && !running;
+        _live.IsEnabled = !_connecting && !running;
+        _sim.IsEnabled = !_connecting && !running;
+        _run.IsEnabled = _connected && !offline && !_connecting && !running && !replay;
+        ToolTip.SetTip(_run, replay
+            ? "A replay only plays back what was recorded: press Live or Simulated to run agents."
+            : offline
+            ? "The server is not answering: start it again (Observe goes back to Live by itself), or press Simulated."
+            : "Start the scripted agents: plan → tool → answer, every call with the same long system prompt.");
+        _stop.IsEnabled = running;
+        _external.IsVisible = sim;
+        _external.Content = _externalOn ? "Other client: 8 in flight" : "Other client: off";
+        SetAccent(_external, _externalOn);
+
+        // Record: in Live or Simulated, once connected; it saves when pressed again, or by itself after the run.
+        if (_autoStopRecording && recording && Hub.Recorder is { Batches: > 0 } && !Hub.BatchRunning && !running
+            && Hub.BatchFinishedAt is double ended && Hub.Now - ended > 2.0)
+        {
+            SaveRecordingFromButton();
+            recording = Controller.IsRecording;
+        }
+        _record.IsVisible = !replay;
+        _record.IsEnabled = recording || ((live || sim) && !offline && !_connecting && Controller.SessionsFolder is not null);
+        _record.Content = recording && Hub.RecordingSince is double since
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"■ Stop recording · {Math.Max(0, Hub.Now - since):0} s")
+            : "● Record";
+        _record.Classes.Set("stop", recording);
+        _record.Classes.Set("ghost", !recording);
+        if (Controller.SessionsFolder is null) ToolTip.SetTip(_record, "Recording is off: this page has no sessions folder.");
+
+        _replay.IsEnabled = !_connecting && !running;
+        for (int i = 0; i < _speedButtons.Length; i++)
+        {
+            _speedButtons[i].IsVisible = replay;
+            SetAccent(_speedButtons[i], Math.Abs((player?.Speed ?? _speed) - SpeedChoices[i]) < 1e-6);
+        }
+        _pause.IsVisible = replay;
+        if (player is not null)
+        {
+            _pause.Content = player.Ended ? "↻ Replay again" : player.CuePaused || player.UserPaused ? "Continue ▸" : "Pause";
+            SetAccent(_pause, player.Ended || player.CuePaused);
+        }
+        var script = Controller.Narration;
+        _narrate.IsEnabled = script is not null;
+        _narrate.Content = Controller.Narrate && script is not null ? "Narrate: on" : "Narrate: off";
+        SetAccent(_narrate, Controller.Narrate && script is not null);
+        if (script is null) ToolTip.SetTip(_narrate, Controller.NarrationError ?? "No narration file.");
+        if (_road is not null) _road.IsVisible = !replay;
+
+        RefreshServer(live);
+
+        string text = _note;
+        if (offline && !running) text = server.Message;
+        // The card's words, for a host that draws no card of its own.
+        if (text.Length == 0 && CueInStatusLine && Controller.CurrentCue is { } cue) text = $"▸ {cue.Title}: {cue.Text}";
+        if (text.Length == 0 && player is not null)
+            text = player.Ended
+                ? "End of the recording. ↻ Replay again, pick another session under Replay ▾, or press Live or Simulated to leave the replay."
+                : $"Replaying {player.Session.Header.Describe()} at {ObservatoryPainter.SpeedText(player.Speed)}. Click a lane to follow that agent; Pause holds the frame.";
+        if (text.Length == 0)
+        {
+            if (running) text = $"Running {Hub.Lanes.Count} scripted agent{(Hub.Lanes.Count == 1 ? "" : "s")}: watch the requests go down, wait or join the batch, and the tokens come back up. Click a lane to follow that agent.";
+            else if (Hub.LastTracePath is { } p) text = p.StartsWith("trace not written", StringComparison.Ordinal) ? p : "Trace of the last run: " + p;
+            else if (Options.TraceFolder is null) text = "No trace folder set: runs are kept in memory only.";
+            else text = "Pick 1, 4 or 16 agents and press Run agents. Hover a layer or a chart to see what it does.";
+        }
+        _status.Text = text;
+    }
+
+    void RefreshServer(bool live)
+    {
+        if (Options.LocalServer is not { } ls) return;
+        var st = ls.State;
+        _road?.Refresh();
+
+        var before = _lastServer;
+        _lastServer = st;
+        // A replay stays until the user leaves it: a server coming up or going away doesn't switch the page.
+        if (before is null || before == st || _connecting || Controller.ReplayActive) return;
+        // The server just came up (ours or another lab's): switch to it.
+        if (st is LocalServerState.Ready or LocalServerState.OtherRunning && !live)
+        {
+            if (st == LocalServerState.Ready) _endpoint.Text = ls.Endpoint;
+            Connect(ObservatoryMode.Live);
+        }
+        // It went away while we were watching it: say so, and fall back to the simulator.
+        else if (before is LocalServerState.Ready or LocalServerState.OtherRunning && st is not (LocalServerState.Ready or LocalServerState.OtherRunning) && live)
+        {
+            Controller.StopAgents();
+            Connect(null, "The server stopped, so Observe is showing the simulator. Start it again to go back to Live.");
+        }
+    }
+
+    /// <summary>The Road to Live's last step, which only this page knows: is it watching the server live?</summary>
+    SetupStep LiveStep()
+    {
+        if (Controller.ReplayActive)
+            return new("live", "Live", SetupState.Waiting, "Showing a recorded session (a replay). Press Live to watch the server again.");
+        var server = Hub.Server;
+        bool live = server.Mode == ObservatoryMode.Live && _connected;
+        if (_connecting || (live && server.Connecting))
+            return new("live", "Live", SetupState.Checking, $"Connecting to {_endpoint.Text}…");
+        if (live && server.Connected)
+            return new("live", "Live", SetupState.Done, $"Watching {server.Endpoint} live. Run 16 agents to see the queue form.");
+        if (live)
+            return new("live", "Live", SetupState.Problem, server.Message) { Action = "Watch live" };
+        if (Options.LocalServer?.State is LocalServerState.Ready or LocalServerState.OtherRunning)
+            return new("live", "Live", SetupState.ToDo, "The server is answering, but Observe is showing the simulator.") { Action = "Watch live" };
+        return new("live", "Live", SetupState.Waiting, "After the server: Observe switches to Live by itself when it answers. Until then it shows the simulator.");
+    }
+
+    void OnRoad(ILocalServer ls, string id)
+    {
+        switch (id)
+        {
+            case "live":
+                if (ls.State == LocalServerState.Ready) _endpoint.Text = ls.Endpoint;
+                Connect(ObservatoryMode.Live);
+                break;
+            case "stop": Guard(ls.StopAsync, "stop the server"); break;
+            case "check" or "wsl" or "boot" or "gpu": Guard(ls.CheckAsync, "check again"); break;
+            default: _note = ""; ls.Act(id); Refresh(); break;
+        }
+    }
+
+    void OnPointerMoved(object? sender, PointerEventArgs e)
+    {
+        var p = e.GetPosition(_host);
+        var layout = Scene.Layout;
+        if (layout is null) return;
+        float x = (float)p.X, y = (float)p.Y;
+        int layer = layout.LayerAt(x, y);
+        int card = layer >= 0 ? -1 : layout.CardAt(x, y);
+        int lane = layout.LaneAt(x, y);
+        Scene.HoverLayer = layer;
+        Scene.HoverCard = card;
+        Scene.HoverPoint = layer >= 0 || card >= 0 ? new Vector2(x, y) : new Vector2(-1, -1);
+        _host.Cursor = lane >= 0 && lane < Hub.Lanes.Count ? new Cursor(StandardCursorType.Hand) : Cursor.Default;
+        _host.Poke();
+    }
+
+    void OnPointerPressed(object? sender, PointerPressedEventArgs e)
+    {
+        var p = e.GetPosition(_host);
+        if (Scene.Layout?.LaneAt((float)p.X, (float)p.Y) is int lane and >= 0 && lane < Hub.Lanes.Count)
+        {
+            Scene.SelectedAgent = lane;
+            _host.Poke();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_disposed) return;
+        _disposed = true;
+        _timer.Stop();
+        Controller.Dispose();
+        _host.DisposeScene();
+    }
+
+    // ---- small UI helpers --------------------------------------------------------------------------
+
+    static Button Btn(string text, string cls, string tip)
+    {
+        var b = new Button { Content = text, VerticalAlignment = VerticalAlignment.Center };
+        b.Classes.Add(cls);
+        ToolTip.SetTip(b, tip);
+        return b;
+    }
+
+    static void SetAccent(Button b, bool on)
+    {
+        b.Classes.Set("nv", on);
+        b.Classes.Set("ghost", !on);
+    }
+
+    static TextBlock Label(string text, SKColor color, double size, FontWeight weight = FontWeight.Normal, Thickness? margin = null) => new()
+    {
+        Text = text,
+        Foreground = Brush(color),
+        FontSize = size,
+        FontWeight = weight,
+        VerticalAlignment = VerticalAlignment.Center,
+        Margin = margin ?? new Thickness(4, 0, 0, 0),
+    };
+
+    static Control Gap() => new Border { Width = 1, Height = 22, Background = Brush(Palette.Line), Margin = new Thickness(6, 0), VerticalAlignment = VerticalAlignment.Center };
+
+    static IBrush Brush(SKColor c) => new SolidColorBrush(Color.FromArgb(c.Alpha, c.Red, c.Green, c.Blue));
+}

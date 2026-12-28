@@ -1,0 +1,324 @@
+using System.Text.RegularExpressions;
+
+namespace InferenceLabs;
+
+/// <summary>State shared by the whole app: glossary, keys, WSL.</summary>
+public sealed class AppState
+{
+    public AppState(Glossary glossary) => Glossary = glossary;
+
+    public Glossary Glossary { get; }
+    public string Distro => Paths.Distro;
+    public bool NvKey { get; private set; }
+    public bool HfKey { get; private set; }
+    public bool WslOk { get; private set; } = true;
+    public bool KeysChecked { get; private set; }
+    public event Action? KeysChanged;
+    public Func<Task>? OpenKeysDialog { get; set; }
+
+    public async Task RefreshKeysAsync()
+    {
+        var (nv, hf, ok) = await KeyStore.CheckAsync(Distro);
+        NvKey = nv; HfKey = hf; WslOk = ok; KeysChecked = true;
+        Avalonia.Threading.Dispatcher.UIThread.Post(() =>
+        {
+            KeysChanged?.Invoke();
+            // Ubuntu answered the key check, but Setup's last word is that it didn't (a slow cold start, say):
+            // check again, so the chip, Setup and the labs agree.
+            if (ok && AutoRecheck && !Checking && Ready.Rows.FirstOrDefault(r => r.Id == "wsl") is { Level: Level.Bad })
+                _ = RunChecksAsync(online: false);
+        });
+    }
+
+    /// <summary>Re-run Setup's local checks on its own when they contradict a later answer from Ubuntu (off in
+    /// snapshot mode, which never runs anything it wasn't asked to).</summary>
+    public bool AutoRecheck { get; set; }
+
+    /// <summary>Setup's verdict, worded for where you are on the route.</summary>
+    public (Level level, string headline, string chip) Headline() =>
+        Ready.Headline(Labs.FirstOrDefault(l => l.Id == "lab1") is { } l1 && Route.Done(this, l1));
+
+    // ---- readiness (the Setup page, the header chip and the card on top of Lab 1)
+
+    public ReadyReport Ready { get; private set; } = ReadyReport.Load();
+    public bool Checking { get; private set; }
+    public event Action? ReadyChanged;
+
+    /// <summary>The learning route: stages, per-lab needs, outcomes, pointers and questions (content/guide.json).</summary>
+    public GuideDef Guide { get; } = GuideLoader.Load();
+
+    /// <summary>Every lab, in catalog order (set by the main window).</summary>
+    public IReadOnlyList<LabDef> Labs { get; set; } = Array.Empty<LabDef>();
+
+    /// <summary>A lab's notebook: the open lab's own, so it is always current, else read from disk (set by the main window).</summary>
+    public Func<string, Notebook> NotebookFor { get; set; } = Notebook.Load;
+
+    /// <summary>A run finished in some lab: pages that show progress across labs repaint.</summary>
+    public event Action? ProgressChanged;
+    public void RaiseProgressChanged() => ProgressChanged?.Invoke();
+
+    /// <summary>Opens a page: a lab id ("setup", "lab1"), optionally scrolled to a step ("params" = the parameters card).</summary>
+    public Action<string, string?>? Navigate { get; set; }
+
+    /// <summary>Set by the main window when the Calculator is there: puts a measured "one copy holds" (requests/s, and
+    /// where it came from) into the Calculator and opens it.</summary>
+    public Action<double, string>? UseInCalculator { get; set; }
+
+    /// <summary>Lab 1's current model, tokenizer and endpoint, for the online checks.</summary>
+    public Func<(string model, string tokenizer, string url)>? Lab1Params { get; set; }
+
+    public async Task RunChecksAsync(bool online)
+    {
+        if (Checking) return;
+        Checking = true;
+        ReadyChanged?.Invoke();
+        try
+        {
+            var localTask = Readiness.LocalAsync(Distro);
+            Task<List<ReadyCheck>>? onlineTask = null;
+            if (online && Lab1Params != null)
+            {
+                var (model, tokenizer, url) = Lab1Params();
+                onlineTask = Readiness.OnlineAsync(Distro, model, tokenizer, url);
+            }
+            var local = await localTask;
+            var next = new ReadyReport { LocalAt = DateTime.UtcNow, OnlineAt = Ready.OnlineAt, Rows = local };
+            if (onlineTask != null)
+            {
+                next.Rows.AddRange(await onlineTask);
+                next.OnlineAt = DateTime.UtcNow;
+            }
+            else
+            {
+                next.Rows.AddRange(Ready.Rows.Where(r => r.Group == "Online services"));
+            }
+            Ready = next;
+            Ready.Save();
+        }
+        finally
+        {
+            Checking = false;
+            ReadyChanged?.Invoke();
+        }
+        await RefreshKeysAsync();
+    }
+
+    public async Task<string?> FixAsync(string action)
+    {
+        switch (action)
+        {
+            case "keys":
+                if (OpenKeysDialog != null) await OpenKeysDialog();
+                await RunChecksAsync(online: false);
+                return null;
+            case "fix-terminal":
+                var err = await Readiness.FixTerminalAsync(Distro);
+                await RunChecksAsync(online: false);
+                return err;
+            default:
+                if (action.StartsWith("lab1:")) Navigate?.Invoke("lab1", action[5..]);
+                return null;
+        }
+    }
+}
+
+/// <summary>State of one lab page: its notebook, parameters, rate budget and steps.</summary>
+public sealed class LabContext
+{
+    public LabContext(LabDef lab, AppState app)
+    {
+        Lab = lab;
+        App = app;
+        Notebook = Notebook.Load(lab.Id);
+        Budget = new RateBudget(lab.RateLimitRpm);
+        ParamDefs = lab.Params.ToDictionary(p => p.Id);
+        // Seed the budget with hosted runs from the last minute (e.g. after a restart).
+        foreach (var r in Notebook.Runs.Where(r => r.Kind == "hosted" && (DateTime.UtcNow - r.StartedUtc).TotalSeconds < 60))
+            Budget.Add(r.Requests, r.StartedUtc);
+    }
+
+    public LabDef Lab { get; }
+    public AppState App { get; }
+    public Glossary Glossary => App.Glossary;
+    public Notebook Notebook { get; }
+    public RateBudget Budget { get; }
+    public Dictionary<string, ParamDef> ParamDefs { get; }
+    public List<StepView> Steps { get; } = new();
+    public StepView? Exclusive { get; set; }
+
+    public event Action? ParamsChanged;
+    public event Action<string>? RunCompleted;
+    public event Action? PredictionsChanged;
+
+    public string Param(string id) =>
+        Notebook.Params.TryGetValue(id, out var v) && v.Length > 0 ? v : ParamDefs.TryGetValue(id, out var p) ? p.Default : "";
+
+    public void SetParam(string id, string value)
+    {
+        if (ParamDefs.TryGetValue(id, out var p) && value == p.Default) Notebook.Params.Remove(id);
+        else Notebook.Params[id] = value;
+        Notebook.Save();
+        ParamsChanged?.Invoke();
+    }
+
+    public string CommandFor(StepDef s) => Notebook.Commands.TryGetValue(s.Id, out var c) && c.Length > 0 ? c : s.Command;
+
+    public void SetCommand(StepDef s, string? command)
+    {
+        if (string.IsNullOrWhiteSpace(command) || command.Trim() == s.Command.Trim()) Notebook.Commands.Remove(s.Id);
+        else Notebook.Commands[s.Id] = command;
+        Notebook.Save();
+    }
+
+    public string Expand(string text, string runDir) =>
+        Regex.Replace(text, @"\{\{(\w+)\}\}", m =>
+        {
+            var id = m.Groups[1].Value;
+            if (id == "run_dir") return runDir;
+            return ParamDefs.ContainsKey(id) ? Param(id) : m.Value;
+        });
+
+    /// <summary>Explanations may name parameters ({{prefix}}); they show the current values, with thousands separators.</summary>
+    public string Prose(string text) =>
+        Regex.Replace(text ?? "", @"\{\{(\w+)\}\}", m =>
+        {
+            var id = m.Groups[1].Value;
+            if (!ParamDefs.ContainsKey(id)) return m.Value;
+            var v = Param(id);
+            if (id.Contains("port", StringComparison.OrdinalIgnoreCase)) return v; // 8000 is a port, not "8,000"
+            return long.TryParse(v, out var n) && n >= 10000 ? n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
+                 : long.TryParse(v, out var n4) && n4 >= 1000 ? n4.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) : v;
+        });
+
+    public string PlaceholderRunDir(string stepId) => $"runs/{Lab.Id}/{stepId}/<time>";
+
+    public int StepNumber(string id)
+    {
+        int i = 1;
+        foreach (var s in Lab.AllSteps) { if (s.Id == id) return i; i++; }
+        return 0;
+    }
+
+    public bool ServiceReady(string stepId) => Steps.FirstOrDefault(s => s.Id == stepId)?.ServiceReady == true;
+
+    public void RaiseRunCompleted(string stepId)
+    {
+        RunCompleted?.Invoke(stepId);
+        App.RaiseProgressChanged();
+    }
+    public void RaisePredictionsChanged() => PredictionsChanged?.Invoke();
+
+    public AiperfResult? LatestResult(string stepId)
+    {
+        var rec = Notebook.Latest(stepId);
+        return rec == null ? null : AiperfResult.Load(Paths.ResolveRunDir(rec.RunDir));
+    }
+
+    /// <summary>The points of a step's latest concurrency sweep, in order (empty if it hasn't run).</summary>
+    public List<AiperfResult> LatestSweep(string stepId)
+    {
+        var rec = Notebook.Latest(stepId);
+        return rec == null ? new() : AiperfResult.LoadSweep(Paths.ResolveRunDir(rec.RunDir));
+    }
+
+    /// <summary>
+    /// The measured value behind a prediction. Metric syntax:
+    /// "time_to_first_token.p50" (the step's latest AIPerf run) ·
+    /// "log:kv_tokens[@step][/divisor]" (a vLLM server log, see ServerLog) ·
+    /// "sweep:max:metric.stat" · "sweep:at:16:metric.stat" ·
+    /// "sweep:last_under:metric.stat:limit" (highest concurrency whose value is still ≤ limit; limit is a number or a parameter id) ·
+    /// "sweep:top" (the highest concurrency measured) · "sweep:peak_at:metric.stat" (the concurrency where the metric is largest).
+    /// </summary>
+    public double? Measure(string metric, string stepId)
+    {
+        try
+        {
+            if (metric.StartsWith("log:"))
+            {
+                var body = metric[4..];
+                double div = 1;
+                if (body.IndexOf('/') is int sl and > 0) { var d = body[(sl + 1)..]; div = Num(d) ?? Num(Param(d)) ?? 1; body = body[..sl]; }
+                var step = stepId;
+                if (body.IndexOf('@') is int at and > 0) { step = body[(at + 1)..]; body = body[..at]; }
+                return ServerLog.ForStep(this, step)?.Get(body) / div;
+            }
+            if (metric.StartsWith("sweep:"))
+            {
+                var parts = metric.Split(':');
+                var pts = LatestSweep(stepId);
+                if (pts.Count == 0) return null;
+                switch (parts[1])
+                {
+                    case "max":
+                        var vals = pts.Select(p => p.GetPath(parts[2])).OfType<double>().ToList();
+                        return vals.Count > 0 ? vals.Max() : null;
+                    case "at":
+                        var c = int.Parse(parts[2], System.Globalization.CultureInfo.InvariantCulture);
+                        return pts.FirstOrDefault(p => p.Concurrency == c)?.GetPath(parts[3]);
+                    case "top":
+                        return pts.Max(p => p.Concurrency);
+                    case "peak_at":
+                        var peak = pts.Where(p => p.GetPath(parts[2]) is double).OrderByDescending(p => p.GetPath(parts[2])!.Value).FirstOrDefault();
+                        return peak?.Concurrency;
+                    case "last_under":
+                        var limit = Num(parts[3]) ?? Num(Param(parts[3]));
+                        if (limit == null) return null;
+                        double? best = null;
+                        foreach (var p in pts)
+                            if (p.GetPath(parts[2]) is double v && v <= limit && p.ErrorCount == 0) best = p.Concurrency;
+                        return best;
+                }
+                return null;
+            }
+            if (metric.StartsWith("out:") || metric.StartsWith("file:")) return FirstNumber(MeasureText(metric, stepId));
+            return LatestResult(stepId)?.GetPath(metric);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// A string captured from a step's latest run: "out:regex" searches the step's saved output (console.log),
+    /// "file:glob:regex" the files matching glob in its run folder ("**/name" searches subfolders). The last match
+    /// wins; its first group if it has one.
+    /// </summary>
+    public string? MeasureText(string metric, string stepId)
+    {
+        try
+        {
+            string glob, rx;
+            if (metric.StartsWith("out:")) { glob = "console.log"; rx = metric[4..]; }
+            else if (metric.StartsWith("file:") && metric.IndexOf(':', 5) is int i and > 5) { glob = metric[5..i]; rx = metric[(i + 1)..]; }
+            else return null;
+            var rec = Notebook.Latest(stepId);
+            if (rec == null) return null;
+            var dir = Paths.ResolveRunDir(rec.RunDir);
+            if (!Directory.Exists(dir)) return null;
+            bool deep = glob.StartsWith("**/");
+            var pattern = deep ? glob[3..] : glob;
+            var files = Directory.EnumerateFiles(dir, pattern, deep ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly).OrderBy(f => f).ToList();
+            string? last = null;
+            var re = new Regex(rx, RegexOptions.Multiline | RegexOptions.CultureInvariant);
+            foreach (var f in files)
+                foreach (Match m in re.Matches(File.ReadAllText(f)))
+                    last = m.Groups.Count > 1 ? m.Groups[1].Value : m.Value;
+            return last?.Trim();
+        }
+        catch (Exception)
+        {
+            return null;
+        }
+    }
+
+    static double? FirstNumber(string? s)
+    {
+        if (s == null) return null;
+        var m = Regex.Match(s, @"-?\d[\d,]*(?:\.\d+)?(?:[eE][-+]?\d+)?|-?\.\d+");
+        return m.Success ? Num(m.Value.Replace(",", "")) : null;
+    }
+
+    static double? Num(string s) =>
+        double.TryParse(s, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : null;
+}

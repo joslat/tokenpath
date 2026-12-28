@@ -1,0 +1,301 @@
+using System.Globalization;
+using System.Text.RegularExpressions;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+
+namespace InferenceLabs;
+
+/// <summary>
+/// Report sections declared in a lab's JSON (Values, Report, Say), for the labs that don't need their own code:
+/// tiles, run-by-run comparisons with a bar chart, and concurrency sweeps side by side.
+/// </summary>
+public sealed partial class ReportView
+{
+    readonly Dictionary<string, (double? n, string? s)> _vals = new();
+
+    /// <summary>Builds every declared section; returns the filled "say it" paragraph.</summary>
+    string GenericSections()
+    {
+        _vals.Clear();
+        foreach (var b in _ctx.Lab.Report)
+        {
+            var title = H(Fill(b.Title));
+            var sub = Fill(b.Sub);
+            switch (b.Type)
+            {
+                case "tiles": _root.Children.Add(Section(title, sub, TilesBlock(b, title))); break;
+                case "compare": _root.Children.Add(Section(title, sub, CompareBlock(b, title))); break;
+                case "sweeps": _root.Children.Add(Section(title, sub, SweepsBlock(b, title))); break;
+                case "csv": _root.Children.Add(Section(title, sub, CsvBlock(b))); break;
+                default:
+                    var text = Fill(b.Text);
+                    _root.Children.Add(Section(title, sub, Ui.Card(RichText.Build(text, _ctx.Glossary, 15), 16)));
+                    _md.AppendLine($"## {MdH(title)}").AppendLine().AppendLine(text).AppendLine();
+                    break;
+            }
+        }
+        return Fill(_ctx.Lab.Say);
+    }
+
+    // ---------------------------------------------------------- values
+
+    readonly HashSet<string> _filling = new();
+
+    /// <summary>One named value from your runs, outside a report build (the explain-it-back panel, pointers).</summary>
+    public (double? n, string? s) ValueOf(string name)
+    {
+        _vals.Clear();
+        var v = Val(name);
+        _vals.Clear();
+        return v;
+    }
+
+    (double? n, string? s) Val(string name, int depth = 0)
+    {
+        if (_vals.TryGetValue(name, out var hit)) return hit;
+        if (depth > 8 || !_ctx.Lab.Values.TryGetValue(name, out var d)) return (null, null);
+        (double? n, string? s) v = (null, null);
+        if (d.Op is "lt" or "ge")
+        {
+            if (!_filling.Add(name)) return (null, null); // a template that refers to itself
+            var a = Val(d.A ?? "", depth + 1).n;
+            var b = Val(d.B ?? "", depth + 1).n;
+            if (a is double x && b is double y)
+                v.s = Fill((d.Op == "lt" ? x < y : x >= y) ? d.Then ?? "" : d.Else ?? "");
+            _filling.Remove(name);
+        }
+        else if (d.Op is { Length: > 0 } op)
+        {
+            var a = Val(d.A ?? "", depth + 1).n;
+            var b = Val(d.B ?? "", depth + 1).n;
+            if (a is double x && b is double y)
+                v.n = op switch
+                {
+                    "ratio" => y != 0 ? x / y : null,
+                    "pct" => y != 0 ? (x - y) / y * 100 : null,
+                    "diff" => x - y,
+                    "sum" => x + y,
+                    "mul" => x * y,
+                    _ => null,
+                };
+        }
+        else if (d.Param is { Length: > 0 } p)
+            v.n = double.TryParse(_ctx.Param(p), NumberStyles.Float, Inv, out var pv) ? pv : null;
+        else if (d.Const is double c) v.n = c;
+        else if (d.Text is { Length: > 0 } t) v.s = _ctx.MeasureText(t, d.Step ?? "");
+        else if (d.Metric is { Length: > 0 } m) v.n = _ctx.Measure(m, d.Step ?? "");
+        _vals[name] = v;
+        return v;
+    }
+
+    /// <summary>A value as this lab's report prints it (its tile, or the format in a sentence that uses it), or null
+    /// when the report never prints it.</summary>
+    public string? Formatted(string name, double v, string? unit)
+    {
+        var lab = _ctx.Lab;
+        foreach (var b in lab.Report)
+            foreach (var t in b.Tiles)
+                if (t.Value == name) return FmtNum(v, t.Fmt, t.Unit);
+        var rx = new System.Text.RegularExpressions.Regex(@"\{=" + System.Text.RegularExpressions.Regex.Escape(name) + @":([^}]*)\}");
+        var texts = lab.Report.SelectMany(b => new[] { b.Text, b.Sub }.Concat(b.Tiles.Select(t => t.Sub)))
+            .Append(lab.Say).Concat(lab.CannotConclude);
+        foreach (var s in texts)
+            if (!string.IsNullOrEmpty(s) && rx.Match(s) is { Success: true } m)
+            {
+                var f = m.Groups[1].Value;
+                var txt = FmtNum(v, f);
+                return unit switch
+                {
+                    "%" => txt + "%",
+                    "×" or "x" => f.StartsWith('x') ? txt : "×" + txt,
+                    null or "" => txt,
+                    _ => txt + " " + unit,
+                };
+            }
+        return null;
+    }
+
+    /// <summary>"0.0", "#,0", "x0.00" (a × in front), "%0" (a % after); empty: digits by size.</summary>
+    static string FmtNum(double v, string fmt, string unit = "")
+    {
+        string pre = "", post = "";
+        bool times = false, plus = false;
+        // Markers in front of the .NET format, in any order: x (a ratio: ×), % (append %, no scaling), + (sign on gains).
+        while (fmt.Length > 0 && fmt[0] is 'x' or '%' or '+')
+        {
+            if (fmt[0] == 'x') times = true; else if (fmt[0] == '%') post = "%"; else plus = true;
+            fmt = fmt[1..];
+        }
+        if (times) pre = "×";
+        if (plus && v > 0) pre += "+";
+        if (fmt.Length == 0) fmt = Math.Abs(v) >= 100 ? "#,0" : Math.Abs(v) >= 10 ? "0.0" : "0.00";
+        var s = pre + v.ToString(fmt, Inv) + post;
+        return unit.Length > 0 ? $"{s} {unit}" : s;
+    }
+
+    string Show((double? n, string? s) v, string fmt, string unit) =>
+        v.s is { Length: > 0 } s ? s : v.n is double n ? FmtNum(n, fmt, unit) : "–";
+
+    /// <summary>Fills a report text: {{param}} with the parameter's value, {=name} and {=name:format} with a computed value;
+    /// a missing value becomes X, as in Labs 1 and 2.</summary>
+    string Fill(string template) =>
+        Regex.Replace(_ctx.Prose(template ?? ""), @"\{=([\w-]+)(?::([^}]+))?\}", m =>
+        {
+            var v = Val(m.Groups[1].Value);
+            if (v.s is { Length: > 0 } s) return s;
+            return v.n is double n ? FmtNum(n, m.Groups[2].Success ? m.Groups[2].Value : "") : "X";
+        });
+
+    // ---------------------------------------------------------- blocks
+
+    Control TilesBlock(ReportBlock b, string title)
+    {
+        var wrap = new WrapPanel();
+        _md.AppendLine($"## {MdH(title)}").AppendLine();
+        foreach (var t in b.Tiles)
+        {
+            var value = Show(Val(t.Value), t.Fmt, t.Unit);
+            var sub = Fill(t.Sub);
+            var card = Ui.Card(Ui.V(2, Ui.T(Fill(t.Label), 13, Skin.Soft), Ui.T(value, value.Length > 14 ? 17 : 26, Skin.Ink, FontWeight.SemiBold, wrap: value.Length > 14), Ui.T(sub, 12.5, Skin.Dim)), 16, Skin.Panel);
+            card.Width = 262;
+            card.Margin = new Thickness(0, 0, 12, 12);
+            wrap.Children.Add(card);
+            _md.AppendLine($"- {Fill(t.Label)}: {value}{(sub.Length > 0 ? $" ({sub})" : "")}");
+        }
+        _md.AppendLine();
+        return wrap;
+    }
+
+    string Cell(ReportCol c, string step)
+    {
+        if (c.Text is { Length: > 0 } t) return _ctx.MeasureText(t, step) ?? "–";
+        return _ctx.Measure(c.Metric ?? "", step) is double v ? FmtNum(v, c.Fmt, c.Unit) : "–";
+    }
+
+    Control CompareBlock(ReportBlock b, string title)
+    {
+        var head = new[] { "Run" }.Concat(b.Cols.Select(c => Fill(c.Label))).ToArray();
+        var rows = new List<string[]>();
+        foreach (var r in b.Rows)
+        {
+            var hasRun = _ctx.Notebook.Latest(r.Step) != null;
+            rows.Add(new[] { $"{_ctx.StepNumber(r.Step)}. {r.Label}" }
+                .Concat(b.Cols.Select(c => hasRun ? Cell(c, r.Step) : "–")).ToArray());
+        }
+        var widths = "2.2*" + string.Concat(b.Cols.Select(_ => ",1*"));
+        var parts = new List<Control> { Table(head, rows, widths) };
+        if (b.Bar is ReportCol bar)
+        {
+            var chart = new BarChart { Title = Fill(bar.Label), Unit = bar.Unit, EmptyText = "Run the steps above first." };
+            foreach (var r in b.Rows)
+                if (_ctx.Notebook.Latest(r.Step) != null && _ctx.Measure(bar.Metric ?? "", r.Step) is double v)
+                    chart.Bars.Add(new BarItem($"{_ctx.StepNumber(r.Step)}. {r.Label}", v, FmtNum(v, bar.Fmt, bar.Unit)));
+            parts.Add(Ui.Card(chart, 14));
+        }
+        MdTable(MdH(title), head, rows);
+        return Ui.V(14, parts.ToArray());
+    }
+
+    /// <summary>Each series: rows of a CSV file in its step's latest run, plotted X against Y and joined in X order.</summary>
+    Control CsvBlock(ReportBlock b)
+    {
+        var brushes = new[] { Skin.S1, Skin.S2, Skin.S3 };
+        var chart = new ScatterChart { Title = b.Text.Length > 0 ? Fill(b.Text) : $"{b.YTitle} against {b.XTitle}", XTitle = b.XTitle, YTitle = b.YTitle, EmptyText = "Run the steps above first.", Height = 320 };
+        for (int i = 0; i < b.Series.Count; i++)
+        {
+            var se = b.Series[i];
+            var cs = new ChartSeries { Name = se.Label, Brush = brushes[i % brushes.Length], Connect = true };
+            foreach (var (x, y) in CsvPoints(se.Step, se.File ?? "", b.X, b.Y).OrderBy(p => p.x))
+                cs.Points.Add(new ChartPoint(x, y, $"{se.Label}\n{FmtNum(y, "")} {b.YTitle} at {FmtNum(x, "")} {b.XTitle}"));
+            chart.Series.Add(cs);
+        }
+        return Ui.Card(chart, 14);
+    }
+
+    List<(double x, double y)> CsvPoints(string step, string glob, string xCol, string yCol)
+    {
+        var pts = new List<(double, double)>();
+        try
+        {
+            var rec = _ctx.Notebook.Latest(step);
+            if (rec == null) return pts;
+            var dir = Paths.ResolveRunDir(rec.RunDir);
+            bool deep = glob.StartsWith("**/");
+            var pattern = deep ? glob[3..] : glob;
+            // "**/agg/pareto.csv": match the file name anywhere, then keep paths that end with the rest.
+            var name = Path.GetFileName(pattern);
+            var tail = pattern.Replace('\\', '/');
+            var file = Directory.EnumerateFiles(dir, name, deep ? SearchOption.AllDirectories : SearchOption.TopDirectoryOnly)
+                .FirstOrDefault(f => f.Replace('\\', '/').EndsWith("/" + tail) || Path.GetFileName(f) == tail);
+            if (file == null) return pts;
+            var lines = File.ReadAllLines(file);
+            if (lines.Length < 2) return pts;
+            var head = lines[0].Split(',');
+            int xi = Array.IndexOf(head, xCol), yi = Array.IndexOf(head, yCol);
+            if (xi < 0 || yi < 0) return pts;
+            foreach (var l in lines.Skip(1))
+            {
+                var c = l.Split(',');
+                if (c.Length > Math.Max(xi, yi) &&
+                    double.TryParse(c[xi], NumberStyles.Float, Inv, out var x) && double.TryParse(c[yi], NumberStyles.Float, Inv, out var y))
+                    pts.Add((x, y));
+            }
+        }
+        catch (Exception) { }
+        return pts;
+    }
+
+    Control SweepsBlock(ReportBlock b, string title)
+    {
+        var brushes = new[] { Skin.S1, Skin.S2, Skin.S3 };
+        var series = b.Series.Select(s => (s.Label, s.Step, Pts: _ctx.LatestSweep(s.Step))).ToList();
+        var levels = series.SelectMany(s => s.Pts).Select(p => p.Concurrency ?? 1).Distinct().OrderBy(c => c).ToList();
+
+        var charts = new List<Control>();
+        foreach (var ch in b.Charts)
+        {
+            var chart = new ScatterChart { Title = Fill(ch.Title), XTitle = "users (concurrency)", YTitle = ch.Y, EmptyText = "Run the sweeps first.", Height = 280 };
+            for (int i = 0; i < series.Count; i++)
+            {
+                var cs = new ChartSeries { Name = series[i].Label, Brush = brushes[i % brushes.Length], Connect = true };
+                foreach (var p in series[i].Pts)
+                    if (p.GetPath(ch.Metric) is double v)
+                        cs.Points.Add(new ChartPoint(p.Concurrency ?? 1, v, $"{series[i].Label} · {p.Concurrency} users\n{FmtNum(v, "")} {ch.Y}"));
+                chart.Series.Add(cs);
+            }
+            if (ch.Target is { Length: > 0 } tgt &&
+                (double.TryParse(tgt, NumberStyles.Float, Inv, out var tv) || double.TryParse(_ctx.Param(tgt), NumberStyles.Float, Inv, out tv)))
+                chart.HLines.Add(($"{Fill(ch.TargetLabel)} {tv:0.##}", tv));
+            charts.Add(chart);
+        }
+
+        var head = new List<string> { "Users" };
+        foreach (var c in b.Cols)
+            foreach (var s in series) head.Add($"{c.Label} · {s.Label}");
+        if (b.Ratio != null && series.Count >= 2) head.Add(b.Ratio.Label);
+        var rows = new List<string[]>();
+        foreach (var lv in levels)
+        {
+            var row = new List<string> { lv.ToString(Inv) };
+            foreach (var c in b.Cols)
+                foreach (var s in series)
+                    row.Add(s.Pts.FirstOrDefault(p => (p.Concurrency ?? 1) == lv)?.GetPath(c.Metric ?? "") is double v ? FmtNum(v, c.Fmt, c.Unit) : "–");
+            if (b.Ratio != null && series.Count >= 2)
+            {
+                var a = series[0].Pts.FirstOrDefault(p => (p.Concurrency ?? 1) == lv)?.GetPath(b.Ratio.Metric ?? "");
+                var d = series[1].Pts.FirstOrDefault(p => (p.Concurrency ?? 1) == lv)?.GetPath(b.Ratio.Metric ?? "");
+                row.Add(a is double x && d is double y && y != 0 ? FmtNum(x / y, b.Ratio.Fmt.Length > 0 ? b.Ratio.Fmt : "x0.00") : "–");
+            }
+            rows.Add(row.ToArray());
+        }
+
+        var parts = new List<Control>();
+        for (int i = 0; i < charts.Count; i += 2)
+            parts.Add(i + 1 < charts.Count ? TwoUp(charts[i], charts[i + 1]) : Ui.Card(charts[i], 14));
+        var widths = "0.7*" + string.Concat(Enumerable.Repeat(",1*", head.Count - 1));
+        parts.Add(Table(head.ToArray(), rows, widths));
+        MdTable(MdH(title), head.ToArray(), rows);
+        return Ui.V(14, parts.ToArray());
+    }
+}

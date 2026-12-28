@@ -1,0 +1,62 @@
+{
+  "page": "observe",
+  "title": "Observe",
+  "steps": [
+    {
+      "target": "TourObserveBar",
+      "title": "Live or simulated",
+      "text": "Observe watches the server at this endpoint. With no server, it runs a model of one replica and says so. Pick 1, 4 or 16 agents and press **Run agents**.",
+      "place": "below"
+    },
+    {
+      "target": "TourRoad",
+      "title": "Road to Live",
+      "text": "Each step from nothing to a real server on your GPU: WSL, start-up, GPU, uv, vLLM, the model, the server. The next one is lit, with its button.",
+      "place": "below"
+    },
+    {
+      "target": "TourBanner",
+      "title": "What you're watching",
+      "text": "Live, simulated or a replay, which model, and where the numbers come from.",
+      "do": "observe:agents:16",
+      "waitMs": 1200,
+      "place": "below"
+    },
+    {
+      "target": "TourAgentPane",
+      "title": "The agents",
+      "text": "Each agent plans, calls a tool, then answers: two chat requests (plan and answer), with the tool in between. Its lane shows what it's doing now; click one to follow it.",
+      "place": "right"
+    },
+    {
+      "target": "TourStack",
+      "title": "The server, layer by layer",
+      "text": "Prompts go down (orange) and tokens come back up (blue), through every layer from the client to the GPU. A layer that isn't in play says **bypassed**.",
+      "place": "left"
+    },
+    {
+      "target": "TourEngine",
+      "title": "Queue and batch",
+      "text": "The engine runs one slot per sequence. With [[continuous batching]], a waiting request joins the batch as soon as the step's token budget and the [[KV cache]] have room for it.",
+      "place": "left"
+    },
+    {
+      "target": "TourGpuMemory",
+      "title": "GPU memory",
+      "text": "The weights are fixed; the KV cache grows with every token in flight. When it's full, new requests wait in the queue.",
+      "place": "left"
+    },
+    {
+      "target": "TourMetrics",
+      "title": "The numbers",
+      "text": "Tokens per second, requests, KV cache, [[TTFT]] and prefix-cache hits, from the server's /metrics (or from the model, when simulated).",
+      "place": "above"
+    },
+    {
+      "target": "TourHelp",
+      "title": "Come back any time",
+      "text": "This button, or F1, starts the tour of whichever page you're on. Arrow keys move between stops; Esc closes.",
+      "place": "below"
+    }
+  ]
+}

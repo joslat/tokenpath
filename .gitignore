@@ -1,0 +1,21 @@
+# Build output
+bin/
+obj/
+TestResults/
+*.user
+.vs/
+.idea/
+__pycache__/
+*.pyc
+
+# Private strategy notes and source drops: never committed
+/strategy/
+
+# Your own lab runs and notebooks: measurements from your machine
+/runs/
+
+# Secrets never belong in this repo (keys live in Windows user environment variables)
+.env
+*.env
+*.pem
+*.key

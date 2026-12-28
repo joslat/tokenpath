@@ -1,0 +1,141 @@
+{
+  "_about": [
+    "Narration for the Observe page: cards that explain what is happening, shown next to the part of the page they are about.",
+    "A replay narrates by default (and stands still on a card with \"pause\": true until the user continues); Live and Simulated runs narrate when Narrate is on, and never pause.",
+    "Each cue: id (unique), when (the condition), once (default true: at most once per run), target (a region), title and text (with placeholders), pause (default false).",
+    "A cue fires when its condition becomes true. Cues that fire on the same tick show one after the other, in this file's order (a pausing one first).",
+    "when: terms joined by && only. A term is an event name alone (first_token), or 'name op number' with op one of > >= < <= == != (waiting > 0). No ||, no parentheses, no arithmetic.",
+    "A value the server doesn't report makes its comparison false. Placeholders: {name} or {name:format}, a .NET number format such as 0, 0.0 or #,0; an unreported value prints as n/a.",
+    "Keys starting with _ are comments. The app checks this file when it loads it (and a test parses it)."
+  ],
+  "_values": {
+    "running": "requests in the server's batch (vllm:num_requests_running)",
+    "waiting": "requests waiting in the server's queue (vllm:num_requests_waiting)",
+    "kv": "KV cache used, 0-100 (%)",
+    "hit": "prefix-cache hit rate in the last poll window, 0-100 (%)",
+    "tokps": "tokens per second the server generated in the last poll window",
+    "inflight": "our agents' requests between sending and their last token",
+    "preemptions": "preemptions since this run started",
+    "agents": "agents in this run",
+    "lanes_done": "agents that finished",
+    "lanes_tool": "agents in their tool step now",
+    "lanes_waiting": "agents waiting for a first token now",
+    "ttft_ms": "the latest call's time to first token, as the agent measured it (ms)",
+    "itl_ms": "the server's mean inter-token latency in the last poll window (ms; else the last one seen)",
+    "tool_ms": "the demo tool step's fixed pause (ms)",
+    "batch_s": "seconds since this run started (its length once it ended)",
+    "queue_pct": "share of the agents' time spent before a first token (queue + prefill), 0-100",
+    "decode_pct": "share of the agents' time spent decoding, 0-100",
+    "tool_pct": "share of the agents' time spent in tools, 0-100"
+  },
+  "_events": {
+    "batch_started": "a run of agents started",
+    "first_request": "this run's first request was sent",
+    "first_token": "this run's first token arrived",
+    "tool_started": "an agent started a tool step",
+    "agent_finished": "an agent finished",
+    "batch_finished": "the run ended"
+  },
+  "_targets": "TourBanner, TourAgentPane, TourLanes, TourTranscript, TourSpans, TourSplit, TourStack, TourEngine, TourQueue, TourBatch, TourKvMeter, TourEngineNumbers, TourGpu, TourGpuMemory, TourMetrics, TourCardTokens, TourCardRequests, TourCardKv, TourCardTtft, TourCardPrefix, TourObserveBar, TourRoad",
+  "cues": [
+    {
+      "id": "start",
+      "when": "batch_started",
+      "target": "TourAgentPane",
+      "title": "A run starts",
+      "text": "Agents in this run: {agents:0}, all at once. Each plans, runs a tool, then answers: two calls to the server, both starting with the same 1,200-token system prompt. That will matter.",
+      "pause": true
+    },
+    {
+      "id": "request",
+      "when": "first_request",
+      "target": "TourStack",
+      "title": "A request goes down the stack",
+      "text": "The OpenAI API on :8000 applies the chat template, tokenizes the prompt and hands it to the vLLM engine. Only the engine puts work on the GPU; the layers below just pass it through.",
+      "pause": true
+    },
+    {
+      "id": "ttft",
+      "when": "first_token",
+      "target": "TourSpans",
+      "title": "First token after {ttft_ms:0} ms",
+      "text": "Before it, the engine ran prefill: the whole prompt in one pass, writing its keys and values into the KV cache. Time to first token is time in the queue plus prefill. From here on, decode makes one token per step.",
+      "pause": true
+    },
+    {
+      "id": "queue",
+      "when": "waiting > 0",
+      "target": "TourQueue",
+      "title": "A queue forms",
+      "text": "{waiting:0} requests wait while {running:0} run. The scheduler admits new ones only as the step's token budget and the KV cache allow, so their time to first token now includes time in the queue.",
+      "pause": true
+    },
+    {
+      "id": "batching",
+      "when": "running >= 4 && tokps >= 300",
+      "target": "TourBatch",
+      "title": "Continuous batching: {running:0} in one step",
+      "text": "One step serves all {running:0} sequences and reads the weights once for them, so the server makes {tokps:#,0} tokens/s in total. Each agent slows, to {itl_ms:0.0} ms per token here, partly because new prompts' prefill shares the steps. Sequences leave and join at every step, not at the end of a batch.",
+      "pause": true
+    },
+    {
+      "id": "memory",
+      "when": "kv >= 5",
+      "target": "TourGpuMemory",
+      "title": "Memory sets the pace",
+      "text": "Every decode step reads all the weights plus each sequence's KV cache from GPU memory. For example, Qwen3-0.6B's 1.2 GB of weights on an RTX 3070 (448 GB/s) take 2.7 ms per step: decode is bound by memory bandwidth, not by compute."
+    },
+    {
+      "id": "kv",
+      "when": "kv >= 20",
+      "target": "TourKvMeter",
+      "title": "The KV cache fills: {kv:0}%",
+      "text": "Every token of every running sequence keeps its keys and values here, 112 KiB per token for Qwen3-0.6B. When no block is free, new requests wait and running ones can be preempted."
+    },
+    {
+      "id": "prefix",
+      "when": "hit >= 40",
+      "target": "TourCardPrefix",
+      "title": "The prefix cache pays off: {hit:0}%",
+      "text": "That share of the prompt tokens in the last half second was already in the KV cache: the shared system prompt. The engine reuses those blocks instead of recomputing them, so prefill only covers what is new.",
+      "pause": true
+    },
+    {
+      "id": "tool",
+      "when": "tool_started",
+      "target": "TourLanes",
+      "title": "A tool call leaves the GPU",
+      "text": "An agent is in its tool step (here a {tool_ms:#,0} ms demo pause). The GPU does nothing for it meanwhile and its batch slot goes to others; its answer call will queue and prefill again."
+    },
+    {
+      "id": "preempt",
+      "when": "preemptions > 0",
+      "target": "TourEngineNumbers",
+      "title": "Preemption",
+      "text": "The KV cache ran out of blocks, so vLLM pushed a running sequence back to the queue and freed its blocks, to recompute it later. That is wasted work: a sign the batch is too big for the cache.",
+      "pause": true
+    },
+    {
+      "id": "alone",
+      "when": "agents == 1 && running == 1 && itl_ms > 0",
+      "target": "TourEngineNumbers",
+      "title": "One token every {itl_ms:0.0} ms",
+      "text": "Alone in the batch, each step still reads all the weights: for Qwen3-0.6B on an RTX 3070, 1.2 GB at 448 GB/s is 2.7 ms, plus about a millisecond of fixed cost (Lab 2 measures both). That floor is why one user can't go faster, and why more users cost little each."
+    },
+    {
+      "id": "first-done",
+      "when": "agent_finished && agents > 1",
+      "target": "TourLanes",
+      "title": "The first agent is done",
+      "text": "Its two calls are over and its sequences left the batch. The others don't wait for a batch to end: waiting requests take the free room at the very next step."
+    },
+    {
+      "id": "done",
+      "when": "batch_finished",
+      "target": "TourSplit",
+      "title": "Where the agents' time went",
+      "text": "The run took {batch_s:0.0} s. Of the agents' time, {queue_pct:0}% went to waiting for a first token (queue and prefill), {decode_pct:0}% to decode and {tool_pct:0}% to tools. Decode is one token per step, and every step reads all the weights.",
+      "pause": true
+    }
+  ]
+}

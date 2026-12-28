@@ -1,0 +1,26 @@
+# Start here
+
+The front door: what you'll learn, the route, and where you are on it.
+
+<img src="img/start-hero.png" width="900" alt="The top of Start here">
+
+1. **Your next lab:** one button, always the next thing to do.
+2. **Progress:** labs and steps done, and the time left.
+
+## The route
+
+<img src="img/start-route.png" width="900" alt="Two stages of the route">
+
+1. **A stage:** four stages, in order: Measure · The engine on your GPU · NVIDIA's stack · Scaling out on paper.
+2. **Continue here:** the next lab, with anything it still needs.
+3. **Done:** a ✓, and every step counted.
+
+## The map
+
+<img src="img/start-map.png" width="900" alt="The token's path, layer by layer, with labs pinned to each layer">
+
+1. **Real or simulated:** the colour says whether a lab measures a real server, predicts or simulates.
+2. **A layer:** the token's path from the client down to the GPU.
+3. **Labs on it:** click one to open it.
+
+[← Tour](README.md) · [Setup →](setup.md)

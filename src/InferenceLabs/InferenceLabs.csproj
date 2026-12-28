@@ -1,0 +1,36 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AssemblyName>InferenceLabs</AssemblyName>
+    <RootNamespace>InferenceLabs</RootNamespace>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- Drawn by Views/AppIcon.cs. To regenerate, run the app with the render-icon option and this Assets folder. -->
+    <ApplicationIcon>Assets\app.ico</ApplicationIcon>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\app.ico" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Desktop" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+    <!-- Used only by the hidden snapshot mode (renders the UI to a PNG without a screen). -->
+    <PackageReference Include="Avalonia.Headless" Version="12.2.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The Calculator page: the guided sizing calculator, as a control of its own. -->
+    <ProjectReference Include="..\InferenceLabs.Calculator\InferenceLabs.Calculator.csproj" />
+    <!-- The Observe page: the serving stack and an agent, side by side, live or simulated. -->
+    <ProjectReference Include="..\InferenceLabs.Observatory\InferenceLabs.Observatory.csproj" />
+  </ItemGroup>
+
+</Project>

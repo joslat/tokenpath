@@ -1,0 +1,49 @@
+{
+  "labs": [
+    {
+      "number": 1,
+      "id": "lab1",
+      "file": "lab1.json"
+    },
+    {
+      "number": 2,
+      "id": "lab2",
+      "file": "lab2.json"
+    },
+    {
+      "number": 3,
+      "id": "lab3",
+      "file": "lab3.json"
+    },
+    {
+      "number": 4,
+      "id": "lab4",
+      "file": "lab4.json"
+    },
+    {
+      "number": 5,
+      "id": "lab5",
+      "file": "lab5.json"
+    },
+    {
+      "number": 6,
+      "id": "lab6",
+      "file": "lab6.json"
+    },
+    {
+      "number": 7,
+      "id": "lab7",
+      "file": "lab7.json"
+    },
+    {
+      "number": 8,
+      "id": "lab8",
+      "file": "lab8.json"
+    },
+    {
+      "number": 9,
+      "id": "lab9",
+      "file": "lab9.json"
+    }
+  ]
+}

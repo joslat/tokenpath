@@ -1,0 +1,73 @@
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.ApplicationLifetimes;
+using Avalonia.Layout;
+using Avalonia.Markup.Xaml;
+using Avalonia.Media;
+using Avalonia.Threading;
+
+namespace InferenceLabs;
+
+public partial class App : Application
+{
+    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+
+    public override void OnFrameworkInitializationCompleted()
+    {
+        // A stray exception on the UI thread (an async void handler, say) is logged and shown, not fatal.
+        Dispatcher.UIThread.UnhandledException += OnUnhandledException;
+        if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+            desktop.MainWindow = new MainWindow(Program.Options);
+        base.OnFrameworkInitializationCompleted();
+    }
+
+    bool _showing;
+
+    void OnUnhandledException(object? sender, DispatcherUnhandledExceptionEventArgs e)
+    {
+        var ex = e.Exception;
+        if (ex is OutOfMemoryException) return;   // nothing sensible left to do
+        e.Handled = true;
+        Trace.WriteLine("Unhandled UI exception: " + ex);
+        string? log = null;
+        if (!Notebook.ReadOnly)
+        {
+            try
+            {
+                Directory.CreateDirectory(Paths.Runs);
+                log = Path.Combine(Paths.Runs, "app-errors.log");
+                File.AppendAllText(log, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss} {ex}{Environment.NewLine}{Environment.NewLine}");
+            }
+            catch (Exception io) when (io is IOException or UnauthorizedAccessException) { log = null; }
+        }
+        // One message at a time: a handler that keeps failing must not stack up windows.
+        if (_showing || ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime { MainWindow: { IsVisible: true } owner }) return;
+        _showing = true;
+        var dialog = new Window
+        {
+            Title = "Something went wrong",
+            Width = 560,
+            SizeToContent = SizeToContent.Height,
+            CanResize = false,
+            Background = Skin.Card,
+            FontFamily = Skin.Sans,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner,
+        };
+        dialog.Content = new StackPanel
+        {
+            Margin = new Thickness(24),
+            Spacing = 12,
+            Children =
+            {
+                Ui.T("Something went wrong, but the app is still running", 18, Skin.Ink, FontWeight.SemiBold),
+                Ui.T(ex.GetType().Name + ": " + ex.Message, 14, Skin.Soft),
+                Ui.T(log is null ? "The details went to the debug trace." : "The details are in " + log + ".", 13, Skin.Soft),
+                new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, Children = { Ui.Btn("OK", dialog.Close, "nv") } },
+            },
+        };
+        dialog.Closed += (_, _) => _showing = false;
+        try { dialog.Show(owner); }
+        catch (InvalidOperationException) { _showing = false; }
+    }
+}

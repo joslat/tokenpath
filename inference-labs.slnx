@@ -1,0 +1,13 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/InferenceLabs.Calculator/InferenceLabs.Calculator.csproj" />
+    <Project Path="src/InferenceLabs.Observatory/InferenceLabs.Observatory.csproj" />
+    <Project Path="src/InferenceLabs/InferenceLabs.csproj" />
+    <Project Path="src/InferenceSizer.Core/InferenceSizer.Core.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/InferenceLabs.Tests/InferenceLabs.Tests.csproj" />
+    <Project Path="tests/InferenceLabs.Observatory.Tests/InferenceLabs.Observatory.Tests.csproj" />
+    <Project Path="tests/InferenceSizer.Tests/InferenceSizer.Tests.csproj" />
+  </Folder>
+</Solution>

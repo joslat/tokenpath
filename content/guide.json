@@ -1,0 +1,692 @@
+{
+  "intro": "Tokenpath follows a token from your prompt down to the GPU and back, and shows what sets its speed. You'll learn how inference works: [[prefill]] and [[decode]], the [[KV cache]], batching, [[TTFT]] and [[ITL]]. You'll measure what makes it faster on your own GPU: [[prefix caching]], [[speculative decoding]] and 4-bit weights, and size [[tensor parallelism]] and [[KV-aware routing]] from predictions and simulations. And you'll see how NVIDIA's serving stack fits together, from the driver up to [[NIM]] and [[Dynamo]]. In every lab you predict a number, measure it, then explain the gap.",
+  "method": [
+    {
+      "title": "Predict",
+      "text": "Before a measured step runs, write your guess in its prediction box; a hint gives you the arithmetic. The report puts your guess beside what you measured."
+    },
+    {
+      "title": "Measure",
+      "text": "Read the command first: hover its chips to see what each part does. Then run it in WSL and watch its output live, with bubbles pointing at the lines that matter as they arrive."
+    },
+    {
+      "title": "Explain",
+      "text": "Answer three explain-it-back questions, then open the report: your numbers, predicted against measured, a one-sentence summary, and what the run can't tell you."
+    }
+  ],
+  "layers": [
+    {
+      "id": "client",
+      "name": "Client and load generator",
+      "desc": "AIPerf or an agent: sends requests and times every token"
+    },
+    {
+      "id": "api",
+      "name": "OpenAI-compatible API",
+      "desc": "/v1/chat/completions, with tokens streamed back as they're made"
+    },
+    {
+      "id": "router",
+      "name": "Router",
+      "desc": "Picks a copy for each new connection (a Kubernetes Service) or for each request, by load and cache (Dynamo's router)"
+    },
+    {
+      "id": "nim",
+      "name": "NIM container",
+      "desc": "Reads the GPU, picks a profile that fits or refuses, runs the engine"
+    },
+    {
+      "id": "engine",
+      "name": "Engine (vLLM)",
+      "desc": "Batching, KV cache, prefix cache, speculative decoding"
+    },
+    {
+      "id": "container",
+      "name": "Docker and the GPU toolkit",
+      "desc": "Passes the GPU and the driver's libraries in; checks the image's CUDA"
+    },
+    {
+      "id": "wsl",
+      "name": "WSL 2",
+      "desc": "A real Linux kernel beside Windows, using the Windows driver"
+    },
+    {
+      "id": "driver",
+      "name": "Windows and the NVIDIA driver",
+      "desc": "One driver for Windows, WSL and every container; it bounds the CUDA version"
+    },
+    {
+      "id": "gpu",
+      "name": "GPU",
+      "desc": "Bandwidth bounds decode at low batch; compute bounds prefill"
+    },
+    {
+      "id": "fleet",
+      "name": "Beyond one GPU",
+      "desc": "TP, PP, replicas, disaggregation and clusters"
+    }
+  ],
+  "stages": [
+    {
+      "id": "measure",
+      "title": "Measure",
+      "summary": "Calibrate AIPerf against a server you control, then measure NVIDIA's hosted endpoint one variable at a time.",
+      "labs": [
+        "lab1"
+      ]
+    },
+    {
+      "id": "engine",
+      "title": "The engine on your GPU",
+      "summary": "Serve small models with vLLM on your own GPU and measure the decode floor, batching, prefix caching and speculative decoding.",
+      "labs": [
+        "lab2",
+        "lab3",
+        "lab4"
+      ]
+    },
+    {
+      "id": "stack",
+      "title": "NVIDIA's stack",
+      "summary": "Follow the GPU from the Windows driver through WSL 2 and the container toolkit into a NIM (or see why it refuses your card), then deploy the cloud-native way on Kubernetes.",
+      "labs": [
+        "lab5",
+        "lab9"
+      ]
+    },
+    {
+      "id": "scale",
+      "title": "Scaling out on paper",
+      "summary": "Size and route multi-GPU deployments without the GPUs: AIConfigurator predicts layouts, and Dynamo's simulated workers test KV-aware routing and TP2 against replicas.",
+      "labs": [
+        "lab6",
+        "lab7",
+        "lab8"
+      ]
+    }
+  ],
+  "tools": [
+    {
+      "page": "observe",
+      "title": "Observe: watch the server live",
+      "text": "Open it while a vLLM or NIM server from Labs 2 to 5 runs on port 8000, and press Live; it's most worth it during the sweeps of Labs 2 and 5 and the prefix runs of Lab 3. It shows requests going down the stack and tokens coming back up: the waiting queue, the running batch, the KV cache filling and the prefix cache being reused, read from the server's /metrics and nvidia-smi. While a lab's benchmark runs, only watch: don't press Run agents, because Observe's agents would add their own load to your numbers. With no server it runs a model of one, marked SIMULATED."
+    },
+    {
+      "page": "calculator",
+      "title": "Calculator: size a service",
+      "text": "Open it once a lab has given you a number worth reusing: the decode floor (Lab 2), the tokens per step speculative decoding gave you (Lab 4), or the requests per second one instance held at the knee (Lab 5, whose curve hands it over). It turns a customer's traffic into weights, KV cache, copies, servers and cost per million tokens, one formula at a time, and can hide each result until you've estimated it."
+    }
+  ],
+  "labs": {
+    "lab1": {
+      "minutes": 60,
+      "realness": "hosted",
+      "where": "build.nvidia.com, free tier",
+      "layers": [
+        "client",
+        "api"
+      ],
+      "teaches": "AIPerf · TTFT and ITL · calibration · noise floor",
+      "outcome": "You'll be able to explain every number in an AIPerf report, why a longer prompt raises [[TTFT]] but barely moves [[ITL]], and why a shared hosted endpoint teaches you the metrics but not its capacity.",
+      "needs": [
+        {
+          "kind": "setup",
+          "check": "wsl",
+          "label": "Ubuntu in WSL answers (Setup)",
+          "why": "Every step runs in your WSL Ubuntu, so Setup must be able to run a command there."
+        },
+        {
+          "kind": "setup",
+          "check": "curl",
+          "label": "curl in Ubuntu (Setup)",
+          "why": "Step 2 downloads uv's installer with curl, and the smoke test times a hosted request with it."
+        },
+        {
+          "kind": "setup",
+          "check": "key-nv",
+          "label": "NVIDIA API key set (Setup)",
+          "why": "The hosted steps send it to NVIDIA's API at integrate.api.nvidia.com; the calibration runs against the mock server need no key."
+        },
+        {
+          "kind": "setup",
+          "check": "hf-tokenizer",
+          "label": "The model's tokenizer downloads (Setup, online)",
+          "why": "AIPerf counts tokens with the hosted model's own tokenizer, which it downloads from Hugging Face."
+        },
+        {
+          "kind": "setup",
+          "check": "nv-endpoint",
+          "label": "The hosted model answers your key (Setup, online)",
+          "why": "One request from Setup proves the key works and the model id is still served, before you spend your rate limit on it."
+        }
+      ],
+      "pointers": [],
+      "recall": [
+        {
+          "id": "r1",
+          "question": "Why does a 4,000-token prompt raise TTFT so much more than it raises ITL?",
+          "answer": "TTFT includes [[prefill]], which processes every prompt token before the first output token, so it grows with prompt length: the slope of your TTFT line gives the endpoint's prefill speed. ITL is one [[decode]] step per token, which reads the weights plus the KV cache so far: in a plain transformer it creeps up with prompt length, far less than TTFT. On this model it's flatter still, because most of its layers are Mamba layers with a fixed-size state; only a few attention layers keep a KV cache."
+        },
+        {
+          "id": "r2",
+          "question": "Why calibrate AIPerf against a mock server before measuring the real endpoint, and what would a broken setup look like?",
+          "answer": "The [[mock server]]'s physics are known (40 ms fixed, 20,000 prompt tokens per second, 8 ms per token), so AIPerf should give them back within a millisecond or two: that's your instrument's error bar. A setup bug can produce a believable wrong number, like the early mock that sent every token in one burst and gave an ITL of 0.1 ms. Calibration D adds that exit 0 is not a valid run: 429s and short answers have to be caught by checking errors and output length."
+        },
+        {
+          "id": "r3",
+          "question": "Why can't you state the endpoint's capacity or cost per token from these runs, and how would you judge whether a later change made a real difference?",
+          "answer": "The endpoint is shared and sits behind a gateway: you don't know the GPU, how many there are, the batch size or the other tenants' load, and the free-tier rate limit caps you long before the GPU does. Rising total throughput at four users only says you were a small part of a batch with room to spare. To judge a change, compare it with your baseline repeat: a difference smaller than that [[noise floor]] isn't evidence."
+        }
+      ]
+    },
+    "lab2": {
+      "minutes": 75,
+      "realness": "measured",
+      "where": "your GPU, vLLM",
+      "layers": [
+        "client",
+        "engine",
+        "gpu"
+      ],
+      "teaches": "decode floor · bandwidth vs overhead · batching · the knee",
+      "outcome": "You'll be able to explain why decode at one user can't beat weight bytes ÷ [[memory bandwidth]], how much of your ITL is fixed overhead instead, and where your [[throughput–latency curve]] bends and why.",
+      "needs": [
+        {
+          "kind": "setup",
+          "check": "gpu",
+          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
+          "why": "vLLM serves every model in this lab on your GPU, which WSL reaches through the Windows driver."
+        },
+        {
+          "kind": "setup",
+          "check": "uv",
+          "label": "uv installed (Lab 1, step 2)",
+          "why": "Step 2 builds vLLM's own venv with uv.",
+          "lab": "lab1",
+          "step": "uv"
+        },
+        {
+          "kind": "setup",
+          "check": "aiperf",
+          "label": "AIPerf installed (Lab 1, step 3)",
+          "why": "Every measurement in this lab is an AIPerf run against your own server.",
+          "lab": "lab1",
+          "step": "venv"
+        }
+      ],
+      "pointers": [
+        {
+          "step": "serve-small",
+          "when": "while",
+          "to": "observe",
+          "text": "Open Observe and press Live: it watches this server at 127.0.0.1:8000. During the sweep, watch the running batch grow with each level, then the waiting queue form once the KV cache is full."
+        },
+        {
+          "step": "floor-big",
+          "when": "after",
+          "to": "calculator",
+          "text": "The Calculator's Decode floor step does the same sum, weight bytes ÷ bandwidth, for any model and GPU. Compare its floor for Qwen3 1.7B on the RTX 3070 with your measured ITL, then try an H100."
+        },
+        {
+          "step": "sweep",
+          "when": "after",
+          "to": "calculator",
+          "text": "The highest level that met both targets is what one copy of this server holds. Its request throughput (the tokens/s there ÷ 256 output tokens, or AIPerf's Request Throughput row) is the requests per second per copy that the Calculator's Copies step divides a customer's peak load by."
+        }
+      ],
+      "recall": [
+        {
+          "id": "r1",
+          "question": "Why does memory bandwidth, not TFLOPS, set the ITL floor at one user, and why did your measured ITL sit above that floor?",
+          "answer": "Each new token needs one pass over every weight but only about two FLOPs per weight read, and the GPU can do far more maths per second than it can read bytes, so the maths units wait on memory: ITL ≥ weight bytes ÷ bandwidth, 448 GB/s on the RTX 3070. Compute only becomes the limit when one weight read serves many tokens: a big batch, or prefill. Your ITL sits above the floor for two reasons, which the line in question 3 separates: real reads reach only part of the 448 GB/s peak (the slope), and every step pays fixed costs, such as kernel launches, the scheduler and sampling, that don't shrink with the model (the intercept). On a step of a few milliseconds those fixed costs are a real share."
+        },
+        {
+          "id": "r2",
+          "question": "Why does total throughput climb almost in proportion to users at first, and why does TTFT, not ITL, jump once the curve bends?",
+          "answer": "One pass over the weights gives a token to every request in the batch, so the weight read that dominates a decode step is shared and total throughput climbs while ITL rises slowly. On these small models the bend comes when the requests in flight no longer fit in the [[KV cache]] (KV tokens ÷ 768 per request), not when compute runs out. Past it, new requests wait for a free slot before their prefill, so the wait shows up in TTFT, while the requests already running mostly keep their pace. (Because vLLM gives out KV blocks as tokens are made, running requests that outgrow the cache get preempted, the newest first, and recomputed later; vllm:num_preemptions_total counts it, and a preempted stream stalls.)"
+        },
+        {
+          "id": "r3",
+          "question": "What do the slope and intercept of the line through your two models' ITL mean, and how would you use it to predict a third model?",
+          "answer": "The slope is time per GB of weights read, the inverse of your effective bandwidth (compare it with 448 GB/s); the intercept is the fixed overhead per token. Bytes, not parameters, set the bandwidth part, so a third model's ITL ≈ intercept + its weight bytes ÷ effective bandwidth. The 4-bit 4B model tests that: fewer bytes than the 1.7B, so faster, but a little above the line, because unpacking 4-bit weights costs work and it has more layers, each with its own launches."
+        }
+      ]
+    },
+    "lab3": {
+      "minutes": 45,
+      "realness": "measured",
+      "where": "your GPU, vLLM",
+      "layers": [
+        "client",
+        "engine",
+        "gpu"
+      ],
+      "teaches": "prefix caching · TTFT · the cache as a working set",
+      "outcome": "You'll be able to explain what a shared prefix saves in TTFT and throughput, why the saving collapses once the prefixes in use no longer fit in the [[KV cache]], and why that makes routing matter across replicas.",
+      "needs": [
+        {
+          "kind": "step",
+          "lab": "lab2",
+          "step": "vllm",
+          "label": "vLLM installed (Lab 2, step 2)",
+          "why": "This lab's servers run the vLLM that Lab 2 installed in ~/.venvs/vllm."
+        },
+        {
+          "kind": "setup",
+          "check": "aiperf",
+          "label": "AIPerf installed (Lab 1, step 3)",
+          "why": "AIPerf generates the agent traffic with its shared prefixes and times it.",
+          "lab": "lab1",
+          "step": "venv"
+        },
+        {
+          "kind": "setup",
+          "check": "gpu",
+          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
+          "why": "The servers run on your GPU, and the prefixes' KV cache lives in its memory."
+        }
+      ],
+      "pointers": [
+        {
+          "step": "serve-cache",
+          "when": "while",
+          "to": "observe",
+          "text": "Open Observe and press Live while steps 3 and 4 run against this server at 127.0.0.1:8000. Its Prefix-cache hit rate card shows the share of prompt tokens found in the cache, high with one shared prefix and much lower with 16, and its KV cache used card shows how full the cache runs."
+        }
+      ],
+      "recall": [
+        {
+          "id": "r1",
+          "question": "Why did one shared prefix cut TTFT so much, and why did ITL and throughput improve too?",
+          "answer": "With the prefix's KV already cached, [[prefill]] computes only the 400 new tokens instead of 4,400, about a tenth of the work (they still attend to the 4,000 cached tokens). Your TTFT ratio isn't exactly that: each request also pays fixed costs, and without the cache it also waits behind the other users' long prefills. Without the cache, those long prefills share each engine step with decoding, so running requests wait behind them; removing that work also lowers ITL and raises throughput. The answers themselves don't change.",
+          "value": "speedup",
+          "unit": "×"
+        },
+        {
+          "id": "r2",
+          "question": "With 16 different prefixes the hit rate fell. Why, and why was it lower than the prefixes that fit divided by 16?",
+          "answer": "16 × 4,000 = 64,000 prefix tokens is more than the KV cache holds (the server's log gives its size: a handful of prefixes on an 8 GB card), so vLLM evicts the least recently used blocks and a random pick often finds its prefix gone; with random picks, the share of requests that find their prefix settles near the prefixes that fit ÷ 16. Your number lands lower for three reasons. The counter counts every prompt token, and each request's 400 new tokens are never in the cache, so even a perfect hit is 4,000 ÷ 4,400 ≈ 91%. The run is short, 48 requests with the warm-up, and the first use of each prefix is a miss: that costs a few points, not a third, because while the cache is still filling, every prefix used so far fits. And the requests in flight hold their own new and output tokens, which leaves a little less room (their prefixes stay shared, so a new request can still hit them). The cache is a working set: it only helps while the prefixes in use fit.",
+          "value": "hitN",
+          "unit": "%"
+        },
+        {
+          "id": "r3",
+          "question": "Take step 4's 16 prefixes and put four copies of this server behind a round-robin load balancer. What happens to the hit rate, and what would you change?",
+          "answer": "Four copies hold about four times as many prefixes between them, enough for all 16 if each lived in one place. [[round-robin|Round-robin]] ignores the prefix, so every copy still sees all 16 at random and holds only its handful: each copy's hit rate stays about where step 4's single server was (fits ÷ 16, × 91%), a little lower in a short run because each copy misses each prefix once. Four times the memory buys almost no hits. Sending each request to the copy that already holds its prefix, which is what [[KV-aware routing]] in Dynamo's router does, keeps each prefix in one place and the hit rate high while still spreading load. (With one shared prefix, round-robin costs only one miss per copy.) Lab 7 simulates the same situation with eight prefixes and four workers."
+        }
+      ]
+    },
+    "lab4": {
+      "minutes": 45,
+      "realness": "measured",
+      "where": "your GPU, vLLM",
+      "layers": [
+        "client",
+        "engine",
+        "gpu"
+      ],
+      "teaches": "speculative decoding · acceptance · EAGLE-3 vs n-gram · cost under load",
+      "outcome": "You'll be able to explain how [[speculative decoding]] turns accepted guesses into fewer sequential steps while the model still decides every token, why the speed-up is tokens per step ÷ the cost of a speculative step, and why it fades as the batch fills the GPU.",
+      "needs": [
+        {
+          "kind": "step",
+          "lab": "lab2",
+          "step": "vllm",
+          "label": "vLLM installed (Lab 2, step 2)",
+          "why": "The three servers run the vLLM that Lab 2 installed in ~/.venvs/vllm."
+        },
+        {
+          "kind": "setup",
+          "check": "aiperf",
+          "label": "AIPerf installed (Lab 1, step 3)",
+          "why": "AIPerf sends the real questions and the synthetic prompts, and times every token.",
+          "lab": "lab1",
+          "step": "venv"
+        },
+        {
+          "kind": "setup",
+          "check": "gpu",
+          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
+          "why": "The model and its draft head run on your GPU."
+        }
+      ],
+      "pointers": [
+        {
+          "step": "bench-eagle",
+          "when": "after",
+          "to": "calculator",
+          "text": "The Calculator's Speculative decoding step works out the speed-up from tokens kept per step, tokens drafted and the cost of one guess. Enter your tokens per step and 3 drafted, then find the guess cost that matches your measured ITL ratio: that's what drafting and checking cost on this GPU."
+        }
+      ],
+      "recall": [
+        {
+          "id": "r1",
+          "question": "How can speculative decoding make each user faster without changing what the model writes?",
+          "answer": "A cheap drafter (EAGLE-3's one-layer head, or n-gram lookup in the prompt) proposes a few tokens, and the model checks them all in one forward pass, keeping them up to the first it disagrees with plus one token of its own. At low batch a decode step costs mostly the weight read, so a step that yields several tokens lowers ITL. The model still decides every token, so you get what it would have written alone (the same text at temperature 0, the same distribution when sampling); only the time changes.",
+          "value": "speed1",
+          "unit": "×"
+        },
+        {
+          "id": "r2",
+          "question": "Your speculative step cost more than a plain one. Why does that cost decide whether speculation pays, and why would the same acceptance buy more for an 8B model on an H100?",
+          "answer": "Speed-up ≈ tokens per step ÷ the cost of a speculative step relative to a plain one, so an expensive step eats the accepted tokens. On the 1.7B the head is big next to the model: each of its three draft passes reads about 0.25 GiB against the model's 3.2 GiB, and each pays its own fixed costs, like the 1 ms or so that Lab 2's line put on every pass. Three passes in a row add a large fraction of a plain step. On an 8B model on an H100 a step reads 16 GB of weights, so the head's passes are a few percent of it, and checking 4 tokens instead of 1 barely adds to the read: most of the tokens per step turn into speed.",
+          "value": "stepcost",
+          "unit": "×"
+        },
+        {
+          "id": "r3",
+          "question": "Why does the gain shrink, or turn negative, as more users share the GPU, and what would you measure before turning speculation on for a customer?",
+          "answer": "With a full batch one weight read already serves many tokens, so the GPU is busy anyway: checking drafted tokens costs real compute and every rejected guess is wasted work, which is why deployments often turn speculation off at high concurrency. Acceptance also depends on the text, as your synthetic prompts showed. So measure acceptance and ITL on the customer's own traffic, at their real concurrency.",
+          "value": "gain16",
+          "unit": "×"
+        }
+      ]
+    },
+    "lab5": {
+      "minutes": 120,
+      "realness": "measured",
+      "where": "your GPU and Docker; NIM needs driver 580+",
+      "layers": [
+        "client",
+        "api",
+        "nim",
+        "engine",
+        "container",
+        "wsl",
+        "driver",
+        "gpu"
+      ],
+      "teaches": "the GPU into a container · NIM profiles · KV cache · TTFT vs ITL · the knee",
+      "outcome": "You'll be able to explain how the GPU reaches a container through the Windows driver, WSL 2 and the [[NVIDIA Container Toolkit]], why a [[NIM]] may never serve on a card (the container runtime refuses an image whose CUDA is newer than the driver supports; the NIM itself refuses when no profile fits), and how your own curve becomes requests per second per instance.",
+      "needs": [
+        {
+          "kind": "setup",
+          "check": "gpu",
+          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
+          "why": "Station 1 reads its memory and bandwidth, and every server in this lab runs on it."
+        },
+        {
+          "kind": "setup",
+          "check": "docker",
+          "label": "Docker Desktop with WSL integration (Setup)",
+          "why": "Station 3 runs a container that must see the GPU, and the NIM is a container."
+        },
+        {
+          "kind": "setup",
+          "check": "key-ngc",
+          "label": "NGC_API_KEY from your NVIDIA key (Setup)",
+          "why": "Station 4 logs Docker in to nvcr.io, NVIDIA's registry, with it."
+        },
+        {
+          "kind": "step",
+          "lab": "lab2",
+          "step": "vllm",
+          "label": "vLLM installed (Lab 2, step 2)",
+          "why": "When the NIM can't start, station 6 serves the same engine with the vLLM Lab 2 installed."
+        },
+        {
+          "kind": "setup",
+          "check": "aiperf",
+          "label": "AIPerf installed (Lab 1, step 3)",
+          "why": "Station 8 sweeps concurrency with AIPerf, and station 9 draws its charts.",
+          "lab": "lab1",
+          "step": "venv"
+        }
+      ],
+      "pointers": [
+        {
+          "step": "nim",
+          "when": "while",
+          "to": "observe",
+          "text": "If the NIM started (it needs driver 580 or later), open Observe and press Live: it watches the NIM at 127.0.0.1:8000, with the same batch and KV cache as vLLM, served from inside the container."
+        },
+        {
+          "step": "vllm",
+          "when": "while",
+          "to": "observe",
+          "text": "Open Observe and press Live: it watches this server at 127.0.0.1:8000. During the sweep, watch the running batch fill level by level, the KV cache climb and, past the knee, the waiting queue that pushes TTFT over its target."
+        }
+      ],
+      "recall": [
+        {
+          "id": "r1",
+          "question": "How does a container in WSL reach your GPU, and why must the host driver be new enough for the image?",
+          "answer": "The Windows driver serves the GPU to WSL 2's Linux kernel through a virtual device, /dev/dxg, and mounts its Linux libraries (libcuda, nvidia-smi) into Ubuntu, so you never install a Linux driver there. With --gpus all, the [[NVIDIA Container Toolkit]] mounts the GPU devices and the host driver's libraries into the container. The image brings its own CUDA runtime but never the driver, so the driver must support the image's CUDA version. Within one major version, minor-version compatibility lets newer libraries run (Lab 2's CUDA 12.8 vLLM on your 12.6 driver), but the toolkit's NVIDIA_REQUIRE_CUDA check is strict, and a new major version always needs a newer driver: the model-free NIM is built on CUDA 13.0, which needs driver 580 or later.",
+          "value": "nimres",
+          "unit": ""
+        },
+        {
+          "id": "r2",
+          "question": "Your ITL at one user sat well above the 2.7 ms bandwidth floor. Where did the extra time go, and what would change for a much larger model?",
+          "answer": "The floor is weight bytes ÷ the spec-sheet bandwidth, about 2.7 ms for 1.2 GB at 448 GB/s. Two things sit on top: real reads fall short of that peak (Lab 2's line put them at 77–88% of it in the test runs), and every step pays fixed costs that don't depend on the model's size, about 1 to 1.2 ms there: kernel launches, the scheduler, sampling and streaming. Both matter, their split varies from run to run, and one model's ITL can't tell them apart; Lab 2's two-model line can. A model with many more bytes per token spends almost all of each step reading weights, so the fixed costs shrink to a small share and its ITL sits close to weight bytes ÷ effective bandwidth.",
+          "value": "over",
+          "unit": "×"
+        },
+        {
+          "id": "r3",
+          "question": "How do you turn the knee of your curve into an instance count for a customer, and what would you add on top?",
+          "answer": "The knee is the last load at which both targets still hold, as station 9's curve panel draws it; on this small model TTFT is the one that breaks first. Past it, requests queue for prefill, TTFT climbs steeply and [[goodput]] (requests that meet both targets) stops rising while raw throughput keeps climbing. One instance sustains about its goodput at the knee (your report's best goodput), roughly the tokens per second there ÷ the output tokens per request, and instances = the customer's peak requests per second ÷ that. Size for the p95 peak rather than the average, and add one for a failure (N+1).",
+          "value": "good",
+          "unit": "req/s"
+        }
+      ]
+    },
+    "lab6": {
+      "minutes": 45,
+      "realness": "predicted",
+      "where": "CPU: AIConfigurator",
+      "layers": [
+        "gpu",
+        "fleet"
+      ],
+      "teaches": "TP and replicas · disaggregated serving · sizing from SLOs",
+      "outcome": "You'll be able to explain how [[AIConfigurator]] searches TP size, replicas and [[disaggregated serving]] against your SLOs, why agent and chat traffic pick different layouts, and why its answer is a prediction to benchmark, not a fact.",
+      "needs": [
+        {
+          "kind": "setup",
+          "check": "uv",
+          "label": "uv installed (Lab 1, step 2)",
+          "why": "Step 1 builds AIConfigurator's venv with uv.",
+          "lab": "lab1",
+          "step": "uv"
+        }
+      ],
+      "pointers": [],
+      "recall": [
+        {
+          "id": "r1",
+          "question": "Why did agent traffic (4,000 in, 500 out) and chat traffic (500 in, 2,000 out) favour different layouts?",
+          "answer": "In [[aggregated serving]] every big prefill shares the GPU with everyone else's decoding, so long prompts stretch other users' ITL; prefill-heavy agent traffic gains from putting prefill and decode on separate workers, each with its own TP size and batch. Chat traffic is almost all decode: a separate prefill pool would sit mostly idle on GPUs that replicas would use for decoding, and every request still pays to move its KV cache between workers, so in this run plain replicas came out ahead.",
+          "value": "a_win",
+          "unit": ""
+        },
+        {
+          "id": "r2",
+          "question": "The H200 has 1.43× the H100's bandwidth. Why was its advantage per GPU on agent traffic smaller than that?",
+          "answer": "The H100 and H200 share the same chip and the same compute; the H200 adds memory and bandwidth. Bandwidth speeds up decode, but agent traffic is prefill-heavy, and prefill is compute-bound, so that part runs at about the same speed on both. The gain per GPU therefore lands below the bandwidth ratio.",
+          "value": "gen",
+          "unit": "×"
+        },
+        {
+          "id": "r3",
+          "question": "AIConfigurator says how many GPUs 20 requests a second need. What would you tell a customer before they buy, and why?",
+          "answer": "That it's a prediction from kernel timings measured on one engine version, for fixed input and output lengths with no prefix reuse and no bursts, so it's a starting point, not a quote. State its assumptions (traffic shape, SLOs, engine version), then benchmark the top one or two candidates on real hardware with the customer's own traffic before anyone commits. Real agents share prefixes, which changes the prefill load.",
+          "value": "r_dis",
+          "unit": "GPUs"
+        }
+      ]
+    },
+    "lab7": {
+      "minutes": 60,
+      "realness": "simulated",
+      "where": "CPU: Dynamo's mocker",
+      "layers": [
+        "client",
+        "router",
+        "engine",
+        "fleet"
+      ],
+      "teaches": "KV-aware routing · round-robin · prefix reuse across replicas",
+      "outcome": "You'll be able to explain why [[round-robin]] wastes prefix caching across replicas and how [[KV-aware routing]] recovers it, from a simulation where only the router changes: the mechanism carries over to real GPUs, and so do the hit rates when the caches are as small relative to the prefixes; the milliseconds, and the size of the TTFT gap, depend on the simulated timings.",
+      "needs": [
+        {
+          "kind": "setup",
+          "check": "uv",
+          "label": "uv installed (Lab 1, step 2)",
+          "why": "Step 1 builds Dynamo's venv with uv.",
+          "lab": "lab1",
+          "step": "uv"
+        },
+        {
+          "kind": "setup",
+          "check": "aiperf",
+          "label": "AIPerf installed (Lab 1, step 3)",
+          "why": "AIPerf sends the agents' requests through each router and times them.",
+          "lab": "lab1",
+          "step": "venv"
+        }
+      ],
+      "pointers": [],
+      "recall": [
+        {
+          "id": "r1",
+          "question": "Why did round-robin give a much higher mean TTFT than KV-aware routing on the same workers and the same requests?",
+          "answer": "Round-robin hands requests out in turn without looking at the caches, so every worker sees all eight prefixes, holds only about three, and keeps evicting the ones it needs next: many requests prefill all 4,200 tokens. The KV router learns from the workers' KV events where each block is cached and sends each request to the worker that already holds its prefix, so most requests prefill only their 200 new tokens.",
+          "value": "gain",
+          "unit": "×"
+        },
+        {
+          "id": "r2",
+          "question": "Why did p95 TTFT improve even more than the mean?",
+          "answer": "The slow tail is made of misses: requests that must prefill all 4,200 tokens instead of 200, and the queueing they cause on a busy worker. Round-robin produces misses all the time, so its tail is long; KV routing makes them rare, so the tail shrinks far more than the average does.",
+          "value": "gain95",
+          "unit": "×"
+        },
+        {
+          "id": "r3",
+          "question": "If every worker's cache could hold every prefix (optional steps 6 to 9 try it), round-robin catches up on hits. Why would you still put a KV-aware router in front of real GPUs?",
+          "answer": "With room for everything, round-robin misses each prefix only once per worker and then hits like KV routing, but it stores every prefix on every worker: four copies instead of one. KV routing gets the same hits with about a quarter of the cache memory, and on a real GPU that memory holds more requests in flight. A real fleet also rarely has room for every prefix everywhere."
+        }
+      ]
+    },
+    "lab8": {
+      "minutes": 60,
+      "realness": "simulated",
+      "where": "CPU: AIConfigurator, then Dynamo's mocker",
+      "layers": [
+        "client",
+        "engine",
+        "gpu",
+        "fleet"
+      ],
+      "teaches": "TP2 vs replicas · all-reduce · the operating point decides",
+      "outcome": "You'll be able to explain why [[tensor parallelism|TP2]] cuts ITL per user by less than 2×, why two [[replica|replicas]] can serve more per GPU at the biggest batch an SLO allows, and why the winner changes with load, the SLO and the GPU.",
+      "needs": [
+        {
+          "kind": "step",
+          "lab": "lab6",
+          "step": "install",
+          "label": "AIConfigurator installed (Lab 6, step 1)",
+          "why": "The predictions on paper come from AIConfigurator, in the venv Lab 6 made."
+        },
+        {
+          "kind": "step",
+          "lab": "lab7",
+          "step": "dynamo",
+          "label": "Dynamo installed (Lab 7, step 1)",
+          "why": "The simulation runs Dynamo's mocker and frontend, and AISimulate's timing data, from Lab 7's venv."
+        },
+        {
+          "kind": "setup",
+          "check": "aiperf",
+          "label": "AIPerf installed (Lab 1, step 3)",
+          "why": "AIPerf sweeps both simulated layouts.",
+          "lab": "lab1",
+          "step": "venv"
+        }
+      ],
+      "pointers": [
+        {
+          "step": "two-h100",
+          "when": "after",
+          "to": "calculator",
+          "text": "The Calculator's 'Choose TP2, TP4 or TP8' task asks the same question on a bigger node: which split serves the most while ITL stays inside its target."
+        }
+      ],
+      "recall": [
+        {
+          "id": "r1",
+          "question": "Each GPU reads only half the weights under TP2. Why did batch-one ITL improve by less than 2×?",
+          "answer": "Only the weight-reading part halves. TP2's GPUs must [[all-reduce]] twice per layer, which adds communication to every step, and the fixed costs per step (kernel launches, scheduling) don't shrink with TP. So the speed-up lands below 2×.",
+          "value": "tpgain",
+          "unit": "×"
+        },
+        {
+          "id": "r2",
+          "question": "At 128 simulated users TP2 gave more throughput, but at 512 two replicas did. Why does the ranking flip?",
+          "answer": "Up to 256 users TP2 does more per step: two replicas each read all 16 GB of weights every step, while TP2 reads them once across both GPUs, and the KV reads per GPU are the same either way. At 512 the simulation hits a limit: each mocker worker schedules at most 256 requests (its max_num_seqs), and TP2 is one worker, so half the users queue, its throughput stops growing and TTFT jumps to seconds, while two replicas hold 512 between them inside the ITL target. That cap is a setting, not physics: a real TP2 instance has two GPUs' worth of KV memory and can be configured for more. The physics is step 4's: at the biggest batch the SLO allows, KV reads dominate each step, so TP2's saving on weights matters less while its all-reduces grow with the batch. The answer depends on the operating point.",
+          "value": "s_512x",
+          "unit": "×"
+        },
+        {
+          "id": "r3",
+          "question": "On two L40S with only PCIe, TP2 won, against the rule of thumb that slow links favour replicas. Why?",
+          "answer": "The SLO decides. At 864 GB/s one L40S needs about 19 ms just to read 16 GB of weights per step, so inside a 25 ms ITL target a TP1 copy can barely batch at all. TP2 halves the read per GPU, which leaves room in the target for a real batch, and that outweighs its slower all-reduces over PCIe.",
+          "value": "l_x",
+          "unit": "×"
+        }
+      ]
+    },
+    "lab9": {
+      "minutes": 90,
+      "realness": "mixed",
+      "where": "CPU, Docker: real cluster, mock server",
+      "layers": [
+        "client",
+        "router",
+        "container",
+        "fleet"
+      ],
+      "teaches": "Deployments and Services · scaling out · GPU and NIM Operators",
+      "outcome": "You'll be able to explain how a NIM is deployed and scaled on [[Kubernetes]], why a Service splits load by connection rather than by request, and what the [[GPU Operator]] and [[NIM Operator]] each do, from a real local cluster where a mock server stands in for the NIM.",
+      "needs": [
+        {
+          "kind": "setup",
+          "check": "docker",
+          "label": "Docker Desktop with WSL integration (Setup)",
+          "why": "kind runs the whole Kubernetes node as one Docker container, and kubectl comes with Docker Desktop's WSL integration."
+        },
+        {
+          "kind": "setup",
+          "check": "aiperf",
+          "label": "AIPerf installed (Lab 1, step 3)",
+          "why": "AIPerf benchmarks the replicas through the Service, and its kube commands write the in-cluster benchmark.",
+          "lab": "lab1",
+          "step": "venv"
+        }
+      ],
+      "pointers": [],
+      "recall": [
+        {
+          "id": "r1",
+          "question": "Scaling from 2 to 4 replicas didn't split the load evenly. Why, and what fixes it?",
+          "answer": "A Kubernetes Service picks a pod per connection, and AIPerf, like most clients, reuses its connections, so some pods get more requests than others; the busiest one sets the pace for its users, and ITL lands above the even-split prediction. LLM serving puts a router in front that balances each request on load and cache: Dynamo's, or the Gateway API Inference Extension.",
+          "value": "b4",
+          "unit": "%"
+        },
+        {
+          "id": "r2",
+          "question": "Your NIMService created a Deployment, a Service and a PVC, but its pod stayed Pending. Why, and what would make it run?",
+          "answer": "The pod asks for nvidia.com/gpu and no node advertises that resource, so the scheduler can't place it. On a GPU cluster the [[GPU Operator]] runs a device plugin on each GPU node that advertises it, alongside the driver, the container toolkit and monitoring, each as a DaemonSet. The [[NIM Operator]] did its part: it turned a short NIMService into the standard objects.",
+          "value": "pending",
+          "unit": ""
+        },
+        {
+          "id": "r3",
+          "question": "What would you autoscale NIM replicas on, and why not GPU utilisation?",
+          "answer": "A GPU looks busy whether latency is fine or terrible, so utilisation doesn't tell you the SLO is at risk. Scale on what the SLO is about: requests waiting (vLLM's num_requests_waiting, or a NIM's equivalent), or TTFT and ITL against their targets. A new replica takes minutes to pull its image and weights, so keep headroom and pre-download models with a NIMCache rather than scaling at the last moment."
+        }
+      ]
+    }
+  }
+}

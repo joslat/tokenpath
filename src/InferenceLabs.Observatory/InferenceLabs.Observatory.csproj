@@ -1,0 +1,27 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Observe: a live view of an agent and the inference stack serving it (particles drawn with Skia on the
+       compositor thread). The data sources, the simulator and the painter have no UI dependency, so tests can
+       render frames to PNG headlessly. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>InferenceLabs.Observatory</RootNamespace>
+    <AssemblyName>InferenceLabs.Observatory</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Avalonia" Version="12.2.2" />
+    <PackageReference Include="Avalonia.Skia" Version="12.2.2" />
+    <!-- The SkiaSharp that Avalonia 12.2.2 ships with: move them together. -->
+    <PackageReference Include="SkiaSharp" Version="3.119.4" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" Version="3.119.4" />
+    <!-- Inter, the app's UI font: the painters read it from this package so the canvas matches the controls. -->
+    <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="InferenceLabs.Observatory.Tests" />
+  </ItemGroup>
+</Project>

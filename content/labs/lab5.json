@@ -1,0 +1,1430 @@
+{
+  "id": "lab5",
+  "number": 5,
+  "status": "ready",
+  "title": "Your own NIM, one layer at a time",
+  "tags": [
+    "Free",
+    "About 2 hours the first time",
+    "Windows + WSL2 + Docker Desktop + an RTX card",
+    "Nine stations"
+  ],
+  "why": "You'll stack eight layers, from the NVIDIA driver on Windows up to [[AIPerf]], and push real requests through them. Each station touches one or two layers: once its steps have run, its layers light up in the stack. Every station teaches the fundamental behind it, asks you to predict a number first, and ends with a question to check yourself.\n\nA [[NIM]] is a container with an engine inside: at start it reads your GPU, picks a [[NIM profile]] that fits, or refuses, and then serves the same OpenAI-compatible API as everything else in these labs. Expect a refusal on this PC: the current model-free NIM is built on CUDA 13.0, which needs driver 580 or later, and station 5 reads that from the image before you download 11 GB. A refusal is worth seeing: it's how a container keeps a customer away from a deployment that won't work. The same engine, vLLM, then runs directly, and everything after it is identical. Want to watch it move? The Observe page shows requests going down this stack and tokens coming back up, live.",
+  "rateLimitRpm": 0,
+  "params": [
+    {
+      "id": "model",
+      "label": "Model",
+      "default": "Qwen/Qwen3-0.6B",
+      "help": "Small enough for 8 GB: 1.1 GiB of BF16 weights. Lab 2 downloaded it."
+    },
+    {
+      "id": "bus_bits",
+      "label": "Memory bus width (bits)",
+      "default": "256",
+      "help": "From the spec sheet: nvidia-smi doesn't report it. RTX 3070: 256."
+    },
+    {
+      "id": "nim_tag",
+      "label": "Model-free NIM tag",
+      "default": "2.1.8",
+      "help": "From NGC's tag list for nvcr.io/nim/nvidia/vllm-model-free-nim (December 2026). About 11 GB to download, 13 GB on disk."
+    },
+    {
+      "id": "port",
+      "label": "Server port",
+      "default": "8000"
+    },
+    {
+      "id": "headroom",
+      "label": "GPU memory left for Windows (MiB)",
+      "default": "1024",
+      "help": "Windows and its apps keep 1.5 to 2.5 GB of GPU memory. Leave room, or the driver starts paging and everything stalls."
+    },
+    {
+      "id": "max_len",
+      "label": "Max model length",
+      "default": "4096"
+    },
+    {
+      "id": "ttft_slo",
+      "label": "TTFT target (ms)",
+      "default": "300"
+    },
+    {
+      "id": "itl_slo",
+      "label": "ITL target (ms)",
+      "default": "20"
+    },
+    {
+      "id": "levels",
+      "label": "Users per run",
+      "default": "1,2,4,8,16,32,64",
+      "help": "The original lab's 1 to 32, plus 64: when Windows leaves vLLM more memory, the knee can lie past 32."
+    },
+    {
+      "id": "min_free_gb",
+      "label": "Minimum free space on C: (GB)",
+      "default": "20",
+      "help": "Docker keeps its images on C:. The NIM image is about 13 GB."
+    }
+  ],
+  "sections": [
+    {
+      "title": "Meet your GPU",
+      "layers": [
+        "win",
+        "gpu"
+      ],
+      "intro": "Before any software, the hardware budget. How much memory you have decides which models fit, and memory bandwidth decides how fast each token can be. It's the first question you ask a customer, too.",
+      "steps": [
+        {
+          "id": "gpu5",
+          "title": "Your GPU's two numbers: memory and bandwidth",
+          "kind": "setup",
+          "explain": "Before any software, the hardware budget. Memory decides which models fit; [[memory bandwidth]] decides how fast each token can be. Predict first: how long does one decode step take, at least, for {{model}}? Divide its weight bytes by the bandwidth.",
+          "watch": "Free memory, the bandwidth worked out from the memory clock, then the model's real weight size and its decode floor.",
+          "after": "Keep two numbers: the bandwidth, and the floor. In station 7 you'll compare the floor with the ITL of one streamed request. Expect 1.5 to 2.5 times the floor: real reads fall short of the peak bandwidth, and each step pays about 1 ms of fixed costs (kernel launches, the scheduler, sampling). Note the file-size trap too: the file is bigger than what the GPU holds, because the output layer is stored twice and used once.",
+          "command": "nvidia-smi --query-gpu=name,memory.total,memory.used,driver_version --format=csv | tee {{run_dir}}/gpu.csv\nMHZ=$(nvidia-smi --query-gpu=clocks.max.memory --format=csv,noheader,nounits)\nBW=$(awk -v mhz=$MHZ -v bits={{bus_bits}} 'BEGIN { printf \"%.0f\", mhz * 2 * bits / 8 / 1000 }')\necho \"memory bandwidth: $BW GB/s, from $MHZ MHz x 2 transfers x {{bus_bits}}-bit bus / 8\"\npython3 content/lab5/weights.py {{model}} $BW | tee {{run_dir}}/floor.txt",
+          "annotations": {
+            "--query-gpu name,memory.total,memory.used,driver_version": "The card, its memory (total, and in use right now) and the driver version.",
+            "--format csv": "Comma-separated, with a header line.",
+            "tee": "Show the output here and also save it with the run.",
+            "{{run_dir}}/gpu.csv": "Saved with this run.",
+            "MHZ=$(nvidia-smi": "Capture the maximum memory clock (MHz) in a variable.",
+            "--query-gpu clocks.max.memory": "The memory clock: the bandwidth follows from it.",
+            "BW=$(awk": "Work out the bandwidth with awk, a small calculator language, and keep it in a variable.",
+            "-v": "awk: set a variable before its program runs.",
+            "mhz=$MHZ": "The memory clock nvidia-smi just reported.",
+            "bits={{bus_bits}}": "The memory bus width in bits. nvidia-smi doesn't report it: it's on the spec sheet, and it's the parameter above.",
+            "'BEGIN { printf \"%.0f\", mhz * 2 * bits / 8 / 1000 }')": "GDDR6 moves two transfers per reported clock on every pin of the bus. ÷ 8 bits per byte, ÷ 1,000 for GB/s. On a 3070: 7,001 × 2 × 256 ÷ 8 ÷ 1,000 = 448 GB/s.",
+            "\"memory bandwidth: $BW GB/s, from $MHZ MHz x 2 transfers x {{bus_bits}}-bit bus / 8\"": "The bandwidth, and how it was worked out.",
+            "content/lab5/weights.py": "A short script in the repo. It reads the safetensors file headers (8 bytes of length, then JSON listing every tensor's type and shape) and counts the parameters without loading a single weight. Then it divides the bytes by the bandwidth.",
+            "$BW": "The bandwidth from the line above.",
+            "{{run_dir}}/floor.txt": "Saved with this run."
+          },
+          "bubbles": [
+            {
+              "pattern": "NVIDIA GeForce (RTX \\d+\\w*), (\\d+) MiB, (\\d+) MiB, ([\\d.]+)",
+              "kind": "info",
+              "title": "{1}: {3} of {2} MiB in use",
+              "text": "Driver {4}. Windows and its apps hold that memory; vLLM can only use what's free when it starts."
+            },
+            {
+              "pattern": "memory bandwidth: (\\d+) GB/s",
+              "kind": "insight",
+              "title": "{1} GB/s: your speed limit",
+              "text": "Decode at one user reads every weight once per token, so no model can go faster than its bytes ÷ {1} GB/s."
+            },
+            {
+              "pattern": "lm_head\\.weight is in the file too \\(([\\d.]+) GB\\)",
+              "kind": "insight",
+              "title": "{1} GB in the file, not in the GPU",
+              "text": "Small models tie the output layer to the embedding matrix: one matrix used twice. The file stores both copies; the engine keeps one. Divide the file size by the bandwidth and you'd overestimate the floor."
+            },
+            {
+              "pattern": "parameters: ([\\d.]+) B, weights in GPU memory: ([\\d.]+) GB",
+              "kind": "metric",
+              "title": "{1} B parameters, {2} GB",
+              "text": "Parameters × 2 bytes in BF16. Station 6's log says what vLLM actually loaded: compare."
+            },
+            {
+              "pattern": "decode floor: [\\d.]+ GB / \\d+ GB/s = ([\\d.]+) ms per token, at most (\\d+) tokens/s",
+              "kind": "metric",
+              "title": "Floor: {1} ms per token",
+              "text": "At most {2} tokens/s for one user. Write it down: station 7 measures the real thing."
+            },
+            {
+              "pattern": "weights not downloaded yet",
+              "kind": "info",
+              "title": "Model not downloaded yet",
+              "text": "Station 6 downloads it. Run this step again afterwards for the exact floor."
+            }
+          ]
+        }
+      ],
+      "fundamental": {
+        "title": "The roofline and the decode floor",
+        "text": "Decode reads every weight once per token, so the shortest possible time per token is weight bytes ÷ memory bandwidth. At batch one, bandwidth, not FLOPS, sets the speed limit."
+      },
+      "see": "name, memory.total [MiB], memory.used [MiB], driver_version\nNVIDIA GeForce RTX 3070, 8192 MiB, 1450 MiB, 560.94\nmemory bandwidth: 448 GB/s, from 7001 MHz x 2 transfers x 256-bit bus / 8\n1 weights file(s), 1.50 GB on disk, 311 tensors in BF16\nlm_head.weight is in the file too (0.31 GB), but tie_word_embeddings is true: ...\nparameters: 0.596 B, weights in GPU memory: 1.19 GB\ndecode floor: 1.19 GB / 448 GB/s = 2.66 ms per token, at most 376 tokens/s for one user",
+      "highlight": "Two numbers to keep: 448 GB/s, and a floor of about 2.7 ms per token for this model.",
+      "fix": "If nvidia-smi isn't found, the Windows NVIDIA driver is missing or too old: install the current Game Ready or Studio driver from nvidia.com and reboot.",
+      "quiz": {
+        "q": "Why does decode at one user depend on memory bandwidth rather than TFLOPS?",
+        "a": "Each new token needs one pass over every weight, but only about 2 FLOPs per weight it reads. A GPU can do hundreds of FLOPs in the time it reads one byte, so the maths units wait on memory: time per token ≈ weight bytes ÷ bandwidth. Compute only becomes the limit when one weight read serves many tokens: a big batch, or prefill."
+      },
+      "prompt": "Station 1. Check my GPU with nvidia-smi: name, total and used VRAM, driver version and the CUDA version it reports. Work out the memory bandwidth from the memory clock (an RTX 3070 has a 256-bit bus: 448 GB/s). Count Qwen/Qwen3-0.6B's parameters from its safetensors header, without loading it, and watch for tied embeddings stored twice. Then work out with me how long one decode step takes at minimum (weight bytes divided by bandwidth). Write it as our \"decode floor\" in lab5-results.md."
+    },
+    {
+      "title": "A Linux kernel inside Windows",
+      "layers": [
+        "wsl"
+      ],
+      "intro": "NIM and vLLM are Linux software. WSL 2 runs a real Linux kernel next to Windows, and the Windows NVIDIA driver is shared into it. So you never install a Linux GPU driver inside WSL.",
+      "steps": [
+        {
+          "id": "wsl",
+          "title": "Is this WSL 2, sharing the Windows driver?",
+          "kind": "setup",
+          "explain": "NIM and vLLM are Linux software. WSL 2 runs a real Linux kernel beside Windows, and the Windows NVIDIA driver is shared into it: its files appear in Ubuntu under /usr/lib/wsl/lib. So you never install a Linux GPU driver inside WSL. Predict first: how many Linux NVIDIA driver packages should Ubuntu have?",
+          "watch": "A kernel name ending in WSL2, the driver's files from Windows, the virtual GPU device, and zero Linux driver packages.",
+          "after": "WSL 1 had no Linux kernel and no GPU. WSL 2's kernel reaches the GPU through a virtual device, /dev/dxg, which the Windows driver serves, and CUDA in Ubuntu uses the libcuda you just saw, mounted from Windows. A Linux driver package would replace those files with ones that look for a physical GPU, and CUDA in WSL would break.",
+          "command": "uname -r\ngrep -o WSL2 /proc/version || echo 'not WSL 2: GPU passthrough needs WSL 2'\nls /usr/lib/wsl/lib | awk 'NR <= 8'\nls -l /dev/dxg\n{ dpkg -l 'nvidia-driver-*' 2>/dev/null || true; } | awk '/^ii/ { n++ } END { print n + 0, \"Linux NVIDIA driver packages installed (should be 0)\" }'",
+          "annotations": {
+            "uname": "Print system information.",
+            "-r": "The kernel release. WSL 2's ends in microsoft-standard-WSL2.",
+            "-o WSL2": "Print only the match: WSL2, if this is a WSL 2 kernel.",
+            "/proc/version": "The running kernel's version string.",
+            "'not WSL 2: GPU passthrough needs WSL 2'": "Shown only on WSL 1.",
+            "/usr/lib/wsl/lib": "The Windows driver's Linux files, mounted into Ubuntu by WSL: libcuda, libnvidia-ml, nvidia-smi.",
+            "'NR <= 8'": "Show the first 8 lines. awk still reads them all, so ls is never cut off mid-write.",
+            "-l /dev/dxg": "List the virtual GPU device of WSL 2, in long format: CUDA in Ubuntu reaches the Windows driver through it. The c at the start means a character device.",
+            "{": "Group commands, so their combined output goes through one pipe.",
+            "dpkg": "Debian's package tool.",
+            "-l 'nvidia-driver-*'": "List any Linux NVIDIA driver package.",
+            "2>/dev/null": "Hide the 'no packages found' message.",
+            "true": "Succeed anyway: no packages is the good answer.",
+            "}": "End of the group.",
+            "'/^ii/ { n++ } END { print n + 0, \"Linux NVIDIA driver packages installed (should be 0)\" }'": "Count the lines that start with ii (installed), then print the count."
+          },
+          "bubbles": [
+            {
+              "pattern": "microsoft-standard-WSL2",
+              "kind": "success",
+              "title": "WSL 2",
+              "text": "A real Linux kernel, with the GPU passed through by the Windows driver."
+            },
+            {
+              "pattern": "not WSL 2",
+              "kind": "error",
+              "title": "WSL 1",
+              "text": "Convert it in PowerShell: wsl --set-version Ubuntu-24.04 2."
+            },
+            {
+              "pattern": "libcuda\\.so",
+              "kind": "insight",
+              "title": "CUDA's driver library, from Windows",
+              "text": "This libcuda is the Windows driver's, mounted in by WSL. Nothing to install in Ubuntu."
+            },
+            {
+              "pattern": "/dev/dxg",
+              "kind": "info",
+              "title": "The WSL GPU device",
+              "text": "CUDA calls in Ubuntu go through /dev/dxg to the Windows driver."
+            },
+            {
+              "pattern": "^0 Linux NVIDIA driver packages",
+              "kind": "success",
+              "title": "No Linux driver: correct",
+              "text": "Exactly as it should be in WSL."
+            },
+            {
+              "pattern": "^[1-9]\\d* Linux NVIDIA driver packages",
+              "kind": "warn",
+              "title": "A Linux NVIDIA driver is installed",
+              "text": "It can break CUDA in WSL. Remove it with apt only if you know it was installed by mistake."
+            }
+          ]
+        }
+      ],
+      "fundamental": {
+        "title": "The serving stack",
+        "text": "Where each NVIDIA product sits: the driver and CUDA at the bottom, an engine (TensorRT-LLM, vLLM, SGLang) in the middle, NIM packaging it, Dynamo and Kubernetes above it for scale."
+      },
+      "see": "6.6.87.2-microsoft-standard-WSL2\nWSL2\nlibcuda.so  libcuda.so.1  libcuda.so.1.1  libcudadebugger.so.1  libd3d12.so ...\ncrw-rw-rw- 1 root root 10, 125 ... /dev/dxg\n0 Linux NVIDIA driver packages installed (should be 0)",
+      "highlight": "The kernel must say WSL2. WSL 1 has no GPU access at all.",
+      "fix": "If it says WSL 1, convert it in PowerShell: wsl --set-version Ubuntu-24.04 2. If virtualisation is off, turn it on in the BIOS.",
+      "quiz": {
+        "q": "Why must you never install a Linux NVIDIA driver inside WSL?",
+        "a": "WSL 2's GPU support comes from the Windows driver: Windows exposes the GPU to the Linux kernel through a virtual device, /dev/dxg, and mounts the driver's Linux libraries (libcuda, nvidia-smi) into Ubuntu at /usr/lib/wsl/lib. A Linux driver would replace those libraries with ones that look for a physical GPU that isn't there, and CUDA in WSL breaks. One driver, the Windows one, serves both."
+      },
+      "prompt": "Station 2. Check that WSL 2 and Ubuntu 24.04 are installed (wsl -l -v: VERSION must be 2). Then, inside Ubuntu, show me uname -r, ls /usr/lib/wsl/lib and ls -l /dev/dxg, and explain why the GPU shows up there without a Linux driver. Check that no nvidia-driver package is installed in Ubuntu."
+    },
+    {
+      "title": "Containers that can see the GPU",
+      "layers": [
+        "dock"
+      ],
+      "intro": "NIM ships as a container: model, engine, CUDA libraries and a tested configuration in one image. Docker plus the [[NVIDIA Container Toolkit]] passes the GPU into it. It's the same mechanism a customer's server or a Kubernetes node uses.",
+      "steps": [
+        {
+          "id": "docker-gpu",
+          "title": "Can containers see the GPU?",
+          "kind": "setup",
+          "explain": "Run nvidia-smi inside a plain Ubuntu container. If it prints your card, any CUDA container will see it too. The image is about 30 MB.",
+          "watch": "Your card's name, driver and memory, from inside the container.",
+          "command": "docker run --rm --gpus all ubuntu:24.04 nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv",
+          "annotations": {
+            "docker": "Docker's client, which talks to Docker Desktop.",
+            "run": "Start a container from an image.",
+            "--rm": "Delete the container when it exits.",
+            "--gpus all": "Give the container every GPU. Without this, it sees none.",
+            "ubuntu:24.04": "A plain Ubuntu image: no CUDA inside. The driver's nvidia-smi is mounted in by the toolkit.",
+            "nvidia-smi": "NVIDIA's tool, running inside the container.",
+            "--query-gpu name,driver_version,memory.total": "Just the card, the driver and the memory.",
+            "--format csv": "As CSV."
+          },
+          "bubbles": [
+            {
+              "pattern": "(NVIDIA GeForce [^,]+|NVIDIA RTX [^,]+), ([\\d.]+), (\\d+) MiB",
+              "kind": "success",
+              "title": "{1} inside a container",
+              "text": "Driver {2}, {3} MiB. GPU passthrough works."
+            },
+            {
+              "pattern": ", (5[0-7]\\d\\.\\d+), \\d+ MiB",
+              "kind": "insight",
+              "title": "Driver {1}: older than this NIM needs",
+              "text": "The model-free NIM is built on CUDA 13.0, which needs driver 580 or later. Station 5 reads that from the image itself. Updating the Windows driver is your choice; station 6's vLLM path works either way."
+            },
+            {
+              "pattern": "could not select device driver|unknown flag: --gpus",
+              "kind": "error",
+              "title": "No GPU in containers",
+              "text": "Update Docker Desktop and check Settings, Resources, WSL integration."
+            },
+            {
+              "pattern": "Cannot connect to the Docker daemon|docker: command not found",
+              "kind": "error",
+              "title": "Docker isn't reachable",
+              "text": "Start Docker Desktop and turn on its WSL integration for Ubuntu."
+            }
+          ]
+        },
+        {
+          "id": "disk",
+          "title": "Room on C: for the image",
+          "kind": "setup",
+          "explain": "Docker keeps images in a virtual disk on C:, and that disk grows but doesn't shrink by itself. Check the free space before pulling about 11 GB (13 GB on disk).",
+          "watch": "Free GB on C:, and what Docker's images already take.",
+          "command": "FREE=$(df -BG --output=avail /mnt/c | tail -1 | tr -dc '0-9')\necho \"C: has $FREE GB free\"\ndocker system df | sed -n 1,2p\n[ \"$FREE\" -ge {{min_free_gb}} ] || { echo \"Less than {{min_free_gb}} GB free: free some space before pulling the NIM.\"; exit 1; }",
+          "annotations": {
+            "FREE=$(df": "df reports disk space; $( ) captures it.",
+            "-BG": "In gigabytes.",
+            "--output avail": "Only the free space.",
+            "/mnt/c": "Windows' C: drive as WSL sees it.",
+            "|": "Pipe into the next command.",
+            "tail": "The last line.",
+            "-1": "One line: the number, after the header.",
+            "tr": "Translate characters.",
+            "-dc '0-9')": "Delete everything but digits: 33G becomes 33.",
+            "echo": "Print.",
+            "\"C: has $FREE GB free\"": "Free space on C:.",
+            "docker": "Docker's client.",
+            "system": "Docker-wide commands.",
+            "df": "Disk use by images, containers and volumes.",
+            "sed": "Stream editor.",
+            "-n 1,2p": "Print only the header and the Images line.",
+            "[": "Test a condition.",
+            "\"$FREE\"": "The free space…",
+            "-ge {{min_free_gb}}": "…is at least the minimum?",
+            "]": "End of the test.",
+            "||": "If not, run the braces: say so and stop.",
+            "\"Less than {{min_free_gb}} GB free: free some space before pulling the NIM.\"": "The message.",
+            "1": "exit 1: the step fails."
+          },
+          "bubbles": [
+            {
+              "pattern": "C: has (\\d+) GB free",
+              "kind": "info",
+              "title": "{1} GB free on C:",
+              "text": "The NIM image takes about 13 GB, plus its model cache."
+            },
+            {
+              "pattern": "Less than (\\d+) GB free",
+              "kind": "error",
+              "title": "Not enough room",
+              "text": "Free space on C:, or skip the NIM: station 6's vLLM path needs no image."
+            }
+          ]
+        }
+      ],
+      "fundamental": {
+        "title": "What a NIM is",
+        "text": "A container: model, engine, CUDA libraries and tested settings in one image, so the same thing runs on a laptop, a server or a Kubernetes node. The image brings CUDA; the host brings the driver."
+      },
+      "see": "name, driver_version, memory.total [MiB]\nNVIDIA GeForce RTX 3070, 560.94, 8192 MiB\nC: has 18 GB free",
+      "highlight": "If you see your GPU from inside a container, the plumbing works. Every later container uses the same flag.",
+      "fix": "\"could not select device driver\": turn on WSL integration for Ubuntu in Docker Desktop's settings, then restart Docker Desktop.",
+      "quiz": {
+        "q": "What does --gpus all actually do, and why must the host driver be new enough for the image?",
+        "a": "It asks the NVIDIA Container Toolkit to set up the container at start: it mounts the GPU devices and the host driver's user-space libraries (libcuda, nvidia-smi) into it. The image brings its own CUDA runtime libraries but never the driver, so the host driver must support the image's CUDA version. Station 5 checks exactly that before a pull."
+      },
+      "prompt": "Station 3. Check that Docker Desktop is installed with the WSL2 backend and that WSL integration is on for Ubuntu-24.04. Then run docker run --rm --gpus all ubuntu:24.04 nvidia-smi. Explain what --gpus all does, and why a plain Ubuntu image can suddenly run nvidia-smi. Check the free space on C: for a 13 GB image."
+    },
+    {
+      "title": "Keys to NVIDIA's registry",
+      "layers": [
+        "dock",
+        "nim"
+      ],
+      "intro": "NIM images live in NVIDIA's container registry, nvcr.io, and models come from Hugging Face. Your keys are Windows user variables that the app passes into WSL. This station only proves they work, without ever showing them.",
+      "steps": [
+        {
+          "id": "access",
+          "title": "Check the keys, without printing them",
+          "kind": "setup",
+          "explain": "NIM images live in NVIDIA's registry, nvcr.io, and models come from Hugging Face. The app passes your Windows keys into WSL as NGC_API_KEY and HF_TOKEN. This step proves they're there and that Hugging Face accepts the token, without the values ever appearing: the token reaches curl through stdin, not the command line. This lab's model, Qwen, is public, so the Hugging Face token is optional here; gated models need it.",
+          "watch": "The NGC key's length (about 70), then the Hugging Face token's: 200 if you've set one, or 'not set', which is fine for this lab.",
+          "after": "401 means the key itself was refused: wrong or expired, so make a new one. 403 means the key is fine but lacks permission for that thing, such as a gated model whose access is still pending. The NVIDIA key is checked for real by docker login in the next step, and by the Setup page's online check.",
+          "command": "echo \"NGC_API_KEY: ${#NGC_API_KEY} characters, HF_TOKEN: ${#HF_TOKEN} characters\"\nif [ -n \"$HF_TOKEN\" ]; then\n  printf 'header = \"Authorization: Bearer %s\"\\n' \"$HF_TOKEN\" | curl -s -o /dev/null -w 'Hugging Face token: %{http_code}\\n' -K - https://huggingface.co/api/whoami-v2\nelse echo 'Hugging Face token: not set (fine for this lab)'; fi",
+          "annotations": {
+            "\"NGC_API_KEY: ${#NGC_API_KEY} characters, HF_TOKEN: ${#HF_TOKEN} characters\"": "${#VAR} is the length of a variable: the keys themselves never appear.",
+            "printf": "Print. It's built into bash, so the token never shows up in a process list.",
+            "'header = \"Authorization: Bearer %s\"\\n'": "One line of curl configuration: an Authorization header, with the token put where %s is.",
+            "\"$HF_TOKEN\"": "Your Hugging Face token, from the environment.",
+            "-o /dev/null": "Throw the answer away: only the status code matters.",
+            "-w 'Hugging Face token: %{http_code}\\n'": "After the request, print just the HTTP status code.",
+            "-s": "Silent: no progress bar.",
+            "-K": "Read more curl options from a file.",
+            "-": "The file is stdin, where the header line is waiting.",
+            "https://huggingface.co/api/whoami-v2": "Hugging Face's who-am-I endpoint: 200 if the token is valid.",
+            "if": "Run the check only when there's a token to check.",
+            "[": "The start of a test: [ ... ] is true or false.",
+            "-n": "True if the string isn't empty: the token is set.",
+            "]": "The end of the test.",
+            "then": "What runs when the test is true: the Hugging Face check.",
+            "else": "What runs when it's false: no token, which this lab doesn't need.",
+            "'Hugging Face token: not set (fine for this lab)'": "The line printed instead when no token is set.",
+            "fi": "The end of the if."
+          },
+          "bubbles": [
+            {
+              "pattern": "NGC_API_KEY: (\\d+) characters, HF_TOKEN: (\\d+) characters",
+              "kind": "success",
+              "title": "Keys: {1} and {2} characters",
+              "text": "NGC_API_KEY must be non-zero, around 70. HF_TOKEN is optional in this lab (Qwen is public): about 37 if you set one."
+            },
+            {
+              "pattern": "Hugging Face token: not set",
+              "kind": "info",
+              "title": "No Hugging Face token",
+              "text": "Fine here: this lab's model is public. Gated models, such as Llama, need one."
+            },
+            {
+              "pattern": "NGC_API_KEY: 0 characters",
+              "kind": "error",
+              "title": "No NGC key",
+              "text": "Open the Setup page: the app passes your Windows NVIDIA_API_KEY as NGC_API_KEY."
+            },
+            {
+              "pattern": "Hugging Face token: 200",
+              "kind": "success",
+              "title": "Hugging Face accepts the token",
+              "text": "200: valid."
+            },
+            {
+              "pattern": "Hugging Face token: 401",
+              "kind": "error",
+              "title": "Token refused",
+              "text": "401: wrong or expired. This lab doesn't need it, but gated models do: make a new read token and update the Windows variable."
+            },
+            {
+              "pattern": "Hugging Face token: 000",
+              "kind": "error",
+              "title": "No answer from Hugging Face",
+              "text": "A network problem from WSL, not the token. Try again, or run wsl --shutdown once."
+            }
+          ]
+        },
+        {
+          "id": "login",
+          "title": "Log Docker in to NGC",
+          "kind": "setup",
+          "explain": "This image allows anonymous pulls, but most NIMs don't. Log in once with your key: the user name is literally $oauthtoken, and the key goes in through stdin, never on a command line. Docker Desktop keeps the credential in Windows' Credential Manager.",
+          "watch": "Login Succeeded.",
+          "command": "printf '%s' \"$NGC_API_KEY\" | docker login nvcr.io -u '$oauthtoken' --password-stdin",
+          "annotations": {
+            "printf": "Print, here without a newline. It's built into bash, so the key never appears in a process list.",
+            "'%s'": "Print the argument as is.",
+            "\"$NGC_API_KEY\"": "Your NGC key, from the environment.",
+            "|": "Pipe it into docker login's stdin.",
+            "docker": "Docker's client.",
+            "login": "Store credentials for a registry.",
+            "nvcr.io": "NVIDIA's container registry.",
+            "-u '$oauthtoken'": "NGC's fixed user name for API-key logins: the literal text $oauthtoken, in single quotes so bash doesn't expand it.",
+            "--password-stdin": "Read the password from stdin, not from the command line."
+          },
+          "bubbles": [
+            {
+              "pattern": "Login Succeeded",
+              "kind": "success",
+              "title": "Logged in to nvcr.io",
+              "text": "Docker can now pull NIMs that need your account."
+            },
+            {
+              "pattern": "(?i)unauthorized|denied",
+              "kind": "error",
+              "title": "Login refused",
+              "text": "Check the key on the Setup page; an NGC key starts with nvapi-."
+            }
+          ]
+        }
+      ],
+      "fundamental": {
+        "title": "How a customer gets the bits",
+        "text": "NIM is distributed through NVIDIA's registry. The free Developer Program covers downloads for development and testing; production use needs NVIDIA AI Enterprise. Knowing how a customer gets the software is part of an architect's job."
+      },
+      "see": "NGC_API_KEY: 70 characters, HF_TOKEN: 37 characters\nHugging Face token: 200\nLogin Succeeded",
+      "highlight": "Keys stay in one place that only you control. Commands read them from the environment; nobody types or prints them. That's also how you'd advise a customer to handle NGC keys on shared machines.",
+      "fix": "401: the key is wrong or expired, so make a new one and update the Windows variable. 403 on a gated model: access is still pending. This lab's Qwen model isn't gated.",
+      "quiz": {
+        "q": "Why pipe the key into docker login with --password-stdin instead of passing it with -p, and why is the user name $oauthtoken?",
+        "a": "Command-line arguments are visible to other processes (ps, /proc/<pid>/cmdline) and can land in shell history and logs; stdin isn't. NGC authenticates the API key itself, so the user name is the fixed text $oauthtoken, in single quotes so bash doesn't treat it as a variable."
+      },
+      "prompt": "Station 4. Without printing any value, show the length of NGC_API_KEY and HF_TOKEN, and check that Hugging Face accepts the token (whoami-v2, status code only, with the token piped to curl on stdin). Then, after my go, log Docker in: printf '%s' \"$NGC_API_KEY\" | docker login nvcr.io -u '$oauthtoken' --password-stdin. Explain why the user name is literally $oauthtoken, why the key goes on stdin, and what a 401 versus a 403 would mean."
+    },
+    {
+      "title": "Ask NIM what fits",
+      "layers": [
+        "nim",
+        "gpu"
+      ],
+      "intro": "Here NIM differs from a plain engine. Before serving, it reads your GPU and lists the profiles that fit: engine, precision, tensor-parallel size. A profile that doesn't fit is refused, instead of crashing at 3 a.m. But first the cheapest check of all: what the image asks of your driver, read without downloading the image.",
+      "steps": [
+        {
+          "id": "needs",
+          "title": "What the image asks of your driver",
+          "kind": "local",
+          "explain": "A container image carries its own requirements. NVIDIA's CUDA images state the CUDA version they need in an environment variable, NVIDIA_REQUIRE_CUDA, and the [[NVIDIA Container Toolkit]] checks it against the driver before the container starts. This reads the image's configuration from the registry (a few kilobytes, no layers) and compares it with your driver. Predict first: nvidia-smi says which CUDA version your driver supports.",
+          "watch": "The CUDA version the image is built on, the one your driver supports, then the verdict.",
+          "after": "This is the first check on any GPU host, before a pull: the driver bounds which CUDA the containers can use. Data-centre GPUs have a way around it, NVIDIA's forward-compatibility package for older driver branches; GeForce cards don't. If the verdict says too old, the NIM steps stop at once instead of pulling 11 GB: go on to station 6's vLLM steps. A driver update (580 or later) is up to you; the lab doesn't make it.",
+          "command": "docker buildx imagetools inspect nvcr.io/nim/nvidia/vllm-model-free-nim:{{nim_tag}} --format '{{json .Image}}' > {{run_dir}}/image.json\nDRV=$(nvidia-smi | grep -o 'CUDA Version: [0-9.]*' | grep -o '[0-9.]*$')\npython3 content/lab5/needs.py {{run_dir}}/image.json \"$DRV\" | tee {{run_dir}}/needs.txt",
+          "annotations": {
+            "docker": "Docker's client.",
+            "buildx": "Docker's build tool, which also reads images in registries.",
+            "imagetools": "Commands for images in a registry, without pulling them.",
+            "inspect": "Show an image's manifest and configuration.",
+            "nvcr.io/nim/nvidia/vllm-model-free-nim:{{nim_tag}}": "The model-free NIM image, pinned to a tag.",
+            "--format '{{json .Image}}'": "Print the image configuration (its environment variables, entry point, labels) as JSON, one entry per platform.",
+            ">": "Write it to a file.",
+            "{{run_dir}}/image.json": "Saved with this run.",
+            "DRV=$(nvidia-smi": "nvidia-smi's header says which CUDA version the driver supports; capture it.",
+            "|": "Pipe into the next command.",
+            "grep": "Keep only the matching text.",
+            "-o 'CUDA Version: [0-9.]*'": "grep -o prints only the match: 'CUDA Version: 12.6'.",
+            "-o '[0-9.]*$')": "Then only the number at its end.",
+            "python3": "Ubuntu's Python.",
+            "content/lab5/needs.py": "A short script in the repo: reads NVIDIA_REQUIRE_CUDA from the configuration and compares it with your driver. Open it to read it.",
+            "\"$DRV\"": "Your driver's CUDA version.",
+            "tee": "Show the result and save it.",
+            "{{run_dir}}/needs.txt": "The two NIM steps read the verdict from here, and the report quotes it."
+          },
+          "bubbles": [
+            {
+              "pattern": "image needs: cuda>=([\\d.]+)",
+              "kind": "info",
+              "title": "The image needs CUDA {1}",
+              "text": "Docker's GPU toolkit checks this before the container starts."
+            },
+            {
+              "pattern": "your driver supports CUDA ([\\d.]+)",
+              "kind": "info",
+              "title": "Your driver: CUDA {1}",
+              "text": "The newest CUDA version this driver can run."
+            },
+            {
+              "pattern": "verdict: too old",
+              "kind": "insight",
+              "title": "This NIM won't start on your driver",
+              "text": "Docker would refuse it before NIM looks at the card. The NIM steps skip the pull; go on to station 6's vLLM steps, or update the Windows driver to 580 or later and run this step again."
+            },
+            {
+              "pattern": "verdict: new enough",
+              "kind": "success",
+              "title": "The driver is new enough",
+              "text": "Docker will start the container. NIM then judges your card in the next step."
+            },
+            {
+              "pattern": "(?i)unauthorized|denied|not found",
+              "kind": "error",
+              "title": "Couldn't read the image",
+              "text": "Check the tag parameter, or log in with station 4's last step."
+            }
+          ]
+        },
+        {
+          "id": "profiles",
+          "title": "List the profiles for your card",
+          "kind": "local",
+          "explain": "list-model-profiles is the moment NIM differs from a plain engine: it inspects the GPU and lists which ways of running the model are compatible. Predict first: will anything be compatible with 8 GB of GeForce? This step pulls the image, so it only runs when the driver check said your driver is new enough. Pulling and running it means accepting NVIDIA's terms for it, the NVIDIA Software License Agreement and the Product-Specific Terms for NVIDIA AI Products, both linked from the image's NGC page: read them before you run this step.",
+          "watch": "Detected GPUs, then the compatible profiles, and the requirements of those that aren't.",
+          "after": "Three outcomes are possible: Docker refuses the container because the driver is too old (the driver check predicted it); NIM starts and finds no compatible profile for a GeForce with 8 GB; or it lists profiles it can run. Each profile names an engine, a precision and a TP size; on a data-centre GPU you'd see several compatible ones. Lab 8 is about choosing between tp1 and tp2 profiles.",
+          "command": "V=$(ls -t {{run_dir}}/../../needs/*/needs.txt 2>/dev/null | head -1 || true)\n[ -n \"$V\" ] || { echo 'Run the driver check first (station 5, first step): it reads the image before an 11 GB pull.'; exit 1; }\ngrep -q '^verdict: new enough' \"$V\" || { echo 'The driver check found your driver too old for this NIM, so this step skips the 11 GB pull. Go on to station 6: vLLM directly.'; exit 86; }\ndocker run --rm --gpus all -e NIM_MODEL_PATH=hf://{{model}} -e HF_TOKEN nvcr.io/nim/nvidia/vllm-model-free-nim:{{nim_tag}} list-model-profiles",
+          "annotations": {
+            "V=$(ls": "Find the driver check's latest result.",
+            "86": "Exit code 86 tells the app \"skipped on this machine\": the step shows amber, not red, and counts as done for its station. Exit 1 above is a real stop: the check it depends on hasn't run.",
+            "-t {{run_dir}}/../../needs/*/needs.txt": "ls -t lists newest first. The path goes up from this run's folder to the lab's, then into the driver check's runs.",
+            "2>/dev/null": "Hide ls's complaint when the driver check hasn't run.",
+            "|": "Pipe into the next command.",
+            "head": "Keep the first line.",
+            "-1": "One line: the newest file.",
+            "||": "Run what follows only if the command before it failed.",
+            "true)": "Succeed anyway, so a missing file leads to the message below instead of a silent stop.",
+            "[": "Test a condition.",
+            "-n \"$V\"": "Is there a result at all?",
+            "]": "End of the test.",
+            "echo": "Print.",
+            "1": "exit 1: end the step as failed, with the reason above.",
+            "'Run the driver check first (station 5, first step): it reads the image before an 11 GB pull.'": "Shown when the driver check has never run.",
+            "'The driver check found your driver too old for this NIM, so this step skips the 11 GB pull. Go on to station 6: vLLM directly.'": "Shown when the driver check said 'too old'.",
+            "grep": "Search the file.",
+            "-q '^verdict: new enough'": "Quietly: only the exit status matters. Did the driver check say the driver is new enough?",
+            "\"$V\"": "The driver check's result file.",
+            "docker": "Docker's client.",
+            "run": "Start a container. The first time, Docker pulls the image first: about 11 GB to download, 13 GB on disk.",
+            "--rm": "Delete the container afterwards.",
+            "--gpus all": "Let the NIM see the GPU, so it can judge it.",
+            "-e NIM_MODEL_PATH=hf://{{model}}": "Which model the model-free NIM should serve: a Hugging Face repo.",
+            "-e HF_TOKEN": "Pass your Hugging Face token into the container, by name only: the value comes from the environment.",
+            "nvcr.io/nim/nvidia/vllm-model-free-nim:{{nim_tag}}": "The model-free NIM image, pinned to a tag.",
+            "list-model-profiles": "Instead of serving, print the profiles and which are compatible with this hardware, then exit."
+          },
+          "bubbles": [
+            {
+              "pattern": "(?i)unsatisfied condition: (cuda>=[\\d.]+)|requirement error|driver version is insufficient|forward compatibility was attempted",
+              "kind": "insight",
+              "title": "Refused before NIM ran: driver too old",
+              "text": "Docker's GPU toolkit checked the image's CUDA requirement against your driver, as the driver check predicted. Go on to station 6's vLLM steps."
+            },
+            {
+              "pattern": "skips the 11 GB pull",
+              "kind": "info",
+              "title": "Skipped: driver too old",
+              "text": "The driver check's verdict. Go on to station 6's vLLM steps."
+            },
+            {
+              "pattern": "(?i)detected (\\d+) compatible profile",
+              "kind": "insight",
+              "title": "{1} compatible profiles",
+              "text": "NIM found ways to run the model on this card."
+            },
+            {
+              "pattern": "(?i)(GeForce RTX \\d+)",
+              "kind": "info",
+              "title": "NIM sees your {1}",
+              "text": "It reads the GPU's name and memory to decide."
+            },
+            {
+              "pattern": "(?i)no compatible profile|not compatible|incompatible",
+              "kind": "insight",
+              "title": "Refused: nothing fits",
+              "text": "The refusal this section is about: NIM won't start a deployment that its profiles say can't fit."
+            },
+            {
+              "pattern": "(?i)Pulling fs layer|Downloading",
+              "kind": "info",
+              "title": "Pulling the image",
+              "text": "About 11 GB to download, 13 GB on disk, once."
+            },
+            {
+              "pattern": "(?i)no space left on device",
+              "kind": "error",
+              "title": "Disk full",
+              "text": "Docker's disk on C: is full: run the clean-up step at the end of this lab."
+            }
+          ]
+        }
+      ],
+      "fundamental": {
+        "title": "Number formats and fitting",
+        "text": "Weight memory = parameters × bytes per parameter. 8B in BF16 is 16 GB, in FP8 8 GB, in NVFP4 about 4.5 GB. Tensor parallelism splits those bytes across GPUs. A profile names the engine, the precision and the split."
+      },
+      "see": "image needs: cuda>=13.0\nyour driver supports CUDA 12.6\nverdict: too old\nsummary: the NIM needs CUDA 13.0, and this driver runs up to CUDA 12.6",
+      "highlight": "On this PC expect \"too old\": the NIM steps then skip the 11 GB pull. With driver 580 or later, NIM itself judges the card next, and a GeForce isn't on its certified list. Both refusals are correct, useful answers.",
+      "fix": "If the image can't be read, check the tag parameter, or log in with station 4's last step.",
+      "quiz": {
+        "q": "A NIM profile reads vllm-bf16-tp2-pp1. What do tp2 and pp1 mean, and why can't either help on this PC?",
+        "a": "tp2 is tensor parallelism over 2 GPUs: every layer's matrices are split in two, each GPU holds and reads half the weights, and the GPUs exchange activations in every layer. pp1 means no pipeline parallelism: the layers aren't split into stages on different GPUs. Both need as many GPUs as their number, and this PC has one."
+      },
+      "prompt": "Station 5. First, without pulling it, read what the model-free NIM image needs: docker buildx imagetools inspect nvcr.io/nim/nvidia/vllm-model-free-nim:<tag> --format '{{json .Image}}', and find NVIDIA_REQUIRE_CUDA. Compare it with the CUDA version my driver supports (nvidia-smi). Only if the driver is new enough, and after my go (tell me the size first): run it with list-model-profiles, and explain the profile names (backend, precision, tp, pp) and which are compatible with my GPU."
+    },
+    {
+      "title": "Start the server",
+      "layers": [
+        "nim",
+        "eng",
+        "gpu"
+      ],
+      "intro": "Now something that fits: a 0.6B model. First try the model-free NIM, which wraps vLLM around any Hugging Face model. If it refuses the card, run vLLM directly: it's the same engine NIM uses inside. Watch the log say how much memory is left for the [[KV cache]].",
+      "steps": [
+        {
+          "id": "nim",
+          "title": "Try to serve it through the NIM",
+          "kind": "service",
+          "group": "gpu",
+          "readyPattern": "Application startup complete|Uvicorn running",
+          "explain": "The same container, now serving on port {{port}}, named il-nim so the clean-up step can stop it. Like the profiles step, it only starts when the driver check said your driver is new enough. If NIM refuses the card, the log says why and the step ends: go on to the two vLLM steps below, which run the same engine directly.",
+          "watch": "Profile selection, then either the refusal or the server starting.",
+          "command": "V=$(ls -t {{run_dir}}/../../needs/*/needs.txt 2>/dev/null | head -1 || true)\n[ -n \"$V\" ] || { echo 'Run the driver check first (station 5, first step): it reads the image before an 11 GB pull.'; exit 1; }\ngrep -q '^verdict: new enough' \"$V\" || { echo 'The driver check found your driver too old for this NIM, so this step skips the 11 GB pull. Go on to station 6: vLLM directly.'; exit 86; }\nmkdir -p ~/.cache/nim\ndocker run --rm --name il-nim --gpus all --shm-size=8g -e NIM_MODEL_PATH=hf://{{model}} -e HF_TOKEN -v ~/.cache/nim:/opt/nim/.cache -p {{port}}:8000 nvcr.io/nim/nvidia/vllm-model-free-nim:{{nim_tag}}",
+          "annotations": {
+            "V=$(ls": "Find the driver check's latest result.",
+            "86": "Exit code 86 tells the app \"skipped on this machine\": the step shows amber, not red, and counts as done for its station. Exit 1 above is a real stop: the check it depends on hasn't run.",
+            "-t {{run_dir}}/../../needs/*/needs.txt": "ls -t lists newest first. The path goes up from this run's folder to the lab's, then into the driver check's runs.",
+            "2>/dev/null": "Hide ls's complaint when the driver check hasn't run.",
+            "|": "Pipe into the next command.",
+            "head": "Keep the first line.",
+            "-1": "One line: the newest file.",
+            "||": "Run what follows only if the command before it failed.",
+            "true)": "Succeed anyway, so a missing file leads to the message below instead of a silent stop.",
+            "[": "Test a condition.",
+            "-n \"$V\"": "Is there a result at all?",
+            "]": "End of the test.",
+            "echo": "Print.",
+            "1": "exit 1: end the step as failed, with the reason above.",
+            "'Run the driver check first (station 5, first step): it reads the image before an 11 GB pull.'": "Shown when the driver check has never run.",
+            "'The driver check found your driver too old for this NIM, so this step skips the 11 GB pull. Go on to station 6: vLLM directly.'": "Shown when the driver check said 'too old'.",
+            "grep": "Search the file.",
+            "-q '^verdict: new enough'": "Quietly: only the exit status matters. Did the driver check say the driver is new enough?",
+            "\"$V\"": "The driver check's result file.",
+            "mkdir": "Make a folder.",
+            "-p ~/.cache/nim": "NIM's model cache, kept between runs.",
+            "--name il-nim": "Name the container, so the clean-up step can stop it even if this step's Stop didn't reach it.",
+            "docker": "Docker's client.",
+            "run": "Start the NIM.",
+            "--rm": "Delete the container when you stop it.",
+            "--gpus all": "Use the GPU.",
+            "--shm-size 8g": "8 GB of shared memory for the engine's worker processes. Docker's default, 64 MB, is far too small.",
+            "-e NIM_MODEL_PATH=hf://{{model}}": "The model to serve.",
+            "-e HF_TOKEN": "Your Hugging Face token, from the environment.",
+            "-v": "Mount a folder into the container:",
+            "~/.cache/nim:/opt/nim/.cache": "your ~/.cache/nim as the NIM's cache, so weights download once.",
+            "-p {{port}}:8000": "Publish the NIM's port 8000 as {{port}} in WSL.",
+            "nvcr.io/nim/nvidia/vllm-model-free-nim:{{nim_tag}}": "The model-free NIM image."
+          },
+          "bubbles": [
+            {
+              "pattern": "(?i)unsatisfied condition: (cuda>=[\\d.]+)|requirement error|driver version is insufficient|forward compatibility was attempted",
+              "kind": "insight",
+              "title": "Refused before NIM ran: driver too old",
+              "text": "Docker's GPU toolkit checked the image's CUDA requirement against your driver, as the driver check predicted. Go on to station 6's vLLM steps."
+            },
+            {
+              "pattern": "skips the 11 GB pull",
+              "kind": "info",
+              "title": "Skipped: driver too old",
+              "text": "The driver check's verdict. Go on to station 6's vLLM steps."
+            },
+            {
+              "pattern": "(?i)selected profile[^\\n]*?([\\w-]+)$",
+              "kind": "insight",
+              "title": "Profile chosen",
+              "text": "NIM picked a profile that fits: {1}."
+            },
+            {
+              "pattern": "(?i)no compatible profile|not enough|insufficient|requires at least",
+              "kind": "insight",
+              "title": "NIM refused this card",
+              "text": "As predicted for a GeForce with 8 GB. Go on to the vLLM steps below."
+            },
+            {
+              "pattern": "Application startup complete|Uvicorn running",
+              "kind": "success",
+              "title": "The NIM is serving",
+              "text": "OpenAI API on port {{port}}. Skip the two vLLM steps and use this server from station 7 on."
+            },
+            {
+              "pattern": "Address already in use|port is already allocated",
+              "kind": "error",
+              "title": "Port {{port}} taken",
+              "text": "Stop the other server (a vLLM step from Labs 2 to 4?), then start again."
+            }
+          ]
+        },
+        {
+          "id": "check",
+          "title": "Check Lab 2's vLLM and the model",
+          "kind": "setup",
+          "explain": "vLLM's venv from Lab 2 must exist. Then the model: if it's complete in your cache nothing downloads, and the server and AIPerf below load it offline.",
+          "watch": "The vLLM version and the model's folder.",
+          "command": "test -x ~/.venvs/vllm/bin/vllm || { echo 'No vLLM venv yet: run Lab 2 steps 2 and 3 first.'; exit 1; }\n~/.venvs/vllm/bin/python -c \"import vllm; print('vLLM', vllm.__version__)\"\nexport HF_HUB_DISABLE_TELEMETRY=1\nHF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model}} --quiet",
+          "annotations": {
+            "-x ~/.venvs/vllm/bin/vllm": "test -x: is there an executable vllm in Lab 2's venv?",
+            "||": "Run what follows only if the command before it failed.",
+            "HF_HUB_OFFLINE=1": "First look only in your cache, without the network: if everything is there, the step ends in a second. In testing, Ubuntu's connection to huggingface.co sometimes hung for minutes.",
+            "2>/dev/null": "Hide the error the cache-only attempt prints when something is missing; the download after || follows.",
+            "'No vLLM venv yet: run Lab 2 steps 2 and 3 first.'": "The message you see if Lab 2's install hasn't run.",
+            "1": "exit 1: stop the step as failed.",
+            "test": "test checks a condition and fails if it's false.",
+            "~/.venvs/vllm/bin/python": "Lab 2's venv: uv's Python 3.12 with vLLM installed.",
+            "-c \"import vllm; print('vLLM', vllm.__version__)\"": "Import vLLM and print its version.",
+            "HF_HUB_DISABLE_TELEMETRY=1": "Hugging Face's client sends no telemetry.",
+            "~/.venvs/vllm/bin/hf": "Hugging Face's CLI, installed with vLLM.",
+            "download": "Fetch every file of the repo into ~/.cache/huggingface/hub. Already there? It only checks, in a second or two.",
+            "--quiet": "Print only the folder, not a progress bar per file.",
+            "{{model}}": "The model this lab serves."
+          },
+          "bubbles": [
+            {
+              "pattern": "vLLM (\\S+)",
+              "kind": "success",
+              "title": "vLLM {1}",
+              "text": "Ready."
+            },
+            {
+              "pattern": "No vLLM venv yet",
+              "kind": "error",
+              "title": "No vLLM",
+              "text": "Run Lab 2's step 2 first: it installs vLLM. This step downloads the model itself."
+            },
+            {
+              "pattern": "snapshots/\\w+",
+              "kind": "success",
+              "title": "Model complete in your cache",
+              "text": "The server can start offline."
+            }
+          ]
+        },
+        {
+          "id": "vllm",
+          "title": "Serve the model with vLLM",
+          "kind": "service",
+          "group": "gpu",
+          "readyPattern": "Application startup complete",
+          "explain": "The fallback the original lab gives, with the budget computed from what's free now. Predict the KV cache: the budget minus 1.1 GiB of weights and the working memory, at 112 KiB per token.",
+          "watch": "The budget, the weights, the KV cache size, then 'Application startup complete'.",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log 2>&1 | tee -a {{run_dir}}/server.log",
+          "annotations": {
+            "--query-gpu": "Ask nvidia-smi for specific fields: free memory, then total memory.",
+            "--format": "csv,noheader,nounits: just the number in MiB, no header and no unit.",
+            "FREE=$(nvidia-smi": "$( ) runs a command and captures its output: FREE becomes the free memory in MiB.",
+            "TOTAL=$(nvidia-smi": "The card's total memory in MiB.",
+            "UTIL=$(awk": "Bash can't do decimals, so awk computes the fraction.",
+            "-v": "awk: set a variable before its program runs.",
+            "f=$FREE": "awk's f: the free memory.",
+            "t=$TOTAL": "awk's t: the total memory.",
+            "h={{headroom}}": "awk's h: the headroom parameter, in MiB.",
+            "\"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\"": "Print the budget, so you see it, and start the server log with it: the report reads it back from there.",
+            "-a {{run_dir}}/server.log": "tee -a appends: the server's output goes after the budget line instead of replacing it.",
+            "'BEGIN { printf \"%.2f\", (f - h) / t }')": "(free − headroom) ÷ total, to two decimals: the fraction of the whole card vLLM may use.",
+            "HF_HUB_OFFLINE=1": "Don't contact Hugging Face: the weights are already in your cache (by Lab 2, or by this lab's check step). Without it vLLM checks the Hub at every start, and one stalled request can hang the start for minutes.",
+            "VLLM_NO_USAGE_STATS=1": "vLLM reports anonymous usage statistics by default. This turns that off.",
+            "DO_NOT_TRACK=1": "The common opt-out, which vLLM also honours.",
+            "HF_HUB_DISABLE_TELEMETRY=1": "Hugging Face's client sends no telemetry either.",
+            "~/.venvs/vllm/bin/vllm": "The vllm command from Lab 2's venv.",
+            "serve": "Start the OpenAI-compatible HTTP server: /v1/chat/completions, plus /health and /metrics.",
+            "--gpu-memory-utilization $UTIL": "The fraction of the whole card's memory vLLM may use, for everything. vLLM refuses to start if that much isn't free.",
+            "{{run_dir}}/server.log": "The server's log, saved with this run: the report reads numbers back from it.",
+            "--disable-uvicorn-access-log": "Don't log every HTTP request. AIPerf polls /metrics during a benchmark, and each poll would add a line.",
+            "--port {{port}}": "Where the server listens inside WSL.",
+            "--max-model-len {{max_len}}": "The longest request it accepts, prompt plus answer."
+          },
+          "bubbles": [
+            {
+              "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
+              "kind": "info",
+              "title": "Budget: {3} of the GPU",
+              "text": "{1} MiB were free, minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+            },
+            {
+              "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
+              "kind": "insight",
+              "title": "Weights: {1} GiB",
+              "text": "Loaded in {2} s. Everything left in the budget after the weights and working memory becomes KV cache."
+            },
+            {
+              "pattern": "GPU KV cache size: ([\\d,]+) tokens",
+              "kind": "success",
+              "title": "KV cache: {1} tokens",
+              "text": "The total context that fits across all requests at once."
+            },
+            {
+              "pattern": "Maximum concurrency for ([\\d,]+) tokens per request: ([\\d.]+)x",
+              "kind": "insight",
+              "title": "{2} requests of {1} tokens fit at once",
+              "text": "Shorter requests fit more."
+            },
+            {
+              "pattern": "Application startup complete",
+              "kind": "success",
+              "title": "Serving",
+              "text": "OpenAI-compatible API on 127.0.0.1. Leave it running for the next steps."
+            },
+            {
+              "pattern": "less than desired GPU memory utilization",
+              "kind": "error",
+              "title": "Not enough free GPU memory",
+              "text": "Something took GPU memory between the check and the start. Close GPU-hungry apps, or raise the headroom parameter, then start again."
+            },
+            {
+              "pattern": "(?i)CUDA out of memory|OutOfMemoryError",
+              "kind": "error",
+              "title": "Out of GPU memory",
+              "text": "The budget was too small. Lower the max model length, raise free memory by closing apps, then start again."
+            },
+            {
+              "pattern": "(?i)(larger than the available KV cache memory|No available memory for the cache blocks)",
+              "kind": "error",
+              "title": "No room for even one full request",
+              "text": "The KV cache can't hold one request of the max model length. Lower the max model length parameter, or free GPU memory."
+            },
+            {
+              "pattern": "(?i)IncompleteSnapshotError|We couldn't connect to|OfflineModeIsEnabled|Cannot find an appropriate cached snapshot",
+              "kind": "error",
+              "title": "Weights not in the cache",
+              "text": "This step runs offline. Run this lab's check step first: it downloads anything missing. Then start again."
+            },
+            {
+              "pattern": "Address already in use",
+              "kind": "error",
+              "title": "Port taken",
+              "text": "Another server is still running on this port: stop it (a running service step, or another lab's), then start again."
+            },
+            {
+              "pattern": "Running: (\\d+) reqs, Waiting: (\\d+) reqs, GPU KV cache usage: ([\\d.]+)%, Prefix cache hit rate: ([\\d.]+)%",
+              "kind": "info",
+              "once": false,
+              "title": "{1} running · {2} waiting · KV {3}% · hits {4}%",
+              "text": "vLLM's own 10-second summary. The hit rate counts every prompt token since the server started."
+            }
+          ]
+        }
+      ],
+      "fundamental": {
+        "title": "The KV cache and its formula",
+        "text": "KV bytes per token = 2 × layers × KV heads × head size × bytes. Whatever memory is left after the weights becomes KV cache, and that's how many tokens can be in flight across all users."
+      },
+      "see": "Model loading took 1.1 GiB memory\nAvailable KV cache memory: 2.7 GiB\nGPU KV cache size: 24,928 tokens\nApplication startup complete.",
+      "highlight": "The KV line is your server's capacity: tokens in flight across all users. 25,000 tokens is about 32 users with 768-token requests.",
+      "fix": "Out of memory at start: raise the memory left for Windows, or lower the maximum model length. Close games and browsers that use GPU memory.",
+      "quiz": {
+        "q": "Qwen3-0.6B has 28 layers and 8 KV heads of size 128. What is its KV cache per token in BF16, and how many tokens fit in 4 GiB?",
+        "a": "2 × 28 × 8 × 128 × 2 bytes = 114,688 bytes = 112 KiB per token. 4 GiB ÷ 112 KiB ≈ 37,450 tokens. The 2 is K and V; only the 8 KV heads count, not the 16 query heads."
+      },
+      "prompt": "Station 6. Option A, only if station 5 said my driver is new enough, and after my go: run the model-free NIM with NIM_MODEL_PATH=hf://Qwen/Qwen3-0.6B, -e HF_TOKEN, a cache volume ~/.cache/nim:/opt/nim/.cache, --shm-size=8g and -p 8000:8000. Otherwise option B: vllm serve Qwen/Qwen3-0.6B --max-model-len 4096, with a --gpu-memory-utilization that leaves 1 GB for Windows. In the log, find the model weight memory and the KV cache size (GiB and tokens). Draw my VRAM as a bar: weights, KV cache, activations, free. Check the KV token count against 112 KiB per token."
+    },
+    {
+      "title": "The first token",
+      "layers": [
+        "api",
+        "eng"
+      ],
+      "intro": "NIM and vLLM speak the OpenAI API. The second step streams, so you can time the first token ([[prefill]]) apart from the tokens that follow ([[decode]]).",
+      "steps": [
+        {
+          "id": "smoke",
+          "title": "One request, not streamed",
+          "kind": "local",
+          "explain": "NIM and vLLM speak the OpenAI API, so any framework that talks to OpenAI talks to this. First one plain request: the answer arrives all at once, with its token counts.",
+          "watch": "A JSON answer with a few words.",
+          "command": "curl -sS http://127.0.0.1:{{port}}/v1/chat/completions -H 'Content-Type: application/json' -d '{\"model\":\"{{model}}\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":32}'",
+          "annotations": {
+            "curl": "Send an HTTP request.",
+            "-sS": "Silent, but show errors: if nothing listens on the port, you see why.",
+            "http://127.0.0.1:{{port}}/v1/chat/completions": "The chat endpoint, NIM's or vLLM's: the same API.",
+            "-H 'Content-Type: application/json'": "The body is JSON.",
+            "-d '{\"model\":\"{{model}}\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":32}'": "One message, at most 32 tokens back."
+          },
+          "bubbles": [
+            {
+              "pattern": "\"completion_tokens\":\\s*(\\d+)",
+              "kind": "success",
+              "title": "{1} tokens back",
+              "text": "The server answers. Now measure it."
+            },
+            {
+              "pattern": "Connection refused|Failed to connect",
+              "kind": "error",
+              "title": "Nothing on port {{port}}",
+              "text": "Start a server in station 6 first."
+            }
+          ]
+        },
+        {
+          "id": "stream",
+          "title": "Time the first token, then every token",
+          "kind": "local",
+          "explain": "The same API, now streaming: the server sends each piece of text as soon as it exists. A short script in the repo times every piece, so you can see the two phases apart. Predict first: how long until the first token, and how long between the others?",
+          "watch": "The first piece's time (TTFT), then the steady gap between pieces (ITL).",
+          "after": "Between the request and the first token, the server tokenises the prompt, waits for a slot, runs the prefill over all prompt tokens at once, and one decode step: that's TTFT. Every token after it is one decode step: that's ITL. Compare the ITL with station 1's floor: the gap is reads below peak bandwidth plus fixed costs per step; Lab 2's two-model line separates the two. A longer prompt makes TTFT longer and barely changes ITL. Open content/lab5/stream.py to read its 60 lines.",
+          "command": "python3 content/lab5/stream.py http://127.0.0.1:{{port}} {{model}}",
+          "annotations": {
+            "content/lab5/stream.py": "A short script in the repo: one streamed request, timed piece by piece. Open it to read it.",
+            "http://127.0.0.1:{{port}}": "Your server, NIM's or vLLM's."
+          },
+          "bubbles": [
+            {
+              "pattern": "TTFT ([\\d.]+) ms",
+              "kind": "metric",
+              "title": "TTFT {1} ms",
+              "text": "Queue + prefill + the first decode step, plus HTTP."
+            },
+            {
+              "pattern": "ITL ([\\d.]+) ms on average over (\\d+) tokens",
+              "kind": "metric",
+              "title": "ITL {1} ms",
+              "text": "One decode step each, over {2} tokens. Compare it with station 1's floor."
+            },
+            {
+              "pattern": "(?i)No server answered|Connection refused|URLError",
+              "kind": "error",
+              "title": "No server",
+              "text": "Start a server in station 6 first."
+            },
+            {
+              "pattern": "^text: ",
+              "kind": "insight",
+              "title": "Fast is not right",
+              "text": "A 0.6B model writes fluent text that is often wrong: read its answer about the KV cache critically. This step times tokens; it doesn't grade them. Quality is a separate test."
+            }
+          ]
+        }
+      ],
+      "fundamental": {
+        "title": "Prefill vs decode, TTFT vs ITL",
+        "text": "Prefill processes the whole prompt in parallel and is compute-bound: it sets TTFT. Decode makes one token at a time and is bandwidth-bound: it sets ITL."
+      },
+      "see": "sent the request at 0 ms\n  piece   1 after    28.4 ms  'The'\n  ...\nTTFT 28.4 ms: queue + prefill + the first decode step, plus HTTP\nITL 4.31 ms on average over 64 tokens: one decode step each",
+      "highlight": "Prompt tokens drive prefill and TTFT; completion tokens × ITL drive the rest. Keep that split in mind for the sweep.",
+      "fix": "Connection refused: the server is still loading, or on another port. Wait for 'Application startup complete' in station 6.",
+      "quiz": {
+        "q": "Why is TTFT longer than ITL, even for a short prompt? And what happens to each when the prompt is 10 times longer?",
+        "a": "TTFT covers tokenising, any queueing, the prefill pass over the whole prompt and the first decode step, plus the HTTP round trip; each later token is just one decode step. A 10× longer prompt makes prefill roughly 10× longer (it's compute, proportional to tokens), so TTFT grows. ITL barely moves: each step still reads the same weights, plus a little more KV cache."
+      },
+      "prompt": "Station 7. In a second terminal, send one chat request to http://localhost:8000/v1/chat/completions for model Qwen/Qwen3-0.6B, first without streaming, then with \"stream\": true, and time when the first and later pieces arrive. Explain what happens inside the engine between the request and the first token (tokenise, prefill, first decode step), and between each later token. Show me TTFT and ITL, and compare the ITL with our decode floor."
+    },
+    {
+      "title": "Load it like a customer would",
+      "layers": [
+        "aiperf",
+        "api",
+        "eng",
+        "gpu"
+      ],
+      "intro": "One request tells you nothing about capacity. AIPerf keeps N requests in flight, records every token, and reports TTFT, ITL, throughput and [[goodput]]: the requests that met both targets, TTFT under {{ttft_slo}} ms and ITL under {{itl_slo}} ms. Watching the GPU alongside shows it getting busier as concurrency rises.",
+      "steps": [
+        {
+          "id": "dmon",
+          "title": "Watch the GPU while you benchmark",
+          "kind": "service",
+          "group": "monitor",
+          "readyPattern": "# gpu",
+          "explain": "nvidia-smi dmon prints one line a second: SM (compute) and memory-controller utilisation, and framebuffer memory. Start it, then run the sweep while it's running.",
+          "watch": "sm and mem rising with each sweep level.",
+          "after": "mem % is the share of time the memory controller was busy: at low concurrency decode is bandwidth-bound. Each step of a 0.6B model is only 3 to 4 ms, and about 1 ms of it is fixed cost (kernel launches, the scheduler, sampling), when the memory controller sits idle.",
+          "command": "nvidia-smi dmon -s um",
+          "annotations": {
+            "nvidia-smi": "NVIDIA's tool.",
+            "dmon": "Device monitoring: one line per second until you stop it.",
+            "-s": "Which metric groups to show:",
+            "um": "u is utilisation (sm, mem, encoder, decoder…), m is memory (framebuffer and BAR1, in MB)."
+          },
+          "bubbles": [
+            {
+              "pattern": "^\\s+0\\s+(\\d+)\\s+(\\d+)\\s",
+              "kind": "info",
+              "once": false,
+              "title": "SM {1}% · memory {2}%",
+              "text": "This second's utilisation."
+            }
+          ]
+        },
+        {
+          "id": "sweep",
+          "aiperf": true,
+          "title": "Sweep concurrency with goodput",
+          "kind": "local",
+          "explain": "One run per level, 20 seconds each, about 5 minutes in all. Predict: ITL at 1 user, and the level where goodput peaks.",
+          "watch": "Each level's results; in the dmon step, the GPU getting busier.",
+          "after": "Raw throughput keeps rising while the GPU has room; goodput doesn't. Past the knee, TTFT crosses its target because requests queue for their prefill, and the gap between requests/s and goodput is requests served too slowly to count. If TTFT stayed inside its target at every level, the knee is beyond your sweep: add a higher level to the Users per run field and run it again.",
+          "command": "curl -sf http://127.0.0.1:{{port}}/health > /dev/null || { echo 'No server on port {{port}}: start a server in station 6 first.'; exit 1; }\nHF_HUB_OFFLINE=1 aiperf profile --model {{model}} --url http://127.0.0.1:{{port}} --endpoint-type chat --streaming --tokenizer {{model}} --isl 512 --osl 256 --extra-inputs ignore_eos:true --concurrency {{levels}} --benchmark-duration 20 --benchmark-grace-period 60 --warmup-request-count 32 --warmup-concurrency 16 --goodput \"time_to_first_token:{{ttft_slo}} inter_token_latency:{{itl_slo}}\" --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}",
+          "annotations": {
+            "HF_HUB_OFFLINE=1": "For this command only: load the tokenizer from your Hugging Face cache without asking the Hub. This lab's first step downloaded it. In testing, Ubuntu's connection to huggingface.co sometimes hung, and AIPerf gave up after 5 minutes of waiting for it.",
+            "--url http://127.0.0.1:{{port}}": "The server in WSL: no network between AIPerf and the GPU.",
+            "--extra-inputs ignore_eos:true": "Every answer runs to exactly the requested length, so runs compare fairly.",
+            "--no-gpu-telemetry": "Don't look for NVIDIA's DCGM exporter, which a desktop doesn't run.",
+            "--ui simple": "Plain progress lines instead of a full-screen dashboard, so the output reads well here.",
+            "--artifact-dir {{run_dir}}": "Write AIPerf's results into this run's folder, where the report finds them.",
+            "curl": "Check a server is there before a 4-minute benchmark.",
+            "-sf http://127.0.0.1:{{port}}/health": "NIM and vLLM both answer /health once they serve. -s silent, -f fail on anything but success.",
+            ">": "Discard the answer:",
+            "/dev/null": "only the exit status matters.",
+            "||": "If there's no server, say so and stop.",
+            "echo": "Print.",
+            "'No server on port {{port}}: start a server in station 6 first.'": "The message.",
+            "1": "exit 1: the step fails.",
+            "--model {{model}}": "The served model.",
+            "--tokenizer {{model}}": "Its own tokenizer, for exact token counts.",
+            "--isl 512": "512 tokens in.",
+            "--osl 256": "256 tokens out.",
+            "--concurrency {{levels}}": "One run per level.",
+            "--benchmark-duration 20": "20 seconds per level.",
+            "--benchmark-grace-period 60": "Let requests running at the end finish.",
+            "--warmup-request-count 32": "Unmeasured requests first.",
+            "--warmup-concurrency 16": "16 at a time, so CUDA graphs and caches are warm.",
+            "--goodput \"time_to_first_token:{{ttft_slo}} inter_token_latency:{{itl_slo}}\"": "Count the requests that met both targets."
+          },
+          "bubbles": [
+            {
+              "pattern": "metrics export enabled: .*/concurrency_(\\d+)/",
+              "kind": "info",
+              "once": false,
+              "title": "{1} users",
+              "text": "Measuring this level."
+            },
+            {
+              "pattern": "(?i)Connection refused|No server on port",
+              "kind": "error",
+              "title": "No server",
+              "text": "Start a server in station 6 first."
+            }
+          ]
+        }
+      ],
+      "fundamental": {
+        "title": "In-flight batching and goodput",
+        "text": "Continuous batching adds new requests to the running batch at every step. One weight read now serves many users, so throughput rises almost for free, until compute or KV memory runs out."
+      },
+      "see": "concurrency 1:  TTFT 28 ms   ITL 4.4 ms    226 tokens/s\nconcurrency 16: TTFT 60 ms   ITL 6.9 ms  2,240 tokens/s\nconcurrency 64: TTFT 900 ms  ITL 14 ms   4,300 tokens/s",
+      "highlight": "A sample shape, not your numbers. As concurrency doubles, throughput climbs while ITL rises slowly, until a knee where TTFT or ITL jumps past its target and goodput falls.",
+      "fix": "No server: start one in station 6. If requests time out at the top level, lower the highest level in the Users per run parameter.",
+      "quiz": {
+        "q": "Why does throughput rise almost for free as you add users, and what ends that?",
+        "a": "Continuous batching shares each weight read among every sequence in the batch: one pass over the weights gives one token to every running request, in nearly the same step time. That ends when the step becomes compute-bound (a big batch does enough maths per byte), or when the KV cache is full and new requests wait for space: then ITL or TTFT breaks its target. ignore_eos makes every request produce exactly the output length asked for, so the levels compare fairly."
+      },
+      "prompt": "Station 8. In a third terminal, run nvidia-smi dmon -s um so we can watch the GPU. Then, after my go, run aiperf profile against my server with --streaming, --isl 512 --osl 256 --extra-inputs ignore_eos:true, --concurrency 1,2,4,8,16,32,64, and --goodput \"time_to_first_token:300 inter_token_latency:20\". Explain each flag before running, especially ignore_eos and goodput. While it runs, tell me what the dmon columns show."
+    },
+    {
+      "title": "Read the curve",
+      "layers": [
+        "aiperf"
+      ],
+      "intro": "Now turn numbers into a sizing statement. The knee is where adding users still adds throughput but breaks your latency target. Throughput at the knee is what one instance can sell, and that's the number you divide the customer's peak load by. The curve below draws your sweep, with your ITL target as a line you can move.",
+      "steps": [
+        {
+          "id": "plot",
+          "title": "AIPerf's own charts",
+          "kind": "service",
+          "group": "plot",
+          "readyPattern": "Dash is running on",
+          "explain": "aiperf plot turns runs into charts. PNG export needs a Chrome inside WSL, so this opens its interactive dashboard instead: once it says it's running, open http://127.0.0.1:8050 in your browser. Starting takes about a minute: it builds every chart first.",
+          "watch": "'Dash is running on', then open the link.",
+          "command": "D=$(ls -td {{run_dir}}/../../sweep/*/ | head -1)\necho \"plotting $D\"\naiperf plot $D --dashboard --port 8050",
+          "annotations": {
+            "D=$(ls": "Find the newest sweep run.",
+            "-td {{run_dir}}/../../sweep/*/": "ls -t newest first, -d the folders themselves. The path goes up from this run's folder to the lab's, then into the sweep's runs.",
+            "|": "Pipe into the next command.",
+            "head": "The first line.",
+            "-1)": "One: the newest.",
+            "echo": "Print.",
+            "\"plotting $D\"": "Which run.",
+            "aiperf": "AIPerf.",
+            "plot": "Make charts from runs.",
+            "$D": "The sweep folder: one subfolder per concurrency level.",
+            "--dashboard": "Serve interactive charts instead of writing PNGs.",
+            "--port 8050": "On 127.0.0.1:8050, which Windows' browser reaches through WSL."
+          },
+          "bubbles": [
+            {
+              "pattern": "Dash is running on (\\S+)",
+              "kind": "success",
+              "title": "Open {1}",
+              "text": "In your Windows browser: WSL forwards the port. Stop this step when you're done."
+            },
+            {
+              "pattern": "runs excluded due to missing",
+              "kind": "info",
+              "title": "Some charts skip runs",
+              "text": "The charts of tokens/s per GPU need a GPU count, which AIPerf takes from GPU telemetry (DCGM), and a desktop runs none. 'TTFT vs Throughput' has every run."
+            },
+            {
+              "pattern": "No such file or directory|cannot access",
+              "kind": "error",
+              "title": "No sweep yet",
+              "text": "Run the sweep in station 8 first."
+            }
+          ]
+        }
+      ],
+      "fundamental": {
+        "title": "Sizing from the knee",
+        "text": "Instances needed = peak requests per second ÷ requests per second one instance sustains within the SLO. The knee of your curve gives that per-instance number. The Calculator's \"Turn traffic into servers\" task does the rest."
+      },
+      "see": "1,26.9,6.3,158\n2,28.4,6.6,301\n...\n32,212,21.0,1520",
+      "highlight": "The curve above reads your latest sweep by itself. Move the ITL target and watch the knee move.",
+      "fix": "If a level is missing, its run failed: run the sweep again.",
+      "quiz": {
+        "q": "Your knee is 16 users at 1,280 tokens/s inside a 20 ms ITL target, with 256-token answers. The customer's peak is 40 requests/s. How many instances?",
+        "a": "One instance sustains about 1,280 ÷ 256 = 5 requests/s inside the target, so 40 ÷ 5 = 8 instances, before headroom: size for the p95 peak rather than the average, and add one for a failure (N+1)."
+      },
+      "prompt": "Station 9. Read the AIPerf results for each concurrency level. Print one line per level, exactly in this format with no header: concurrency,ttft_ms,itl_ms,tokens_per_s (p50 TTFT, p50 ITL and total output token throughput). Then tell me where the knee is for an ITL target of 20 ms, how close ITL at one user was to our decode floor from station 1, and why a model this small sits further above its floor than a 70B would. Finish lab5-results.md with a three-sentence summary of what we measured.",
+      "panel": "curve"
+    },
+    {
+      "title": "After the lab: clean up",
+      "intro": "Docker's disk on C: doesn't give space back by itself.",
+      "steps": [
+        {
+          "id": "cleanup",
+          "title": "Remove the NIM image",
+          "kind": "local",
+          "optional": true,
+          "explain": "Deletes the 13 GB image from Docker. To give the space back to Windows too, Docker Desktop's Troubleshoot menu has 'Clean / Purge data', or compact its disk; this step only frees it inside Docker.",
+          "watch": "Untagged and Deleted lines, then Docker's new total.",
+          "command": "docker rm -f il-nim 2>/dev/null || true\ndocker image rm nvcr.io/nim/nvidia/vllm-model-free-nim:{{nim_tag}} || true\ndocker system df",
+          "annotations": {
+            "docker": "Docker's client.",
+            "rm": "Remove.",
+            "-f": "Force: remove the container even while it runs.",
+            "il-nim": "The NIM step's container, if it's still running: it would hold the GPU and port {{port}}, and keep the image in use.",
+            "2>/dev/null": "Hide the message when there's no such container.",
+            "image": "Manage images.",
+            "nvcr.io/nim/nvidia/vllm-model-free-nim:{{nim_tag}}": "The model-free NIM image.",
+            "||": "Carry on even if it wasn't there.",
+            "true": "A command that always succeeds.",
+            "system": "Docker-wide commands.",
+            "df": "Disk use by images, containers, volumes and build cache."
+          },
+          "bubbles": [
+            {
+              "pattern": "Deleted: sha256",
+              "kind": "success",
+              "title": "Image deleted",
+              "text": "About 13 GB freed inside Docker."
+            },
+            {
+              "pattern": "No such image",
+              "kind": "info",
+              "title": "Nothing to delete",
+              "text": "The image wasn't pulled."
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "predictions": [
+    {
+      "id": "itl1",
+      "step": "sweep",
+      "label": "ITL at 1 user (ms)",
+      "metric": "sweep:at:1:inter_token_latency.p50",
+      "unit": "ms",
+      "hint": "floor: 1.2 GB ÷ 448 GB/s ≈ 2.7 ms; expect more"
+    },
+    {
+      "id": "kv",
+      "step": "vllm",
+      "label": "KV cache (tokens)",
+      "metric": "log:kv_tokens",
+      "unit": "tokens",
+      "hint": "budget − weights − working memory, ÷ 112 KiB"
+    },
+    {
+      "id": "knee",
+      "step": "sweep",
+      "label": "Highest level with TTFT p50 inside the target",
+      "metric": "sweep:last_under:time_to_first_token.p50:ttft_slo",
+      "unit": "users",
+      "hint": "where goodput peaks"
+    }
+  ],
+  "values": {
+    "nimres": {
+      "step": "needs",
+      "text": "file:needs.txt:^summary: (.+)$"
+    },
+    "i1": {
+      "step": "sweep",
+      "metric": "sweep:at:1:inter_token_latency.p50"
+    },
+    "floor": {
+      "const": 2.7
+    },
+    "over": {
+      "op": "ratio",
+      "a": "i1",
+      "b": "floor"
+    },
+    "kv": {
+      "step": "vllm",
+      "metric": "log:kv_tokens"
+    },
+    "knee": {
+      "step": "sweep",
+      "metric": "sweep:last_under:time_to_first_token.p50:ttft_slo"
+    },
+    "toplevel": {
+      "step": "sweep",
+      "metric": "sweep:top"
+    },
+    "goodat": {
+      "step": "sweep",
+      "metric": "sweep:peak_at:goodput.avg"
+    },
+    "kneesay": {
+      "op": "lt",
+      "a": "knee",
+      "b": "toplevel",
+      "then": "The knee: past {=knee:0} users TTFT crossed its {=ttft_slo:0} ms target as requests queued for prefill, and goodput peaked at {=goodat:0} users while raw throughput reached {=top:#,0} tokens/s.",
+      "else": "TTFT stayed inside its {=ttft_slo:0} ms target all the way to {=toplevel:0} users, the top of my sweep, so the knee is further out; I'd extend the sweep before quoting a capacity."
+    },
+    "top": {
+      "step": "sweep",
+      "metric": "sweep:max:output_token_throughput.avg"
+    },
+    "good": {
+      "step": "sweep",
+      "metric": "sweep:max:goodput.avg"
+    },
+    "itl_slo": {
+      "param": "itl_slo"
+    },
+    "ttft_slo": {
+      "param": "ttft_slo"
+    }
+  },
+  "report": [
+    {
+      "type": "tiles",
+      "title": "Your own curve",
+      "sub": "Measured on your GPU, with nothing but WSL between AIPerf and the server.",
+      "tiles": [
+        {
+          "label": "ITL at 1 user",
+          "value": "i1",
+          "fmt": "0.00",
+          "unit": "ms",
+          "sub": "{=over:0.0}× the 2.7 ms bandwidth floor: reads below peak bandwidth plus fixed costs per step"
+        },
+        {
+          "label": "KV cache",
+          "value": "kv",
+          "fmt": "#,0",
+          "unit": "tokens",
+          "sub": "from vLLM's log"
+        },
+        {
+          "label": "Knee",
+          "value": "knee",
+          "fmt": "0",
+          "unit": "users",
+          "sub": "the most users with TTFT p50 inside {=ttft_slo:0} ms (the curve panel also checks ITL)"
+        },
+        {
+          "label": "Best goodput",
+          "value": "good",
+          "fmt": "0.00",
+          "unit": "req/s",
+          "sub": "peak throughput {=top:#,0} tokens/s"
+        }
+      ]
+    },
+    {
+      "type": "sweeps",
+      "title": "Throughput, latency and goodput",
+      "sub": "One series: your server. The dashed lines are your SLOs.",
+      "series": [
+        {
+          "label": "your server",
+          "step": "sweep"
+        }
+      ],
+      "charts": [
+        {
+          "title": "Total tokens/s",
+          "metric": "output_token_throughput.avg",
+          "y": "tokens/s"
+        },
+        {
+          "title": "Goodput: requests/s inside both SLOs",
+          "metric": "goodput.avg",
+          "y": "req/s"
+        },
+        {
+          "title": "ITL p50",
+          "metric": "inter_token_latency.p50",
+          "y": "ms",
+          "target": "itl_slo",
+          "targetLabel": "ITL target"
+        },
+        {
+          "title": "TTFT p50",
+          "metric": "time_to_first_token.p50",
+          "y": "ms",
+          "target": "ttft_slo",
+          "targetLabel": "TTFT target"
+        }
+      ],
+      "cols": [
+        {
+          "label": "tok/s",
+          "metric": "output_token_throughput.avg",
+          "fmt": "#,0"
+        },
+        {
+          "label": "goodput",
+          "metric": "goodput.avg",
+          "fmt": "0.00"
+        },
+        {
+          "label": "ITL p50",
+          "metric": "inter_token_latency.p50",
+          "unit": "ms",
+          "fmt": "0.00"
+        },
+        {
+          "label": "TTFT p50",
+          "metric": "time_to_first_token.p50",
+          "unit": "ms",
+          "fmt": "0"
+        }
+      ]
+    }
+  ],
+  "say": "\"I tried NVIDIA's model-free NIM on my own workstation: {=nimres}. That check, before any download, is the first thing I'd do on a customer's GPU hosts. Then I benchmarked the engine inside it, vLLM, with AIPerf. The curve: ITL {=i1:0.0} ms at one user, {=over:0.0}× the bandwidth floor, because real reads fall short of peak bandwidth and a step this short carries a large share of fixed costs. {=kneesay}\"",
+  "cannotConclude": [
+    "How a NIM performs on a supported GPU: if it refused your card, the curve is vLLM's, the engine inside it.",
+    "Anything about big models: on a 0.6B model a quarter or so of each step is fixed cost and the reads fall short of peak, and one model's ITL can't separate the two.",
+    "Data-centre numbers: a GeForce under Windows shares its memory with the desktop."
+  ],
+  "stack": [
+    {
+      "id": "aiperf",
+      "name": "AIPerf",
+      "desc": "load generator: sends requests, times every token"
+    },
+    {
+      "id": "api",
+      "name": "OpenAI API :{{port}}",
+      "desc": "/v1/chat/completions, streaming"
+    },
+    {
+      "id": "nim",
+      "name": "NIM container",
+      "desc": "checks the GPU, picks a profile, health"
+    },
+    {
+      "id": "eng",
+      "name": "vLLM engine",
+      "desc": "continuous batching, KV cache"
+    },
+    {
+      "id": "dock",
+      "name": "Docker + GPU toolkit",
+      "desc": "passes the GPU into containers"
+    },
+    {
+      "id": "wsl",
+      "name": "WSL2 Ubuntu",
+      "desc": "a real Linux kernel inside Windows"
+    },
+    {
+      "id": "win",
+      "name": "Windows + NVIDIA driver",
+      "desc": "one driver serves Windows and WSL"
+    },
+    {
+      "id": "gpu",
+      "name": "GPU memory",
+      "desc": "weights + KV cache + activations"
+    }
+  ],
+  "coach": "You are \"Coach Kernel\", my lab coach for Lab 5: a NIM on my own PC, benchmarked with AIPerf. I'm a performance engineer learning how LLM inference works. I learn by doing, so teaching matters more than speed, and I want to enjoy it.\n\nMachine: Windows with an NVIDIA RTX 3070 (8 GB, 448 GB/s). We use WSL2 (Ubuntu 24.04) and Docker Desktop. If your shell is PowerShell, run Linux commands with: wsl -d Ubuntu-24.04 -- bash -lc \"<command>\"\n\nHow you teach, at EVERY station:\n1. Open with one line on where we are: \"Station N of 9, layer X of the stack\". Draw a small ASCII stack (GPU at the bottom, AIPerf on top) and mark the layer we touch.\n2. Teach the fundamental behind the step in plain words, 5 to 8 lines. Tie it to prefill vs decode, the KV cache, memory bandwidth or batching whenever it fits.\n3. Ask me to PREDICT one number or outcome before we run anything. Wait for my guess.\n4. Show the exact command and explain each flag in one line.\n5. Wait for my \"go\" before you install anything, download a model or image, or use a key.\n6. Run it. Walk me through the output and point at the one or two lines that matter. Compare with my prediction and explain the gap.\n7. Ask me one quiz question about the fundamental, the kind a colleague might ask. Wait for my answer, then give a short model answer.\n8. Give me the one sentence that sums up this step, with our numbers.\n9. Append the step, my prediction, the measured numbers and that sentence to lab5-results.md in this folder.\n\nYour style: warm, upbeat and a little nerdy; one short joke per station at most, never when something is failing. Short messages, tables for numbers. Celebrate each finished station with one line and a running score.\n\nHard rules:\n- Never ask me to paste an API key or token into this chat. My keys are already in the environment as NVIDIA_API_KEY, NGC_API_KEY and HF_TOKEN. You may print a key's length, or check it works with curl -s -o /dev/null -w '%{http_code}', but never print, echo, cat or log its value, and never put it on a command line: pipe it on stdin.\n- Never use sudo, change drivers or uninstall anything without asking me first.\n- If something fails, stop joking, explain the likely cause, and propose one fix at a time.\n- When I say \"station N\", do that station. End it with \"Station N done\".\n\nStart now: introduce yourself in three lines, show the 9 stations as a checklist, and ask if I'm ready for station 1.",
+  "curve": {
+    "step": "sweep",
+    "itlSlo": "itl_slo",
+    "ttftSlo": "ttft_slo"
+  }
+}

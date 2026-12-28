@@ -1,0 +1,177 @@
+# Learning route review
+
+Independent reviews of the learning route: `content/guide.json`, the Start here page, the lab header cards, the pointers and Explain it back. Each round had two reviewers who saw the code, the content and screenshots, but not each other's findings. Severity: **high** teaches something wrong, crashes, loses data or blocks the learner; **medium** is wrong in a plausible case, misleading, or a missing test for core logic; **low** is polish.
+
+## Round 1
+
+### Code
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| C1 | high | Lab 5 could never count as done. A station marked done by hand counted on the station header but not on the route, and the clean-up step wasn't optional, so Start stayed on "Continue with Lab 5" forever. | `Notebook.Done` counts a step whose station you marked done. Marking a station raises `ProgressChanged`. Lab 5's clean-up and Lab 9's delete steps are optional. Tests: `A_station_marked_done_counts_for_all_its_steps`, `Lab_5_and_Lab_9_clean_up_steps_dont_hold_their_lab_open`. |
+| C2 | medium | report.md kept the explain-it-back answers from when the report was built, not the ones you edited afterwards. | `ReportView.Markdown()` reads the answers at export time, for both Copy and Save. Test: `Report_md_has_your_answer_as_it_is_now…`. |
+| C3 | medium | Setup reports a missing GPU, Docker or key as Info, and the needs list showed that as a neutral "·". | Info now counts as missing. Test: `Setup_rows_map_to_need_states_and_info_means_missing`. |
+| C4 | medium | `"needs": null` passed the checker and crashed the lab page. | `GuideLoader.Parse` turns null lists into empty ones. `guidecheck.py` rejects null lists. Test: `Null_lists_read_as_empty_and_the_card_builds`. |
+| C5 | medium | No tests for the gate inside a lab page, need states, marked stations or the Start page's main button. | Added `RouteStateTests.cs` (12 tests): need states and their notes, progress, nulls, the gate in a real lab page, report.md and focus, and the Start button. |
+| C6 | low | Setting the key in Lab 1's keys step didn't update the needs. | The NVIDIA key need follows the key state directly. The card repaints on `KeysChanged`. |
+| C7 | low | After Lab 1 was done, a problem that only blocks Lab 1 still opened the app on Setup and led the Start page. | Setup decides the first page, and leads on Start, only while Lab 1 isn't done. Test: `The_main_button_continues_the_first_unfinished_lab…`. |
+| C8 | low | A run finishing while you typed an answer took the focus away. | The report keeps its lead panel in place when it rebuilds. The panel itself rebuilds only when its state changes. Covered by the report.md test. |
+| C9 | low | The folded panel's width depended on how you got there. | Stretch is set when it leads the report. |
+| C10 | low | "You'll be able to explain" appeared twice on each card. | The heading is now "Outcome". |
+| C11 | low | "Your run" numbers didn't match the report's format. | `Route.FormatValue`: ×2.31, 62.5%, whole counts. |
+| C12 | low | The Start page re-read every notebook for every card and on every hover, even when hidden. | One read per lab per build. It rebuilds only when shown. The next lab is computed once. |
+| C13 | low | At the smallest window the map squeezed its descriptions. | The chips wrap within 300 px. |
+| C14 | low | The questions gated the report before any result existed, and a skip was permanent. | The gate opens with the first result. A skip before the lab is finished asks once more when it is. Tests: `Before_any_result…`, `With_results…`, `A_skip_before_the_lab_is_finished…`. |
+| C15 | low | A needed step that ran and failed said "not run yet". | It says it failed. Test: `A_step_that_failed_says_so…`. |
+
+### Content and screens
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| T1 | high | Lab 3 r2 gave the wrong main reason the hit rate falls below "fits ÷ 16". vLLM shares the prefix blocks of running requests. | The answer and Lab 3's step 4 text now give the real reasons: the 4,000 ÷ 4,400 ≈ 91% ceiling, first-use misses in a 48-request run, and a little room taken by requests in flight. The prediction hint matches. |
+| T2 | high | Lab 5 r2 ("several times the floor", "dominated by fixed costs") contradicted the lab's own numbers: 1.6–2.4× the floor, about 1 ms of fixed cost. | The question and answer split the gap into reads below peak bandwidth and fixed costs. The same claim is fixed in Lab 5's tile, `dmon` text, the one-sentence summary and "can't conclude", and in Lab 2's `floor-small` text. |
+| T3 | medium | Lab 2 r1 blamed the whole gap above the floor on fixed costs. | It now names both parts, which r3's line separates. |
+| T4 | medium | Lab 8 r2 presented the mocker's 256-request cap as the reason the ranking flips. | It now says the cap is a setting, not physics, and gives the physics from step 4. |
+| T5 | medium | Lab 7's outcome said "the ratio transfers". | The mechanism and hit rates carry over; the milliseconds and the size of the gap don't. Fixed in Lab 7's "can't conclude" too. |
+| T6 | medium | The map's router row said a Kubernetes Service picks a copy per request. | Per connection for a Service, per request for Dynamo's router. |
+| T7 | medium | Lab 5 was labelled "Partly real", but nothing in it is simulated. | Lab 5 is "measured". |
+| T8 | medium | Lab 3 r3 was ambiguous: with one shared prefix, round-robin barely hurts. | The question names step 4's 16 prefixes, and the answer notes the one-prefix case. |
+| T9 | medium | Lab 3 r1 conflated prefill work with the TTFT ratio. | It now separates the work (about a tenth) from the TTFT ratio (fixed costs, queueing). |
+| T10 | medium | "Setup first: 1 thing to fix before Lab 1" led the Start page after Lab 1 was done. | See C7. The button reads "Setup first: N to fix". |
+| T11 | medium | Needs that Setup hadn't checked counted as missing on the Start cards, and uv and AIPerf read "not checked" after Lab 1 had installed them. | The cards count only missing needs and list unchecked ones apart. The uv and AIPerf needs name Lab 1's install steps, which settle them. |
+| T12 | medium | The question gate appeared before any step had run. | See C14. |
+| T13 | low | Lab 5's outcome blamed the NIM for the driver refusal. | The container runtime refuses the image; the NIM refuses when no profile fits. |
+| T14 | low | Lab 6 r1 said a prefill "pauses" decoding, and missed the idle prefill pool for chat. | Both fixed. |
+| T15 | low | Lab 5 r3's knee definition didn't match the lab's, which is TTFT only. | The answer matches the lab and points at the report's best goodput. |
+| T16 | low | Lab 7 r3 relied on optional steps without saying so. | The question says so. |
+| T17 | low | Lab 9 r3's substance was only behind the gate. | Lab 9's scale step now says it after the run. |
+| T18 | low | Lab 5's Hugging Face token need isn't one (Qwen isn't gated). Lab 1's key "why" named the wrong host. | The need is dropped, and the host is now integrate.api.nvidia.com. |
+| T19 | low | The scale stage's summary left out routing. Lab 9 referred to Lab 7, which comes later on the route. | Both reworded. |
+| T20 | low | The intro said you'd "test" TP and KV routing, which are only predicted and simulated. | Reworded. |
+| T21 | low | Predicted and simulated shared a colour, and "Partly real" used the amber of missing needs. | Each realness has its own colour. |
+| T22 | low | The map pins missed AIPerf for Labs 2, 4 and 8, and put Lab 9 on the NIM container, which doesn't run there. | Fixed. |
+| T23 | low | The lab card repeated the "where" tag, and showed "Before you start" on a finished lab. | The "where" pill is off the lab card, and a finished lab says "What it needed". |
+| T24 | low | Labs 2–4 said "The artifact wrote this lab". Lab 5's sizes read 11 and 13 GB. | "This lab was first written for…". Sizes read "about 11 GB to download, 13 GB on disk". |
+
+Not changed: a lab finished before the questions existed (Lab 1) still asks them before its report, as designed; one click skips them. Lab 8 stays "Simulated" though its first half is AIConfigurator's predictions; its card says so.
+
+## Round 2
+
+Round 1's fixes: 12 of the 15 code fixes and 21 of the 24 content fixes held. The rest were partial; they're the "left over" rows below.
+
+### Code
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R2-C1 | high | If the Report tab was showing when a lab's first result arrived (or when the lab was finished after a skip), the app reported an error and the tab stayed blank until restart. The questions panel was still in the report's list when it moved into its own scroll view. | Setting `ReportView.Lead` takes the old panel out of the report at once. Test: `The_first_result_arriving_while_the_report_shows…`, which covers both transitions and checks that no unhandled exception was raised. |
+| R2-C2 | medium | If Setup recorded uv or AIPerf as missing before Lab 1 installed them, Labs 2–9 kept saying so for the rest of the session. | A providing step that succeeded after Setup's check settles the need. Test: `A_providing_step_newer_than_Setups_check…`. |
+| R2-C3 | medium | Tests were missing for gate changes on an open page, stale Setup rows, `FormatValue`, the first page and the time-tag filter. | All added (19 new tests). `MainWindow.FirstPage` and `LabView.IsTimeTag` are now separate so they can be tested. |
+| R2-C4 | low | Typing the last answer to re-asked questions opened the report without "Compare" being clicked. | The re-ask holds until you open the report. Answering everything while the report is already open settles an earlier skip. |
+| R2-C5 | low | A server starting counted as a result, so the questions gated a report with nothing in it. | Service steps no longer count. Test: `A_server_starting_isnt_a_result`. |
+| R2-C6 | low | "Your run" didn't use the report's own formats (×2.31 against ×2.3, 62.5% against 62%). | `ReportView.Formatted` uses the tile's format or the sentence's `{=name:fmt}`. Test: `Your_run_is_formatted_as_the_report_prints_it`. |
+| R2-C7 | low | A long Setup note squeezed the lab card's Outcome column at 1100 px. | The needs column is capped at 380 px and its notes wrap. |
+| R2-C8 | low | With WSL down, the NVIDIA key need said "not set". | The key state counts only when the key check reached Ubuntu. Test added. |
+| R2-C9 | low | A step you stopped read as "ran but failed". | Runs record `Stopped`, and the need says "stopped before it finished". Test added. |
+| R2-C10 | low | A null text field (a stage title, say) got past `GuideLoader.Parse` and crashed startup. | Every text field reads a null as empty. Test added. |
+
+### Content and screens
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R2-T1 | medium | Lab 4 r2 and the report said the 1.7B's speculative step is expensive because of fixed overheads. Lab 2's own fit puts those at about 9% of a step. | Both now give the real reason: the head is big next to the model, with three draft passes of 0.25 GiB against 3.2 GiB, each with its own fixed costs. |
+| R2-T2 | medium | T2, left over: five Lab 5 texts still put the gap above the floor down to fixed costs alone. | All five now split it about half and half (reads at 70–80% of peak, about 1 ms fixed) and point to Lab 2's line, which separates the two. |
+| R2-T3 | medium | Lab 3 r2 said first-use misses cost "about a third" of the hit rate. An LRU simulation gives a few points. | Reworded, in line with the prediction hint. |
+| R2-T4 | medium | Lab 5 defined the knee two ways: TTFT only (tile, r3) against both targets (station 9's curve). | r3 uses both targets and says TTFT breaks first. The tile says the curve also checks ITL. |
+| R2-T5 | medium | Lab 3 r3 implied round-robin copies hit less than one server does. | Each copy hits about as well as step 4's server; four times the memory buys almost no hits. |
+| R2-T6 | medium | One WSL failure showed five ways: a green chip, "1 to fix", "not checked", "Setup checks them" and "everything in place". | A key check that reaches Ubuntu re-runs Setup's local checks when their last word was a WSL failure. While WSL is down, Start's cards say "Setup couldn't reach Ubuntu at its last check: open Setup and press Check again". The needs' notes say the same. |
+| R2-T7 | medium | T10, left over: the lab banner said "before Lab 1" on a finished Lab 1. | `ReadyReport.Headline(lab1Done)`: after Lab 1 it says "N things to fix" or "Ready", and drops the stale "install the bench". Test added. |
+| R2-T8 | low | Lab 6's section intro still said a prefill "pauses" decoding. Lab 8 step 10 credited the 256-request cap to step 4's physics. Lab 7 overclaimed that the hit rates carry over. Lab 9 said a NIMService makes an autoscaler. | All reworded. |
+| R2-T9 | low | Lab 2 r2 left out preemption. Lab 5 r1 left out minor-version compatibility. Lab 2's sweep pointer named a number the report doesn't show. | Added, and the pointer says how to get it. |
+| R2-T10 | low | Lab 5's key step still required the Hugging Face token and showed "Token refused" when none was set. | It checks the token only when one is set, says it's optional for this lab, and explains the new `if` chips. Tested in WSL. |
+| R2-T11 | low | A failed check showed as an amber ○ beside a red ✕ banner. Two buttons, "Open setup" and "Open Setup →", did the same thing. | Failed needs show a red ✕, and both buttons read "Open Setup →". |
+| R2-T12 | low | The empty report's only primary button was "Save report.md", and a GPU lab said "nothing sent". | Save is primary only when there's something to save. The empty card reads "No benchmark runs yet." |
+| R2-T13 | low | Lab 5's most prominent button sent you to Observe before any server ran. | It's a plain button: "Watch station 6's server in Observe →". |
+| R2-T14 | low | Lab 5's disk step still said "13 GB". | "About 11 GB (13 GB on disk)". |
+
+## Round 3
+
+This round covered the docs (the quickstart, the tour pages and their screenshots) and the tool that takes the screenshots, `tools/docshots/make_shots.py`. It found 1 high, 17 medium and 23 low. Every high and medium is fixed below. Lows are fixed except where noted.
+
+### The screenshot tool
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R3-C1 | medium | The scrub and its re-check read only some extensions, as UTF-8. Lab 4's `.prom` files kept `/home/<user>`. | Every file except pictures and archives is scrubbed and re-checked as bytes (`surrogateescape`, so line endings and odd bytes survive). The re-check also looks for key shapes and this PC's name. |
+| R3-C2 | medium | A part scrolled out of view was boxed where it would be, outside its scroll area. | `TourTargets.BoxOf` clips each box to what's on screen. The walkthrough and the layout file share it. |
+| R3-C3 | medium | A `--pin`, `--replay` or `--calc` that wasn't applied still exited 0, so a typo published a picture without it. | Each reports what it couldn't do; the snapshot exits 2 and names it. `--calc step:` takes only real step names. A mark outside the picture is an error. |
+| R3-C4 | medium | The header's chips depended on how fast WSL answered, so pictures disagreed. | The snapshot waits (up to 30 s) for the first key check. |
+| R3-C5 | medium | Replaying a server step's log marked the server ready and saved a fake run. | Replay shows bubbles and the console only: no ready state, no run, no save. It also picks the newest run that kept its console. |
+| R3-C6 | medium | User names came from the default distro, failed silently, and names under 3 letters weren't scrubbed at all. | `whoami` asks the app's distro and warns when it can't. Any `/home/<name>` and `Users\<name>` is replaced, whatever the name. The profile folder's name is added. |
+| R3-C7 | medium | Observe's pictures connected Live when anything answered on port 8000, so a server's model path could reach a picture. | Pictures of Observe use the simulator unless `--observe start…` is asked for, and they no longer write to the runs. |
+| R3-C8 | low | A user name that's an ordinary word (`max`) replaced every such word. | Ordinary words and short names are scrubbed in paths only. |
+| R3-C9 | low | Scrubbing rewrote line endings. | Files are read and written as bytes. |
+| R3-C11 | low | The harness's `/tmp/il-v/…` folders showed in the console. | They're rewritten to `runs/`. |
+
+### Docs and screenshots
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R3-D1 | high | The quickstart never said to get the code. | "Get the code and start": `git clone`, `cd`, `.\start-labs.cmd`. The README too. |
+| R3-D2 | medium | No restart, no Linux user, no fix for a missing `nvidia-smi`. | All three, plus the Windows driver as its own row. |
+| R3-D3 | medium | "Turn Setup green" can't happen before Lab 1. | "Check Setup": the amber verdict is expected; press **Start Lab 1 →**. |
+| R3-D4 | medium | "Never paste a key into the app" contradicted Lab 1's **Set keys…**. | It explains both ways, in the quickstart, README and getting-started. |
+| R3-D5 | medium | "A number means in progress" was wrong. | Steps done are under each lab. |
+| R3-D6 | medium | App-map labels covered the sidebar text they explain. | Labels sit beside their boxes. |
+| R3-D7 | medium | Observe's picture lit "4" while 16 agents ran. | Pictures pick the count through the view (`RunAgents`). |
+| R3-D8 | medium | The caption said a queue forms; the picture showed it draining. | The snapshot waits until requests queue. |
+| R3-D9 | medium | Mark 4 called a physics section "predicted against measured". | "The physics, checked", and the page says where your guesses are. |
+| R3-D10 | medium | The Calculator page described Guess first as Recall. | Recall hides the formula: you rebuild it, then estimate. |
+| R3-D11 | medium | The README's first lab picture showed a locked step with a warning. | `--ready serve-small` shows the server step as up in the picture; nothing runs. |
+| R3-D12 | medium | The tagline said everything is measured on your GPU. | "Measured where one GPU can show it, predicted or simulated where it can't." |
+| R3-D13–15 | low | Labels over chips and headings; the Keys group cut off. | Moved; the Setup picture is taller. |
+| R3-D16 | low | "Your answers stay with the report" next to "0 of 3 answered". | The picture's copy of the runs has three answers. |
+| R3-D18 | low | Observe's page said its numbers came from `/metrics` beside a simulated picture. | "(here, from the simulator)". |
+| R3-D19 | low | The Calculator page had no caveat. | "First estimates". |
+| R3-D20 | low | Lab 1 said "several times" the floor beside a 25× gap, and assumed an H100. | "If it ran on an H100… often tens of times". |
+| R3-D21–26 | low | No `make_lab1.py`; a button name; build first; links; jargon; "8 GB" twice. | All fixed. |
+
+## Round 4
+
+This round covered what was new since round 3: the walkthrough engine, Observe's record, replay and narration, the snapshot options, the screenshot scrub and the newcomer docs. It found 0 high, 9 medium and 11 low. Nothing crashed, lost data or wrote a key or personal data into a repo file.
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R4-M1 | medium | A tour stayed on screen after the sidebar opened another page. | Opening another page ends the tour, unless the tour opened it. Test: `A_tour_ends_when_the_sidebar_opens_another_page`. |
+| R4-M2 | medium | A narration card vanished when a tour started over it, or when you left Observe and came back, while the replay still waited on it. | The card comes back when the tour ends and when Observe is shown again. Tests: `A_narration_card_comes_back_when_a_tour_over_it_ends`, `…_with_its_page`. |
+| R4-M3 | medium | Back from the lab tour's last stop did nothing for 16 s, then jumped to stop 2. | Back first puts the page where that stop expects it: the earlier stops' last tab, scroll, page and Calculator step. Tests: `Back_from_the_report_stop_lands_on_the_run_tab_quickly`, `TourRestoringTests`. |
+| R4-M4 | medium | Exit code 2 didn't cover `--tour` or `--observe`. | A stop that doesn't exist, a malformed value, a replay that has fewer cards, or an Observe step that never connected all exit 2. Test: `A_stop_that_does_not_exist_is_refused`. |
+| R4-M5 | medium | The Observe tour said each agent makes three chat requests. | Two: plan and answer, with the tool in between. |
+| R4-M6 | medium | The Observe page said the queue forms once the KV cache is nearly full; the replay shows 7 waiting at 44%. | It now says the token budget, not memory, held them back. The "Queue and batch" stop names both limits. |
+| R4-M7 | medium | The batching card said each agent slows only a little, beside an ITL eight times the single-user one. Some cards stated one card's numbers as facts for any server. | The card says each agent slows, partly from prefill sharing the steps. The numbers are given as an example: Qwen3-0.6B on an RTX 3070. |
+| R4-M8 | medium | The screenshot scrub turned `Users\John Smith` into `Users\you Smith`. | Known names are replaced whole first; the path rules are case-insensitive, accept JSON's escaped slashes, and only match after a drive or a slash. Tests: `tools/docshots/test_make_shots.py`. |
+| R4-M9 | medium | No tests for the tour engine or the scrub. | `TourBehaviourTests` drives the real window headless; the scrub has seven unit tests. |
+| R4-L1 | low | During a tour, a focused slider lost its arrow keys and Esc closed the tour while typing. | Controls that use the arrows keep them; a text box keeps Esc too. Test added. |
+| R4-L5 | low | A recording would keep a model's local path. | Sessions record the model's name (`Scrub.Model`). Test added. |
+| R4-L8 | low | `--checks` saved Setup's report in a read-only snapshot. | It doesn't save. |
+| R4-L9 | low | The walkthrough picture explained queueing over an idle engine. | It's taken over the replay, held at the moment a queue forms. |
+| R4-L10, L11 | low | Small overclaims: every card pauses, commands run "exactly as shown", the rest of Lab 1 is hosted, keys never on a command line. | Reworded to match the app. |
+| R4-L2–L4, L6, L7 | low | A card for a part that isn't drawn would sit top-left (no shipped cue does that); the spotlight redraws while idle; two cue events could cross; skipped session lines aren't reported; unknown names fail open. | Left for later; L7's case and slash gaps are closed by the M8 fix. |
+
+## Round 5
+
+This round checked the round-4 fixes and looked for regressions. It found 0 high, 1 medium and 11 low. All 18 docs shots rendered with exit code 0, and the scrubbed runs copy was clean.
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R5-1 | medium | Back from the lab tour's last stop still took about 4 s on a fresh install, under the old stop's card, and a key pressed meanwhile counted from the old stop (Next could close the tour). | Back and Next count from the stop being moved to; the old card is dimmed and inert while the tour moves; a stop whose part isn't on the page at all is skipped after about 0.4 s instead of 1.4 s. Tests: Back lands in under 3 s; Next during Back's move keeps the tour. |
+| R5-3 | low | `--tour n` exited 0 when stop n's part wasn't on the page, and the picture showed another stop. | Exit 2, naming the stop shown instead. |
+| R5-4 | low | `--observe` accepted unknown values, and a `start` whose server never went live. | Both exit 2. |
+| R5-5 | low | The scrub rewrote `/home/vllm` (a NIM's service account) and `/api/users/x` in URLs. | Service accounts stay; lowercase `users` counts only after a drive letter. Tests added. |
+| R5-7 | low | The README said keys are never written to a file. | It names the one file **Set keys…** writes, readable only by you. |
+| R5-9 | low | Gaps in the tour tests. | The Back test has a time limit; tests for a quick Next and for Escape in a text box. |
+| R5-10 | low | `--tour x` reported "stop -1". | "not a stop number". |
+| R5-11 | low | A replay of 16 agents lit the "4" button. | A replay lights its own run's count. |
+| R5-12 | low | Setup's "Your keys" stop had nothing to frame before the first checks finished. | The Keys group is shown, "not checked yet", from the start. |
+| R5-2, R5-6, R5-8 | low | Back can't return to a tour's own page after a `nav` stop (no shipped tour uses one); rare path forms the scrub misses (none occur in the runs); a vertical list keeps both arrow keys. | Left for later. |
+
+Also in this round: Lab 2 has a memory bus width value (it was fixed at the RTX 3070's 256 bits), so on another card its bandwidth and decode floor come out right; the README says the labs are tested on an RTX 3070 and which two values to change on another card.

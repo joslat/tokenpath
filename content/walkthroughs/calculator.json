@@ -1,0 +1,63 @@
+{
+  "page": "calculator",
+  "title": "Calculator",
+  "steps": [
+    {
+      "target": "HandPicture",
+      "title": "Inference on one hand",
+      "text": "Each finger is one question a sizing answer must cover, each segment one formula with its live value. The palm holds the answer.",
+      "do": "calc:home",
+      "place": "right"
+    },
+    {
+      "target": ["ExploreButton", "ClearProgressButton"],
+      "title": "Explore or Recall",
+      "text": "Explore shows every formula. Recall hides them: rebuild each one from its pieces, then estimate.",
+      "place": "below"
+    },
+    {
+      "target": "TaskList",
+      "title": "One task at a time",
+      "text": "From \"does it fit?\" to \"what does it cost?\": each task walks the formulas it needs, in order.",
+      "place": "left"
+    },
+    {
+      "target": "PresetBox",
+      "title": "Scenarios",
+      "text": "Load an example to start from. The numbers in them are practice values: replace them with your measurements.",
+      "place": "below"
+    },
+    {
+      "target": "StepList",
+      "title": "The steps",
+      "text": "The task's formulas, each with its live value. Click one to open it.",
+      "do": "calc:step:Copies",
+      "waitMs": 200,
+      "place": "right"
+    },
+    {
+      "target": "TourCalcInputs",
+      "title": "Your numbers",
+      "text": "Slide or type. Lab 5 can send in the requests per second one copy actually held.",
+      "place": "below"
+    },
+    {
+      "target": "Picture",
+      "title": "The formula, drawn",
+      "text": "Here, the peak load poured into buckets the size of one copy. Change a number and watch it refill.",
+      "place": "right"
+    },
+    {
+      "target": "TourCalcFormula",
+      "title": "The answer",
+      "text": "Written as the formula, so you can say it out loud.",
+      "place": "below"
+    },
+    {
+      "target": "TourCalcNotes",
+      "title": "Say it",
+      "text": "The idea, the arithmetic to do in your head, a units check, the trap, and the sentence that sums it up.",
+      "place": "left"
+    }
+  ]
+}

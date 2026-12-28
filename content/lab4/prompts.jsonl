@@ -1,0 +1,16 @@
+{"text": "Write a Python function that returns the n-th Fibonacci number iteratively, with a docstring and type hints."}
+{"text": "Write a Python function that checks whether a string is a palindrome, ignoring case and punctuation. Include three tests."}
+{"text": "Implement binary search in Python and explain each line with a comment."}
+{"text": "Write a SQL query that returns the ten customers with the highest total order value, given tables customers(id, name) and orders(id, customer_id, amount)."}
+{"text": "Write a bash script that finds every .log file older than seven days under /var/log and deletes it, printing each name first."}
+{"text": "Write a C# method that reads a CSV file and returns the sum of its second column, skipping the header."}
+{"text": "Write a JavaScript function that debounces another function, with an explanation of when to use it."}
+{"text": "Convert this loop to a list comprehension and explain the difference: result = []\nfor x in range(20):\n    if x % 3 == 0:\n        result.append(x * x)"}
+{"text": "Explain what a hash table is, how collisions are handled, and what the average cost of a lookup is."}
+{"text": "Explain the difference between a process and a thread, with one example of when to use each."}
+{"text": "Explain how HTTPS protects a request between a browser and a server, step by step."}
+{"text": "Summarise the causes of the First World War in five short paragraphs."}
+{"text": "Explain photosynthesis to a twelve-year-old."}
+{"text": "Write a polite email to a colleague asking them to review a pull request by Friday."}
+{"text": "List ten tips for writing clear technical documentation, each with one sentence of explanation."}
+{"text": "Describe how a car engine works, from the fuel injection to the wheels turning."}

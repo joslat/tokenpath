@@ -1,0 +1,205 @@
+using InferenceLabs.Observatory.Model;
+
+namespace InferenceLabs.Observatory.Narration;
+
+/// <summary>
+/// Reads the hub each tick, works out the values and events a narration file can use, and returns the cues whose
+/// rule fired, filled with the numbers of the moment. A cue fires when its condition becomes true (it was false on the
+/// tick before, or it is the first tick); <c>once</c> cues fire at most once per run. Not thread-safe: one caller.
+/// </summary>
+public sealed class Narrator
+{
+    readonly NarrationScript _script;
+    readonly bool[] _was, _fired;
+    readonly Dictionary<string, double> _values = new(StringComparer.Ordinal);
+    readonly HashSet<string> _events = new(StringComparer.Ordinal);
+    int _batch = -1, _sent, _firstTokens, _tools, _finished;
+    bool _running;
+    double _preemptBase = double.NaN;
+
+    public Narrator(NarrationScript script)
+    {
+        _script = script;
+        _was = new bool[script.Cues.Count];
+        _fired = new bool[script.Cues.Count];
+    }
+
+    public NarrationScript Script => _script;
+
+    /// <summary>The values read on the last tick (for tests and the host's debugging).</summary>
+    public IReadOnlyDictionary<string, double> Values => _values;
+    public IReadOnlySet<string> EventsThisTick => _events;
+
+    /// <summary>Start over from what the hub shows now: nothing that already happened fires.</summary>
+    public void Reset(ObservatoryHub hub)
+    {
+        var p = hub.Progress();
+        _batch = p.BatchId; _running = p.Running;
+        _sent = p.Sent; _firstTokens = p.FirstTokens; _tools = p.ToolsStarted; _finished = p.AgentsFinished;
+        _preemptBase = hub.Metrics?.Preemptions ?? double.NaN;
+        Array.Clear(_was);
+        Array.Clear(_fired);
+    }
+
+    /// <summary>Read the hub; returns the cues that fired on this tick, in file order.</summary>
+    public IReadOnlyList<ObserveCue> Evaluate(ObservatoryHub hub)
+    {
+        Read(hub);
+        List<ObserveCue>? fired = null;
+        for (int i = 0; i < _script.Cues.Count; i++)
+        {
+            var cue = _script.Cues[i];
+            bool now = cue.When.Evaluate(_values, _events);
+            bool rising = now && !_was[i];
+            _was[i] = now;
+            if (!rising || (cue.Once && _fired[i])) continue;
+            _fired[i] = true;
+            (fired ??= []).Add(new ObserveCue(cue.Id, cue.Target, cue.Title.Fill(_values), cue.Text.Fill(_values), cue.Pause));
+        }
+        return fired ?? (IReadOnlyList<ObserveCue>)[];
+    }
+
+    void Read(ObservatoryHub hub)
+    {
+        _events.Clear();
+        var p = hub.Progress();
+        if (p.BatchId != _batch)
+        {
+            // A new run: every cue may teach again, and the counters start over.
+            if (p.BatchId > 0) _events.Add("batch_started");
+            _batch = p.BatchId;
+            _sent = _firstTokens = _tools = _finished = 0;
+            _running = p.BatchId > 0;          // it ran since the last tick, even if it is over already
+            _preemptBase = hub.Metrics?.Preemptions ?? double.NaN;
+            Array.Clear(_fired);
+        }
+        if (p.Sent > 0 && _sent == 0) _events.Add("first_request");
+        if (p.FirstTokens > 0 && _firstTokens == 0) _events.Add("first_token");
+        if (p.ToolsStarted > _tools) _events.Add("tool_started");
+        if (p.AgentsFinished > _finished) _events.Add("agent_finished");
+        if (_running && !p.Running) _events.Add("batch_finished");
+        _sent = p.Sent; _firstTokens = p.FirstTokens; _tools = p.ToolsStarted; _finished = p.AgentsFinished; _running = p.Running;
+
+        var m = hub.Metrics;
+        var w = hub.Window;
+        double now = hub.Now;
+        _values["running"] = m?.Running ?? double.NaN;
+        _values["waiting"] = m?.Waiting ?? double.NaN;
+        _values["kv"] = m?.KvUsage is double kv ? kv * 100 : double.NaN;
+        _values["hit"] = (w?.PrefixHitRate ?? m?.PrefixHitRateGauge) is double h ? h * 100 : double.NaN;
+        _values["tokps"] = w?.GenerationTokensPerSecond ?? double.NaN;
+        _values["inflight"] = hub.InFlight;
+        if (double.IsNaN(_preemptBase) && m?.Preemptions is double first) _preemptBase = first;
+        _values["preemptions"] = m?.Preemptions is double pre && !double.IsNaN(_preemptBase) ? Math.Max(0, pre - _preemptBase) : double.NaN;
+        _values["itl_ms"] = (w?.ItlMean ?? hub.LastItlMean) is double itl ? itl * 1000 : double.NaN;
+        _values["ttft_ms"] = hub.LastClientTtft is double ttft ? ttft * 1000 : double.NaN;
+        _values["tool_ms"] = hub.ToolPause.TotalMilliseconds;
+
+        int agents, done = 0, tool = 0, waiting = 0;
+        double qp = 0, dec = 0, tl = 0, batchS = double.NaN;
+        lock (hub.Sync)
+        {
+            var lanes = hub.Lanes;
+            agents = lanes.Count;
+            foreach (var l in lanes)
+            {
+                switch (l.Status)
+                {
+                    case LaneStatus.Done: done++; break;
+                    case LaneStatus.RunningTool: tool++; tl += now - (l.ToolStartedAt ?? now); break;
+                    case LaneStatus.WaitingFirstToken: waiting++; qp += now - l.CallStartedAt; break;
+                    case LaneStatus.Streaming: qp += (l.FirstTokenAt ?? now) - l.CallStartedAt; dec += now - (l.FirstTokenAt ?? now); break;
+                }
+                foreach (var s in l.Spans)
+                    switch (s.Kind)
+                    {
+                        case SpanKind.QueuePrefill: qp += s.Duration; break;
+                        case SpanKind.Decode: dec += s.Duration; break;
+                        default: tl += s.Duration; break;
+                    }
+            }
+            if (agents > 0) batchS = (hub.BatchFinishedAt ?? now) - hub.BatchStartedAt;
+        }
+        double total = qp + dec + tl;
+        _values["agents"] = agents;
+        _values["lanes_done"] = done;
+        _values["lanes_tool"] = tool;
+        _values["lanes_waiting"] = waiting;
+        _values["batch_s"] = batchS;
+        _values["queue_pct"] = total > 0 ? qp / total * 100 : double.NaN;
+        _values["decode_pct"] = total > 0 ? dec / total * 100 : double.NaN;
+        _values["tool_pct"] = total > 0 ? tl / total * 100 : double.NaN;
+    }
+}
+
+/// <summary>
+/// Which cue shows, and for how long. A pausing cue (in a replay) shows at once and holds until the user continues;
+/// the others show for a while (longer for more words) and give way to the next. Not thread-safe: the controller
+/// calls it under its narration lock.
+/// </summary>
+internal sealed class CueDirector
+{
+    /// <summary>A cue shows at least this long before the next non-pausing one replaces it (wall seconds).</summary>
+    public const double MinShow = 2.5;
+
+    readonly List<ObserveCue> _queue = [];
+    double _shownAt;
+
+    public ObserveCue? Current { get; private set; }
+    /// <summary>The current cue holds the replay until <see cref="Continue"/>.</summary>
+    public bool Holding { get; private set; }
+
+    public static double ShowFor(ObserveCue cue)
+    {
+        int words = (cue.Title + " " + cue.Text).Split(' ', StringSplitOptions.RemoveEmptyEntries).Length;
+        return Math.Clamp(words * 0.33, 6, 15);
+    }
+
+    public void Add(ObserveCue cue)
+    {
+        _queue.Add(cue);
+        // Live runs are fast: don't let stale explanations pile up.
+        while (_queue.Count > 4 && _queue.FindIndex(c => !c.Pause) is int i and >= 0) _queue.RemoveAt(i);
+    }
+
+    /// <summary>Advance; returns true when <see cref="Current"/> changed (show it, or hide when it became null).</summary>
+    /// <param name="canPause">A replay is playing: pausing cues hold it. Otherwise every cue comes with Pause false.</param>
+    public bool Tick(double wall, bool canPause)
+    {
+        if (Holding) return false;
+        int pausing = canPause ? _queue.FindIndex(c => c.Pause) : -1;
+        if (Current is not null && wall - _shownAt < MinShow && pausing < 0) return false;
+        if (_queue.Count > 0)
+        {
+            int take = pausing >= 0 ? pausing : 0;
+            var next = _queue[take];
+            _queue.RemoveAt(take);
+            Current = canPause ? next : next with { Pause = false };
+            Holding = Current.Pause;
+            _shownAt = wall;
+            return true;
+        }
+        if (Current is not null && wall - _shownAt >= ShowFor(Current))
+        {
+            Current = null;
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>The user read the card: let go of it. True when something was shown.</summary>
+    public bool Continue()
+    {
+        if (Current is null) return false;
+        Current = null;
+        Holding = false;
+        return true;
+    }
+
+    public void Clear()
+    {
+        _queue.Clear();
+        Current = null;
+        Holding = false;
+    }
+}

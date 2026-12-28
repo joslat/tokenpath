@@ -1,0 +1,77 @@
+{
+  "page": "lab",
+  "title": "A lab",
+  "steps": [
+    {
+      "target": ["TourTabRun", "TourTabGlossary"],
+      "title": "Run · Report · Glossary",
+      "text": "The steps, your report, and every term this lab uses.",
+      "do": "tab:run",
+      "place": "below"
+    },
+    {
+      "target": "TourPredictFirst",
+      "title": "Predict first",
+      "text": "When it's on, every measured step asks for your guess before it runs. The report puts it beside the measurement.",
+      "place": "below"
+    },
+    {
+      "target": "TourIntro",
+      "title": "Why this lab",
+      "text": "Words in green explain themselves on hover.",
+      "place": "below"
+    },
+    {
+      "target": "TourGuideCard",
+      "title": "What it teaches and needs",
+      "text": "Its time, what's real in it, what you'll be able to explain, and a ✓ for each thing it needs from Setup or earlier labs.",
+      "place": "below"
+    },
+    {
+      "target": "TourParams",
+      "title": "Parameters",
+      "text": "Model names, ports and sizes, filled into the commands below in yellow. Change one and every command follows.",
+      "place": "above"
+    },
+    {
+      "target": "TourPredict_{step}",
+      "title": "Your prediction",
+      "text": "Write a number or a range. The hint gives you the arithmetic.",
+      "do": "scroll:{step}",
+      "waitMs": 150,
+      "place": "left"
+    },
+    {
+      "target": "TourCommand_{step}",
+      "title": "Read before you run",
+      "text": "Every part of the command is a chip. Hover one to see what it does; click it to pin the explanation.",
+      "place": "right"
+    },
+    {
+      "target": "TourRunBar_{step}",
+      "title": "Run it",
+      "text": "It runs in Ubuntu as shown, inside the wrapper under \"What the app runs around this command\". A step that needs a server or an earlier step stays locked and says why.",
+      "place": "above"
+    },
+    {
+      "target": "TourConsole_{step}",
+      "title": "Live output",
+      "text": "Streamed as it happens.",
+      "place": "right"
+    },
+    {
+      "target": "TourBubbles_{step}",
+      "title": "Bubbles",
+      "text": "They point at the lines that matter as they arrive. Click one to jump to its line.",
+      "place": "left"
+    },
+    {
+      "target": ["TourReportHead", "TourRecall"],
+      "title": "The report",
+      "text": "Three explain-it-back questions first, then your numbers: predicted against measured, a one-sentence summary, and what the run can't tell you.",
+      "do": "tab:report",
+      "waitMs": 200,
+      "place": "below"
+    }
+  ]
+}

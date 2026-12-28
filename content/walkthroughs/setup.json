@@ -1,0 +1,24 @@
+{
+  "page": "setup",
+  "title": "Setup",
+  "steps": [
+    {
+      "target": "TourSetupHead",
+      "title": "The verdict",
+      "text": "Ready or not, and how many checks need a look. **Check again** runs the local checks; **Run all checks, online too** also tests your keys.",
+      "place": "below"
+    },
+    {
+      "target": "TourSetupGroup_0",
+      "title": "A group of checks",
+      "text": "Each row says what it found. A row that isn't green says how to fix it, often with a button.",
+      "place": "below"
+    },
+    {
+      "target": "TourSetupKeys",
+      "title": "Your keys",
+      "text": "Shown by length and prefix only: their values never appear.",
+      "place": "above"
+    }
+  ]
+}
