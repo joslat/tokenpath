@@ -1,1 +1,10 @@
-*.cmd text eol=crlf
+# Windows batch files need CRLF.
+*.cmd   text eol=crlf
+# Files that run or are read inside Ubuntu (WSL), a container or a kind cluster keep LF on every clone:
+# a CRLF shell or awk script fails there.
+*.sh    text eol=lf
+*.awk   text eol=lf
+*.py    text eol=lf
+*.yaml  text eol=lf
+*.yml   text eol=lf
+*.jsonl text eol=lf
