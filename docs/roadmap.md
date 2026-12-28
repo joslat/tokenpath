@@ -1,5 +1,7 @@
 # Roadmap
 
+<img src="img/roadmap-timeline.gif" width="880" alt="The roadmap as a token path: Now (GPU profiles, CI, a docs site, review leftovers), Next (Observe's simulated GPUs and scenarios, energy and cost per token, new labs, shared card results) and Later (AMD, Intel and Apple, native Linux and macOS, learning features, Observe extras, accessibility)">
+
 What could come next, in priority order. Priorities weigh what a learner gains against the effort, and favour work
 that opens Tokenpath to more people's hardware. None of this is promised or scheduled. Ideas and pull requests are
 welcome: the items marked **good first contribution** need no deep knowledge of the code.
@@ -185,3 +187,7 @@ The order follows demand and testers: whoever has the card and runs the labs mak
 - Every action reachable from the keyboard, and names for screen readers on the custom-drawn parts.
 - A light theme.
 - Translations of the lab text.
+
+---
+
+The timeline at the top is drawn by `tools/docshots/make_roadmap.py` (`python tools/docshots/make_roadmap.py`, needs Pillow): an animated GIF and a still PNG in `docs/img`. Its items mirror this page, so change both together.
