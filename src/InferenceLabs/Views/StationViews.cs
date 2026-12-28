@@ -94,6 +94,7 @@ public sealed class StationBlock
             var l = ctx.Lab.Stack.FirstOrDefault(x => x.Id == id);
             if (l == null) continue;
             var p = Ui.Pill(ctx.Prose(l.Name), Skin.Soft, Skin.Line);
+            if (l.Name.Contains("{{") && p.Child is TextBlock pt) ctx.ParamsChanged += () => pt.Text = ctx.Prose(l.Name); // "OpenAI API :{{port}}"
             p.Margin = new Thickness(0, 0, 6, 0);
             ToolTip.SetTip(p, l.Desc);
             chips.Children.Add(p);
@@ -108,11 +109,11 @@ public sealed class StationBlock
         head.Children.Add(_dot);
         head.Children.Add(title);
 
-        var parts = Ui.V(10, head, RichText.Build(ctx.Prose(def.Intro), ctx.Glossary, 15.5, Skin.Soft));
+        var parts = Ui.V(10, head, ctx.Rich(def.Intro, 15.5, Skin.Soft));
         if (def.Fundamental is { } f)
             parts.Children.Add(Ui.Card(Ui.V(4,
                 Ui.T("The fundamental · " + f.Title, 13.5, Skin.G, FontWeight.SemiBold),
-                RichText.Build(ctx.Prose(f.Text), ctx.Glossary, 15, Skin.Ink)), 14, Skin.Panel));
+                ctx.Rich(f.Text, 15, Skin.Ink)), 14, Skin.Panel));
         var headBox = new Border { Child = parts, Padding = new Thickness(0, 14, 0, 0) };
         headBox.PointerEntered += (_, _) => focus(def.Layers.ToHashSet());
         headBox.PointerExited += (_, _) => focus(new HashSet<string>());
@@ -132,9 +133,9 @@ public sealed class StationBlock
                 see), 14, Skin.Code));
         }
         if (def.Highlight.Length > 0)
-            foot.Children.Add(Ui.Bullet(Ui.T("★", 14, Skin.G, FontWeight.Bold, wrap: false), RichText.Build(ctx.Prose(def.Highlight), ctx.Glossary, 15, Skin.Ink)));
+            foot.Children.Add(Ui.Bullet(Ui.T("★", 14, Skin.G, FontWeight.Bold, wrap: false), ctx.Rich(def.Highlight, 15, Skin.Ink)));
         if (def.Fix.Length > 0)
-            foot.Children.Add(Ui.Bullet(Ui.T("If it breaks", 13.5, Skin.Amb, FontWeight.SemiBold, wrap: false), RichText.Build(ctx.Prose(def.Fix), ctx.Glossary, 14.5, Skin.Soft)));
+            foot.Children.Add(Ui.Bullet(Ui.T("If it breaks", 13.5, Skin.Amb, FontWeight.SemiBold, wrap: false), ctx.Rich(def.Fix, 14.5, Skin.Soft)));
         if (def.Quiz is { } q) foot.Children.Add(QuizCard(q));
         if (def.Prompt.Length > 0) foot.Children.Add(PromptCard(def.Prompt));
 
@@ -147,7 +148,7 @@ public sealed class StationBlock
 
     Control QuizCard(QuizDef q)
     {
-        var answer = RichText.Build(_ctx.Prose(q.A), _ctx.Glossary, 15, Skin.Ink);
+        var answer = _ctx.Rich(q.A, 15, Skin.Ink);
         answer.IsVisible = false;
         Button? show = null;
         show = Ui.Btn("Show the answer", () =>
@@ -157,7 +158,7 @@ public sealed class StationBlock
         });
         return Ui.Card(Ui.V(8,
             Ui.T("Check yourself", 13.5, Skin.Insight, FontWeight.SemiBold),
-            RichText.Build(_ctx.Prose(q.Q), _ctx.Glossary, 16, Skin.Ink),
+            _ctx.Rich(q.Q, 16, Skin.Ink),
             Ui.T("Answer it out loud first, then check.", 12.5, Skin.Dim),
             show, answer), 16);
     }

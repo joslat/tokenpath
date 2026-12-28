@@ -258,6 +258,40 @@ public class PageBehaviourTests
         Assert.Contains("÷ 272 GB/s", Hint());
         w.Close();
     }
+
+    static string? TextOf(TextBlock t) =>
+        t.Inlines is { Count: > 0 } i ? string.Concat(i.OfType<Avalonia.Controls.Documents.Run>().Select(r => r.Text)) : t.Text;
+
+    [AvaloniaFact]
+    public void A_section_intro_that_names_a_parameter_follows_it()
+    {
+        using var tmp = new TempRuns();
+        var w = Open("lab4", 1000);
+        var lab = w.GetVisualDescendants().OfType<LabView>().Single();
+        string? Intro() => w.GetVisualDescendants().OfType<TextBlock>().Select(TextOf).FirstOrDefault(t => t != null && t.Contains("draft tokens per step"));
+        Assert.Contains("k = 3 draft tokens per step", Intro());
+        lab.Ctx.SetParam("k", "1"); // the parameter's help suggests trying 1
+        Pump(100);
+        Assert.Contains("k = 1 draft tokens per step", Intro());
+        Assert.Contains("at most k + 1 = 1 + 1", Intro());
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Lab_5s_report_compares_with_the_floor_station_1_worked_out_for_your_card()
+    {
+        using var tmp = new TempRuns();
+        var run = Path.Combine(tmp.Dir, "gpu5-run");
+        Directory.CreateDirectory(run);
+        File.WriteAllText(Path.Combine(run, "console.log"),
+            "memory bandwidth: 272 GB/s, from 8500 MHz x 2 transfers x 128-bit bus / 8\n" +
+            "decode floor: 1.20 GB / 272 GB/s = 4.41 ms per token, at most 227 tokens/s for one user\n");
+        var lab = ContentLoader.LoadLabs().First(l => l.Id == "lab5");
+        var ctx = new LabContext(lab, new AppState(new Glossary()));
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "gpu5", RunDir = run, StartedUtc = DateTime.UtcNow });
+        var report = new ReportView(ctx);
+        Assert.Equal(4.41, report.ValueOf("floor").n!.Value, 3);
+    }
 }
 
 /// <summary>Which earlier actions put the page back where a stop expects it.</summary>

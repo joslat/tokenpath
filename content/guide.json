@@ -238,7 +238,7 @@
         {
           "id": "r1",
           "question": "Why does memory bandwidth, not TFLOPS, set the ITL floor at one user, and why did your measured ITL sit above that floor?",
-          "answer": "Each new token needs one pass over every weight but only about two FLOPs per weight read, and the GPU can do far more maths per second than it can read bytes, so the maths units wait on memory: ITL ≥ weight bytes ÷ bandwidth, 448 GB/s on the RTX 3070. Compute only becomes the limit when one weight read serves many tokens: a big batch, or prefill. Your ITL sits above the floor for two reasons, which the line in question 3 separates: real reads reach only part of the 448 GB/s peak (the slope), and every step pays fixed costs, such as kernel launches, the scheduler and sampling, that don't shrink with the model (the intercept). On a step of a few milliseconds those fixed costs are a real share."
+          "answer": "Each new token needs one pass over every weight but only about two FLOPs per weight read, and the GPU can do far more maths per second than it can read bytes, so the maths units wait on memory: ITL ≥ weight bytes ÷ bandwidth, 448 GB/s on the RTX 3070. Compute only becomes the limit when one weight read serves many tokens: a big batch, or prefill. Your ITL sits above the floor for two reasons, which the line in question 3 separates: real reads reach only part of that peak (the slope), and every step pays fixed costs, such as kernel launches, the scheduler and sampling, that don't shrink with the model (the intercept). On a step of a few milliseconds those fixed costs are a real share."
         },
         {
           "id": "r2",
@@ -248,7 +248,7 @@
         {
           "id": "r3",
           "question": "What do the slope and intercept of the line through your two models' ITL mean, and how would you use it to predict a third model?",
-          "answer": "The slope is time per GB of weights read, the inverse of your effective bandwidth (compare it with 448 GB/s); the intercept is the fixed overhead per token. Bytes, not parameters, set the bandwidth part, so a third model's ITL ≈ intercept + its weight bytes ÷ effective bandwidth. The 4-bit 4B model tests that: fewer bytes than the 1.7B, so faster, but a little above the line, because unpacking 4-bit weights costs work and it has more layers, each with its own launches."
+          "answer": "The slope is time per GB of weights read, the inverse of your effective bandwidth (compare it with your card's peak: 448 GB/s on an RTX 3070); the intercept is the fixed overhead per token. Bytes, not parameters, set the bandwidth part, so a third model's ITL ≈ intercept + its weight bytes ÷ effective bandwidth. The 4-bit 4B model tests that: fewer bytes than the 1.7B, so faster, but a little above the line, because unpacking 4-bit weights costs work and it has more layers, each with its own launches."
         }
       ]
     },
@@ -457,8 +457,8 @@
         },
         {
           "id": "r2",
-          "question": "Your ITL at one user sat well above the 2.7 ms bandwidth floor. Where did the extra time go, and what would change for a much larger model?",
-          "answer": "The floor is weight bytes ÷ the spec-sheet bandwidth, about 2.7 ms for 1.2 GB at 448 GB/s. Two things sit on top: real reads fall short of that peak (Lab 2's line put them at 77–88% of it in the test runs), and every step pays fixed costs that don't depend on the model's size, about 1 to 1.2 ms there: kernel launches, the scheduler, sampling and streaming. Both matter, their split varies from run to run, and one model's ITL can't tell them apart; Lab 2's two-model line can. A model with many more bytes per token spends almost all of each step reading weights, so the fixed costs shrink to a small share and its ITL sits close to weight bytes ÷ effective bandwidth.",
+          "question": "Your ITL at one user sat well above station 1's bandwidth floor (about 2.7 ms on an RTX 3070). Where did the extra time go, and what would change for a much larger model?",
+          "answer": "The floor is weight bytes ÷ the spec-sheet bandwidth: on an RTX 3070, about 2.7 ms for 1.2 GB at 448 GB/s. Two things sit on top: real reads fall short of that peak (Lab 2's line put them at 77–88% of it in the test runs), and every step pays fixed costs that don't depend on the model's size, about 1 to 1.2 ms there: kernel launches, the scheduler, sampling and streaming. Both matter, their split varies from run to run, and one model's ITL can't tell them apart; Lab 2's two-model line can. A model with many more bytes per token spends almost all of each step reading weights, so the fixed costs shrink to a small share and its ITL sits close to weight bytes ÷ effective bandwidth.",
           "value": "over",
           "unit": "×"
         },

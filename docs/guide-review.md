@@ -175,3 +175,39 @@ This round checked the round-4 fixes and looked for regressions. It found 0 high
 | R5-2, R5-6, R5-8 | low | Back can't return to a tour's own page after a `nav` stop (no shipped tour uses one); rare path forms the scrub misses (none occur in the runs); a vertical list keeps both arrow keys. | Left for later. |
 
 Also in this round: Lab 2 has a memory bus width value (it was fixed at the RTX 3070's 256 bits), so on another card its bandwidth and decode floor come out right; the README says the labs are tested on an RTX 3070 and which two values to change on another card.
+
+## Round 6
+
+This round reviewed the whole app again after round 5. It found 1 high, 1 medium and 6 low.
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R6-1 | high | Start, Setup, a lab's Report and the planned-lab pages didn't scroll: classes derived from `ScrollViewer` had no theme, so no template and no scrolling. | Each declares `StyleKeyOverride => typeof(ScrollViewer)`. Tests: each page has a scroll presenter, and Start scrolls with the mouse wheel. |
+| R6-2 | medium | Lab 2's hints, explanations and bubbles kept the RTX 3070's 448 GB/s after you changed the bandwidth. | They name `{{bandwidth}}` and follow it. Test added. |
+| R6-3 | low | Back during a stop's move could land on the wrong stop. | The card shows the stop it's moving to, dimmed, and keys count from there. |
+| R6-4 | low | The screenshot scrub missed some path forms (WSL and Git Bash paths, names with a space). | Covered, with 10 tests. |
+| R6-5 | low | Malformed `--observe` values were accepted. | Rejected with exit 2. |
+| R6-6 | low | The Setup tour's second stop could frame nothing before the first checks. | The first group shown is always the one it frames. |
+| R6-7, R6-8 | low | One replay test is occasionally flaky in a fully parallel run; more tests for a tour restarted mid-move. | Left for later: on the [roadmap](roadmap.md#4-review-leftovers). |
+
+## Round 7
+
+This round checked the round-6 fixes. All held, with no regressions. It found 0 high, 2 medium and 3 low.
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R7-1 | medium | Section and station intros (and station highlights, fixes, questions and watch notes) that name a parameter were filled in once: Lab 4's intro kept "the next 3 tokens" after you set k to 1. | Lab text goes through `LabContext.Rich`, which rebuilds it when a value changes. Test added (Lab 4's intro follows k). |
+| R7-2 | medium | Lab 5's report always compared your ITL with the RTX 3070's 2.7 ms floor, so the README's "change two values on another card" didn't hold there. | The report reads the floor station 1 worked out for your card. The hint and the explain-it-back question name station 1's floor, with 2.7 ms as the 3070's example. Test added. |
+| R7-3, R7-4, R7-5 | low | Setup's Hugging Face row is cut off at 1100 px; Home and End don't scroll the pages; `--observe replay:0` plays the whole replay before failing. | Left for later. |
+
+## Round 8
+
+This round checked the round-7 fixes. Both held, with no regressions. It found 0 high, 1 medium and 4 low, all fixed.
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R8-1 | medium | Lab 5 station 1's highlight still told everyone to keep "448 GB/s" and "2.7 ms". | "Your bandwidth and your floor for this model", with the RTX 3070's numbers as the example. |
+| R8-2 | low | With no floor line from station 1 (run before the model was downloaded), the report showed X with no reason. | The report's note says what an X floor means and to run station 1 again. |
+| R8-3 | low | Layer names that name a parameter ("OpenAI API :{{port}}") didn't follow it, on the station pills and in the stack diagram. | Both update when a value changes. |
+| R8-4 | low | A Lab 2 answer and Lab 5's coach prompt gave the RTX 3070's numbers as the user's. | Labelled as the 3070's; the coach prompt says station 1 works out the user's card. |
+| R8-5 | low | At k = 1, Lab 4's intro read "the next 1 tokens". | Reworded ("k = 1 draft tokens per step … at most k + 1"); the test checks both values. |

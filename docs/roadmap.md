@@ -102,6 +102,7 @@ From [guide-review.md](guide-review.md), all low severity:
 - In a vertical list, the walkthrough gives up both arrow keys, not only Up and Down.
 - One replay test is occasionally flaky in a fully parallel run.
 - More tests for a walkthrough stopped and restarted mid-move.
+- Setup's Hugging Face row is cut off in a narrow window; Home and End don't scroll the pages; `--observe replay:0` plays the whole replay before failing.
 
 ## 5. Observe: simulated GPUs, scenarios and assist mode
 

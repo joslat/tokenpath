@@ -178,6 +178,15 @@ public sealed class LabContext
             return ParamDefs.ContainsKey(id) ? Param(id) : m.Value;
         });
 
+    /// <summary>Lab text with glossary chips, filled with the current parameter values. Text that names a parameter
+    /// ({{k}}) is rebuilt when a value changes, so an intro never disagrees with the steps below it.</summary>
+    public Avalonia.Controls.Control Rich(string? text, double size, Avalonia.Media.IBrush? fg = null)
+    {
+        var box = new Avalonia.Controls.Border { Child = RichText.Build(Prose(text ?? ""), Glossary, size, fg) };
+        if (text != null && text.Contains("{{")) ParamsChanged += () => box.Child = RichText.Build(Prose(text), Glossary, size, fg);
+        return box;
+    }
+
     /// <summary>Explanations may name parameters ({{prefix}}); they show the current values, with thousands separators.</summary>
     public string Prose(string text) =>
         Regex.Replace(text ?? "", @"\{\{(\w+)\}\}", m =>

@@ -110,9 +110,7 @@ public sealed class StepView : Border
         var left = new StackPanel { Spacing = 12 };
         if (!string.IsNullOrWhiteSpace(step.Explain))
         {
-            var explain = new Border { Child = RichText.Build(ctx.Prose(step.Explain), ctx.Glossary, 15.5) };
-            if (step.Explain.Contains("{{")) ctx.ParamsChanged += () => explain.Child = RichText.Build(ctx.Prose(step.Explain), ctx.Glossary, 15.5);
-            left.Children.Add(explain);
+            left.Children.Add(ctx.Rich(step.Explain, 15.5));
         }
         if (!string.IsNullOrWhiteSpace(step.Watch))
             left.Children.Add(new Border
@@ -120,7 +118,7 @@ public sealed class StepView : Border
                 BorderBrush = Skin.Nv,
                 BorderThickness = new Thickness(3, 0, 0, 0),
                 Padding = new Thickness(12, 2, 0, 2),
-                Child = Ui.V(2, Ui.T("Watch for", 12.5, Skin.G, FontWeight.SemiBold), RichText.Build(ctx.Prose(step.Watch), ctx.Glossary, 14.5, Skin.Soft)),
+                Child = Ui.V(2, Ui.T("Watch for", 12.5, Skin.G, FontWeight.SemiBold), ctx.Rich(step.Watch, 14.5, Skin.Soft)),
             });
 
         if (step.Kind == "keys")

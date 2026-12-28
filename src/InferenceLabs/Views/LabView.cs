@@ -67,7 +67,7 @@ public sealed class LabView : Grid
             }
             _runStack.Children.Add(Ui.V(6,
                 Ui.T($"{idx} · {section.Title}", 24, Skin.Ink, FontWeight.SemiBold),
-                RichText.Build(Ctx.Prose(section.Intro), Ctx.Glossary, 15.5, Skin.Soft)));
+                Ctx.Rich(section.Intro, 15.5, Skin.Soft)));
             foreach (var step in section.Steps) AddStep(step, guide);
         }
         _runStack.Children.Add(Ui.T(guide is { Recall.Count: > 0 }
@@ -178,6 +178,7 @@ public sealed class LabView : Grid
     Control StationHero(LabDef lab)
     {
         _diagram = new StackDiagram(Ctx);
+        Ctx.ParamsChanged += () => _diagram?.InvalidateVisual(); // layer names may name a parameter (the port)
         int n = 0;
         foreach (var s in lab.Sections.Where(s => s.IsStation))
         {

@@ -446,14 +446,14 @@ lab = {
         },
     ],
     "predictions": [
-        {"id": "itl1", "step": "sweep", "label": "ITL at 1 user (ms)", "metric": "sweep:at:1:inter_token_latency.p50", "unit": "ms", "hint": "floor: 1.2 GB ÷ 448 GB/s ≈ 2.7 ms; expect more"},
+        {"id": "itl1", "step": "sweep", "label": "ITL at 1 user (ms)", "metric": "sweep:at:1:inter_token_latency.p50", "unit": "ms", "hint": "station 1's floor (weights ÷ your bandwidth; 2.7 ms on an RTX 3070), and expect more"},
         {"id": "kv", "step": "vllm", "label": "KV cache (tokens)", "metric": "log:kv_tokens", "unit": "tokens", "hint": "budget − weights − working memory, ÷ 112 KiB"},
         {"id": "knee", "step": "sweep", "label": "Highest level with TTFT p50 inside the target", "metric": "sweep:last_under:time_to_first_token.p50:ttft_slo", "unit": "users", "hint": "where goodput peaks"},
     ],
     "values": {
         "nimres": {"step": "needs", "text": "file:needs.txt:^summary: (.+)$"},
         "i1": {"step": "sweep", "metric": "sweep:at:1:inter_token_latency.p50"},
-        "floor": {"const": 2.7},
+        "floor": {"step": "gpu5", "metric": "out:decode floor: [\\d.]+ GB / \\d+ GB/s = ([\\d.]+) ms"},
         "over": {"op": "ratio", "a": "i1", "b": "floor"},
         "kv": {"step": "vllm", "metric": "log:kv_tokens"},
         "knee": {"step": "sweep", "metric": "sweep:last_under:time_to_first_token.p50:ttft_slo"},
@@ -469,9 +469,9 @@ lab = {
     },
     "report": [
         {"type": "tiles", "title": "Your own curve",
-         "sub": "Measured on your GPU, with nothing but WSL between AIPerf and the server.",
+         "sub": "Measured on your GPU, with nothing but WSL between AIPerf and the server. An X for the floor: station 1 ran before the model was downloaded, so run it again.",
          "tiles": [
-             {"label": "ITL at 1 user", "value": "i1", "fmt": "0.00", "unit": "ms", "sub": "{=over:0.0}× the 2.7 ms bandwidth floor: reads below peak bandwidth plus fixed costs per step"},
+             {"label": "ITL at 1 user", "value": "i1", "fmt": "0.00", "unit": "ms", "sub": "{=over:0.0}× station 1's {=floor:0.00} ms bandwidth floor: reads below peak bandwidth plus fixed costs per step"},
              {"label": "KV cache", "value": "kv", "fmt": "#,0", "unit": "tokens", "sub": "from vLLM's log"},
              {"label": "Knee", "value": "knee", "fmt": "0", "unit": "users", "sub": "the most users with TTFT p50 inside {=ttft_slo:0} ms (the curve panel also checks ITL)"},
              {"label": "Best goodput", "value": "good", "fmt": "0.00", "unit": "req/s", "sub": "peak throughput {=top:#,0} tokens/s"},

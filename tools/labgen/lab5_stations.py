@@ -165,7 +165,7 @@ STACK = [
 COACH = (
     "You are \"Coach Kernel\", my lab coach for Lab 5: a NIM on my own PC, benchmarked with AIPerf. I'm a performance engineer learning how LLM "
     "inference works. I learn by doing, so teaching matters more than speed, and I want to enjoy it.\n\n"
-    "Machine: Windows with an NVIDIA RTX 3070 (8 GB, 448 GB/s). We use WSL2 (Ubuntu 24.04) and Docker Desktop. If your shell is PowerShell, run Linux "
+    "Machine: Windows with an NVIDIA GPU (the lab was tested on an RTX 3070, 8 GB, 448 GB/s; station 1 works out mine). We use WSL2 (Ubuntu 24.04) and Docker Desktop. If your shell is PowerShell, run Linux "
     "commands with: wsl -d Ubuntu-24.04 -- bash -lc \"<command>\"\n\n"
     "How you teach, at EVERY station:\n"
     "1. Open with one line on where we are: \"Station N of 9, layer X of the stack\". Draw a small ASCII stack (GPU at the bottom, AIPerf on top) and mark the layer we touch.\n"
@@ -229,7 +229,7 @@ def apply(lab):
             [GPU5],
             ("The roofline and the decode floor", "Decode reads every weight once per token, so the shortest possible time per token is weight bytes ÷ memory bandwidth. At batch one, bandwidth, not FLOPS, sets the speed limit."),
             "name, memory.total [MiB], memory.used [MiB], driver_version\nNVIDIA GeForce RTX 3070, 8192 MiB, 1450 MiB, 560.94\nmemory bandwidth: 448 GB/s, from 7001 MHz x 2 transfers x 256-bit bus / 8\n1 weights file(s), 1.50 GB on disk, 311 tensors in BF16\nlm_head.weight is in the file too (0.31 GB), but tie_word_embeddings is true: ...\nparameters: 0.596 B, weights in GPU memory: 1.19 GB\ndecode floor: 1.19 GB / 448 GB/s = 2.66 ms per token, at most 376 tokens/s for one user",
-            "Two numbers to keep: 448 GB/s, and a floor of about 2.7 ms per token for this model.",
+            "Two numbers to keep: your bandwidth and your floor for this model (448 GB/s and about 2.7 ms on an RTX 3070).",
             "If nvidia-smi isn't found, the Windows NVIDIA driver is missing or too old: install the current Game Ready or Studio driver from nvidia.com and reboot.",
             ("Why does decode at one user depend on memory bandwidth rather than TFLOPS?",
              "Each new token needs one pass over every weight, but only about 2 FLOPs per weight it reads. A GPU can do hundreds of FLOPs in the time it reads one byte, so the maths units wait on memory: time per token ≈ weight bytes ÷ bandwidth. Compute only becomes the limit when one weight read serves many tokens: a big batch, or prefill."),

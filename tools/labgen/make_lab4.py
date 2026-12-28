@@ -171,7 +171,7 @@ lab = {
         },
         {
             "title": "EAGLE-3: a trained draft head",
-            "intro": "[[EAGLE-3]] adds one transformer layer that reads the model's own hidden states and guesses the next {{k}} tokens. The model then runs once over all of them: it keeps the guesses up to the first one it disagrees with, plus one token of its own. So a step yields between 1 and {{k}}+1 tokens.",
+            "intro": "[[EAGLE-3]] adds one transformer layer that reads the model's own hidden states and guesses ahead: k = {{k}} draft tokens per step. The model then runs once over all of them: it keeps the guesses up to the first one it disagrees with, plus one token of its own. So a step yields at least 1 token and at most k + 1 = {{k}} + 1.",
             "steps": [
                 {
                     "id": "serve-eagle",
