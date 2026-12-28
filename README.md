@@ -25,7 +25,7 @@
 2. Clone this repo and run `.\start-labs.cmd` in its folder.
 3. Follow **Start here**.
 
-[**Quickstart**](docs/quickstart.md) · [**Tour of the app**](docs/tour/README.md) · [Full setup guide](docs/getting-started.md)
+[**Quickstart**](docs/quickstart.md) · [**Tour of the app**](docs/tour/README.md) · [Full setup guide](docs/getting-started.md) · [Roadmap](docs/roadmap.md)
 
 Labs 2–5 run on one consumer NVIDIA GPU with 8 GB; Lab 1 uses NVIDIA's free hosted endpoint; Labs 6–9 need no GPU. No rented GPUs.
 
@@ -147,7 +147,8 @@ Your runs and notebooks go to `runs/`, which git ignores: they're measurements f
 | `docs/quickstart.md`, `docs/tour/` | The quickstart, and a visual tour of each page (screenshots in `docs/tour/img`) |
 | `docs/getting-started.md` | Setting up from scratch, and fixes for the problems you're likely to meet |
 | `docs/lab-review.md`, `docs/observe-review.md`, `docs/guide-review.md` | Independent reviews of the labs, of Observe and of the learning route, with the resolution of each finding |
-| `docs/brand` | The logo: the mark as SVG, the header image, the social preview (1280 × 640) and a 256 px icon |
+| `docs/roadmap.md` | What could come next, prioritised: GPU profiles for any card, other vendors, new labs |
+| `docs/brand` | The logo: the mark as SVG, the header image, the social preview (2560 × 1280) and a 256 px icon |
 
 The project and namespace names (`InferenceLabs.*`) are from before the name Tokenpath, and stay as they are.
 

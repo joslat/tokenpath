@@ -1,0 +1,187 @@
+# Roadmap
+
+What could come next, in priority order. Priorities weigh what a learner gains against the effort, and favour work
+that opens Tokenpath to more people's hardware. None of this is promised or scheduled. Ideas and pull requests are
+welcome: the items marked **good first contribution** need no deep knowledge of the code.
+
+| # | Item | Priority | Effort | Why |
+|---|---|---|---|---|
+| 1 | [GPU profiles and lab planners](#1-gpu-profiles-and-lab-planners) | P1 | M | Every NVIDIA card gets the right numbers and models, not only the RTX 3070 |
+| 2 | [CI and a second-machine test](#2-ci-and-a-second-machine-test) | P1 | S | Keeps the 250+ tests and the content checks green on every change |
+| 3 | [A docs site](#3-a-docs-site) | P1 | S | A searchable home for the tour, the quickstart and the setup guide |
+| 4 | [Review leftovers](#4-review-leftovers) | P1 | S | Small known issues from the reviews |
+| 5 | [Observe: simulated GPUs, scenarios and assist mode](#5-observe-simulated-gpus-scenarios-and-assist-mode) | P2 | M | See an H100 or a B200 serve the same agents; replay classic situations slowly, explained |
+| 6 | [Energy and cost per token](#6-energy-and-cost-per-token) | P2 | S | Joules and money per million tokens, from your own measurements |
+| 7 | [New labs](#7-new-labs) | P2 | M–L | Quantization, long context, engines compared, structured output, LoRA |
+| 8 | [Share a card's results](#8-share-a-cards-results) | P2 | S | A community table of decode floors and knees, card by card |
+| 9 | [AMD, Intel and Apple](#9-amd-intel-and-apple) | P3 | L | The vendor-neutral half of the labs on other GPUs |
+| 10 | [Native Linux and macOS, and releases](#10-native-linux-and-macos-and-releases) | P3 | M | No WSL on Linux; a download instead of a build |
+| 11 | [Learning features](#11-learning-features) | P3 | S–M | Spaced repetition, progress export |
+| 12 | [Observe extras](#12-observe-extras) | P3 | M | Two runs side by side, a replay as a GIF, a router with two replicas |
+| 13 | [Accessibility and polish](#13-accessibility-and-polish) | P3 | M | Keyboard-only use, screen readers, a light theme |
+
+Effort: **S** is hours to a day, **M** a few days, **L** a week or more.
+
+---
+
+## 1. GPU profiles and lab planners
+
+**Today** the labs are tested on an RTX 3070 (8 GB, 448 GB/s). On another card you change two values: the memory bus
+width (Labs 2 and 5) and the bandwidth (Lab 2). The models, the length limits and much of the text are chosen for 8 GB.
+
+**The design:** cards become data, and the parts that behave differently become small, swappable strategies.
+
+- **A card is one JSON file**, `content/gpus/<id>.json`, read by the labs, the Calculator and Observe's simulator:
+
+  ```json
+  {
+    "id": "rtx-3070",
+    "name": "NVIDIA GeForce RTX 3070",
+    "vendor": "nvidia",
+    "match": ["RTX 3070"],
+    "memoryGb": 8,
+    "busBits": 256,
+    "bandwidthGBs": 448,
+    "computeCapability": "8.6",
+    "denseTflops": { "bf16": 40.6, "fp8": null },
+    "formats": ["bf16", "awq-int4"],
+    "source": "NVIDIA Ampere architecture whitepaper"
+  }
+  ```
+
+- **`IGpuProbe`** finds the card: `nvidia-smi` inside WSL today, a card picked by hand, and later `amd-smi` or
+  `xpu-smi` (see [item 9](#9-amd-intel-and-apple)). Whole-word matching on the name, and the memory size to tell
+  apart variants such as an 8 GB and a 16 GB version of the same model.
+- **`ILabPlanner`** decides what each lab runs on that card: which models fit, the context length, the sweep levels,
+  whether the 4-bit step runs. The first planner works in memory tiers (`content/gpus/tiers.json`), for example:
+  - 8 GB: Qwen3 0.6B and 1.7B, a 4B in 4 bits;
+  - 12–16 GB: add an 8B in 4 bits;
+  - 24 GB and up: an 8B in BF16, longer contexts, higher concurrency.
+
+  Planners are picked by priority, so a card-specific planner can override the tier planner.
+- **Content uses the card:** `{{gpu_name}}`, `{{bandwidth}}` and computed values such as `{{=weights_gb/bandwidth*1000:0.0}}`
+  instead of fixed numbers, so text, hints and predictions follow the card.
+
+```csharp
+public interface IGpuProbe
+{
+    int Priority { get; }
+    Task<GpuProfile?> DetectAsync(CancellationToken ct);
+}
+
+public interface ILabPlanner
+{
+    int Priority { get; }
+    bool CanPlan(GpuProfile gpu, LabDef lab);
+    LabPlan Plan(GpuProfile gpu, LabDef lab); // models, limits, sweep levels, steps to skip and why
+}
+```
+
+**Good first contribution:** add your card's JSON file, and the Lab 2 report from running it.
+
+## 2. CI and a second-machine test
+
+- GitHub Actions on `windows-latest`: build, the three test projects, `guidecheck.py`, `chipcheck.py` on every lab and
+  the screenshot scrub tests. The real-GPU parts stay manual.
+- Someone other than the author runs the [quickstart](quickstart.md) on a fresh PC and notes every place it stumbles.
+
+## 3. A docs site
+
+The pages in `docs/` already read well on GitHub. A site (MkDocs Material, published to GitHub Pages by an Action) adds
+search, a sidebar and a short address. The tour pages, the quickstart and the setup guide come first; the review logs
+can stay in the repo.
+
+## 4. Review leftovers
+
+From [guide-review.md](guide-review.md), all low severity:
+
+- After a walkthrough stop that opens another page, Back can't return to the tour's own page (no shipped tour does this yet).
+- The screenshot scrub misses some rare path forms, such as a name glued to other letters. None occur in the bundled runs.
+- In a vertical list, the walkthrough gives up both arrow keys, not only Up and Down.
+- One replay test is occasionally flaky in a fully parallel run.
+- More tests for a walkthrough stopped and restarted mid-move.
+
+## 5. Observe: simulated GPUs, scenarios and assist mode
+
+- **Simulated GPUs:** pick an A100, H100, H200 or B200, from the same card files as item 1, and watch the simulator
+  serve the same agents with that card's bandwidth and memory. "What-if" cards with made-up numbers are labelled as
+  imaginary everywhere they appear.
+- **Scenarios:** recorded or scripted runs of classic situations:
+  - KV cache pressure and preemption;
+  - prefix-cache wins with a shared system prompt;
+  - one long prompt holding up everyone else's first token;
+  - a 64-agent burst.
+- **Assist mode:** slow time (0.1× to 1×) with narration that follows what happens, built on the existing replay and
+  narration engine. The narration cards already pause a replay; assist mode adds explanations of the moment, not only
+  first occurrences.
+
+## 6. Energy and cost per token
+
+`nvidia-smi` already reports power. Dividing energy by tokens gives joules per token for each run. With an electricity
+price, or a cloud GPU's hourly price, the report and the Calculator can show cost per million tokens from measured
+throughput, beside the Calculator's estimates.
+
+## 7. New labs
+
+Each follows the same pattern: predict, measure on one GPU, explain the gap.
+
+- **Quantization:** BF16 against FP8 and 4-bit weights (AWQ, GPTQ), and an FP8 KV cache. Bytes per token, decode
+  speed and a small quality check.
+- **Long context:** how the KV cache grows with the prompt, chunked prefill, and TTFT against prompt length.
+- **Engines compared:** SGLang's RadixAttention against vLLM's prefix cache on the same agent workload; llama.cpp for
+  CPU-only machines.
+- **TensorRT-LLM:** build an engine and compare it with vLLM, on cards and drivers it supports.
+- **Structured output:** the cost of guided decoding (JSON schemas, grammars).
+- **LoRA:** many adapters on one base model, and what switching between them costs.
+
+## 8. Share a card's results
+
+A lab report can already be saved as Markdown. A small "card result" JSON (card, driver, engine version, decode floor,
+fixed cost, effective bandwidth, the knee) could be sent as a pull request to a community table: decode floors card by
+card, all measured the same way.
+
+## 9. AMD, Intel and Apple
+
+**Should Tokenpath support them?** Yes, for the half of the labs that is about inference itself, designed in now and
+built after item 1.
+
+| Part | Vendor-neutral? |
+|---|---|
+| The physics: decode floor, KV cache, batching, prefix caching, speculative decoding (Labs 2–4) | Yes: they need an engine with an OpenAI-compatible API and metrics |
+| The Calculator | Yes: it needs the card's numbers |
+| Observe | Yes, with a vLLM server; the GPU panel needs the vendor's monitoring tool |
+| AIPerf (Lab 1) | Yes: it's a client and works against any compatible endpoint |
+| NIM, the GPU and NIM Operators, Dynamo, AIConfigurator (Labs 5–9) | No: these are NVIDIA's stack, which is what those labs teach |
+
+What each vendor needs:
+
+- **AMD:** vLLM has a ROCm build for recent AMD Instinct and Radeon cards. ROCm inside WSL covers only some Radeon
+  cards, so native Linux (item 10) matters more here. A probe on `amd-smi`, card files, and a planner.
+- **Intel:** vLLM's XPU backend for Intel GPUs, a probe on `xpu-smi`, card files.
+- **Apple Silicon:** vLLM doesn't use Apple's GPU; llama.cpp or MLX instead. Labs 2–4 would need versions written for those engines.
+
+The order follows demand and testers: whoever has the card and runs the labs makes it real.
+
+## 10. Native Linux and macOS, and releases
+
+- The app is Avalonia, so it runs on Linux and macOS; only the lab runner assumes `wsl.exe`. A runner that calls
+  `bash` directly would make Linux a first-class platform, and macOS possible for the parts that don't need a GPU.
+- Releases: a self-contained build attached to each GitHub release, so trying Tokenpath doesn't need the .NET SDK.
+
+## 11. Learning features
+
+- Spaced repetition of the explain-it-back questions across labs.
+- Export your progress and answers, to continue on another machine.
+- More Recall-mode cards in the Calculator.
+
+## 12. Observe extras
+
+- Two recordings side by side, such as one user against sixteen, or prefix caching off and on.
+- A replay exported as a GIF or video, for sharing.
+- A router with two replicas, drawn as two engines, for Lab 7's KV-aware routing.
+
+## 13. Accessibility and polish
+
+- Every action reachable from the keyboard, and names for screen readers on the custom-drawn parts.
+- A light theme.
+- Translations of the lab text.
