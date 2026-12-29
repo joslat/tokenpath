@@ -47,6 +47,7 @@ public sealed class SessionRecorder
         Record(new ToolPauseEvent(_t0, hub.ToolPause));
         if (hub.Gpu is { } g) Record(new GpuEvent(_t0, g));
         if (hub.Metrics is { } m) Record(new MetricsEvent(_t0, m, hub.External));
+        if (hub.Aiperf is { } a) Record(new AiperfEvent(_t0, a));
     }
 
     public DateTimeOffset StartedAt { get; }

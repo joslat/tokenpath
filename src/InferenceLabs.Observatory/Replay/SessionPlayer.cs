@@ -182,6 +182,7 @@ public sealed class SessionPlayer : IDisposable
             case ToolPauseEvent tp: _hub.ToolPause = tp.Pause; break;
             case MetricsEvent m: _hub.OnMetrics(m.Snapshot with { At = At(m.Snapshot.At) }, m.External); break;
             case MetricsMissingEvent: _hub.OnMetricsMissing(); break;
+            case AiperfEvent a: _hub.OnAiperf(a.Snapshot is { } snap ? snap with { At = At(snap.At) } : null); break;
             case SeriesResetEvent: _hub.ResetServerSeries(); break;
             case BatchStartEvent b: _ids.Clear(); _hub.BeginBatch(b.Agents, at); break;
             case BatchEndEvent: _hub.EndBatch(at); break;

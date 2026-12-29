@@ -105,12 +105,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
         _scenario.Name = "TourObserveScenario";
         _scenario.Click += (_, _) => OpenScenarioMenu();
         _external = Btn("Other client: off", "ghost", "Simulated only: keep 8 AIPerf-like requests in flight, so you see traffic that is not ours.");
-        _external.Click += (_, _) =>
-        {
-            _externalOn = !_externalOn;
-            Controller.SetExternalLoad(_externalOn ? 8 : 0);
-            Refresh();
-        };
+        _external.Click += (_, _) => ToggleOtherClient();
         _record = Btn("● Record", "ghost", "Record what this page receives (calls, tokens, metrics, GPU numbers), to replay later: slowly, with narration. Press it, then Run agents: it stops by itself 2 s after the run ends.");
         _record.Click += (_, _) => ToggleRecording();
         _replay = Btn("Replay ▾", "ghost", "Play a recorded session back slowly, with narration that explains each moment: the bundled sample, or a session you recorded.");
@@ -396,6 +391,14 @@ public sealed class ObservatoryView : UserControl, IDisposable
         _speed = v;
         if (Controller.ReplayActive) Controller.SetReplaySpeed(v);
         else Controller.SetSimulatedSpeed(v);
+        Refresh();
+    }
+
+    /// <summary>Simulated: the AIPerf-like other client on (8 requests in flight) or off.</summary>
+    public void ToggleOtherClient()
+    {
+        _externalOn = !_externalOn;
+        Controller.SetExternalLoad(_externalOn ? 8 : 0);
         Refresh();
     }
 

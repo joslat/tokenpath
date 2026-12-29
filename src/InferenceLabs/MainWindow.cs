@@ -674,10 +674,11 @@ public sealed class MainWindow : Window
             await Task.Delay(400);
             return ov.Controller.ActiveScenario == sc;
         }
-        // +record needs agents to record: [sim[@card]|start][+assist][+N[+record]]; sim@h100-sxm simulates that card.
-        if (spec.Length == 0 || !System.Text.RegularExpressions.Regex.IsMatch(spec, @"^(sim(@[a-z0-9-]+)?|start)?(\+assist)?(\+\d+(\+record)?)?$"))
+        // +record needs agents to record: [sim[@card]|start][+other[S]][+assist][+N[+record]]; sim@h100-sxm simulates
+        // that card; +other turns on the simulated AIPerf-like client (+other30: and lets it run 30 s first).
+        if (spec.Length == 0 || !System.Text.RegularExpressions.Regex.IsMatch(spec, @"^(sim(@[a-z0-9-]+)?|start)?(\+other\d*)?(\+assist)?(\+\d+(\+record)?)?$"))
         {
-            Console.Error.WriteLine($"--observe {spec}: expected [sim[@card]|start][+assist][+N agents[+record]], or replay:N");
+            Console.Error.WriteLine($"--observe {spec}: expected [sim[@card]|start][+other[seconds]][+assist][+N agents[+record]], or replay:N");
             return false;
         }
         await ls.CheckAsync();
@@ -711,6 +712,14 @@ public sealed class MainWindow : Window
                 Console.Error.WriteLine($"--observe {spec}: the local server didn't go live ({ls.State})");
                 ok = false;
             }
+        }
+        if (System.Text.RegularExpressions.Regex.Match(spec, @"\+other(\d*)") is { Success: true } om)
+        {
+            var connectedO = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < connectedO && !ov.Hub.Server.Connected) await Task.Delay(100);
+            ov.ToggleOtherClient();
+            int warm = om.Groups[1].Value.Length > 0 ? int.Parse(om.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 8;
+            await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(warm, 1, 120)));
         }
         if (spec.Contains("+assist", StringComparison.Ordinal) && !ov.Controller.Assist)
         {

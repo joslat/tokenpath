@@ -120,15 +120,18 @@ numbers into Observe, next to the server's and the GPU's. In stages, the first t
   - The page closes with the run. AIPerf also serves its numbers as JSON, as Prometheus text and over a WebSocket,
     which the next stage reads.
   - It's opt-in because the stats interval prints a metrics block into the console every 5 s.
-- **Observe: AIPerf as a named client (P2, M).** Observe reads that live feed.
+- **Observe: AIPerf as a named client (P2, M): built.** Observe reads that live feed.
+  - It finds AIPerf on ports 9300–9309 while Live, reading `/api/metrics` and `/api/progress` every second.
   - The anonymous "other client" becomes "AIPerf · concurrency 8 · 62 %".
   - A small panel puts the client's view beside the server's:
     - TTFT and ITL from AIPerf against vLLM's own histograms;
     - AIPerf's throughput against `generation_tokens_total`;
     - AIPerf's token counts against the server's.
 
-    The gaps are network, queueing, streaming and tokenizer differences.
-  - It's recorded in sessions, so a replay shows it, and Simulated mode fakes it for offline use.
+    The gaps are network, queueing, streaming and tokenizer differences. When your agents share the server in the
+    window, the panel says the server's means mix them in, instead of naming a cause.
+  - It's recorded in sessions, so a replay shows it, and Simulated mode's **Other client** reports like AIPerf.
+  - Narration cards explain each gap when it appears.
 - **A Grafana station (P2, M).**
   - One `docker compose` starts Prometheus, which scrapes vLLM's and AIPerf's `/metrics`.
   - It also starts Grafana, with vLLM's official dashboard and a "client against server" dashboard.

@@ -100,6 +100,23 @@ public sealed class Narrator
         _values["fixed_ms"] = hub.FixedStepSeconds * 1000;
         _values["wait_reason"] = hub.SimWaitReason ?? double.NaN;
         _values["prefill_now"] = hub.SimPrefilling is bool pf ? (pf ? 1 : 0) : double.NaN;
+        // AIPerf beside the server: both over the same seconds, from when Observe found the run.
+        var ap = hub.Aiperf;
+        var cmp = hub.CompareAiperf();
+        _values["aiperf"] = cmp is not null ? 1 : 0;
+        _values["aiperf_alone"] = cmp is null ? double.NaN : cmp.AgentsShared ? 0 : 1;
+        _values["aiperf_conc"] = ap?.Concurrency ?? double.NaN;
+        _values["aiperf_pct"] = ap?.Percent ?? double.NaN;
+        _values["aiperf_secs"] = cmp?.Seconds ?? double.NaN;
+        _values["aiperf_ttft_ms"] = cmp?.ClientTtftMs ?? double.NaN;
+        _values["server_ttft_ms"] = cmp?.ServerTtftMs ?? double.NaN;
+        _values["ttft_gap_ms"] = cmp?.TtftGapMs ?? double.NaN;
+        _values["aiperf_tokps"] = cmp?.ClientTokensPerSecond ?? double.NaN;
+        _values["server_tokps"] = cmp?.ServerTokensPerSecond ?? double.NaN;
+        _values["tok_gap_pct"] = cmp?.TokensGapPercent ?? double.NaN;
+        _values["aiperf_prompt"] = cmp?.ClientPromptTokens ?? double.NaN;
+        _values["server_prompt"] = cmp?.ServerPromptTokens ?? double.NaN;
+        _values["prompt_gap"] = cmp?.PromptGap ?? double.NaN;
         // How much of a one-user step is reading the weights: above 50, bandwidth sets the pace; below, the fixed cost.
         _values["floor_share"] = _values["floor_ms"] is double fl && double.IsFinite(fl) ? fl / (fl + hub.FixedStepSeconds * 1000) * 100 : double.NaN;
 

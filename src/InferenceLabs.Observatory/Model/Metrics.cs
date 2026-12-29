@@ -79,6 +79,9 @@ public sealed record MetricsSnapshot
     public Histogram? Itl { get; init; }
     public Histogram? E2e { get; init; }
     public Histogram? QueueTime { get; init; }
+    /// <summary>Prompt tokens per finished request (vllm:request_prompt_tokens): exact, unlike prompt tokens ÷ requests,
+    /// which counts a prompt when its prefill runs but its request only when it ends.</summary>
+    public Histogram? PromptLength { get; init; }
 
     /// <summary>From vllm:cache_config_info's labels.</summary>
     public int? NumGpuBlocks { get; init; }

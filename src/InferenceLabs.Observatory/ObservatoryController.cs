@@ -59,6 +59,12 @@ public sealed record ObservatoryOptions
     public string? ContentFolder { get; init; }
     /// <summary>Narrate Live and Simulated runs too (off by default; a replay narrates unless the user turns it off).</summary>
     public bool Narrate { get; init; }
+    /// <summary>
+    /// In Live, look for a running AIPerf's API on these ports and show its numbers beside the server's. Null: don't.
+    /// </summary>
+    public (int First, int Count)? AiperfPorts { get; init; } = (AiperfFeed.FirstPort, AiperfFeed.PortCount);
+    /// <summary>How often the AIPerf feed reads a run it found (it looks for one every three of these).</summary>
+    public TimeSpan AiperfInterval { get; init; } = TimeSpan.FromSeconds(1);
 }
 
 /// <summary>
@@ -76,6 +82,7 @@ public sealed class ObservatoryController : IDisposable
     OpenAiBackend? _live;
     SimulatedBackend? _sim;
     MetricsPoller? _poller;
+    AiperfFeed? _aiperf;
     NvidiaSmiMonitor? _smi;
     Timer? _simGpu;
     CancellationTokenSource? _agents;
@@ -381,6 +388,7 @@ public sealed class ObservatoryController : IDisposable
         Hub.DriverVersion = null;
         Hub.GpuStatus = Options.UseNvidiaSmi ? "nvidia-smi starting…" : "GPU numbers off (nvidia-smi not used)";
         _poller = new MetricsPoller(Hub, _live, model, Options.MetricsInterval);
+        _aiperf = Options.AiperfPorts is { } ports ? new AiperfFeed(Hub, Options.AiperfInterval, ports.First, ports.Count) : null;
         _paused = false;
         StartSources();
     }
@@ -417,8 +425,16 @@ public sealed class ObservatoryController : IDisposable
     void StartSources()
     {
         _poller?.Start();
+        _aiperf?.Start();
         if (_sim is { } sim)
-            _simGpu ??= new Timer(_ => Hub.SetGpu(sim.SampleGpu(Hub.Now)), null, TimeSpan.Zero, TimeSpan.FromMilliseconds(500));
+            _simGpu ??= new Timer(_ =>
+            {
+                double now = Hub.Now;
+                Hub.SetGpu(sim.SampleGpu(now));
+                // The AIPerf-like client reports like AIPerf; it says so (simulated AIPerf).
+                var client = sim.ClientSnapshot(now);
+                if (client is not null || Hub.Aiperf is { Simulated: true }) Hub.OnAiperf(client);
+            }, null, TimeSpan.Zero, TimeSpan.FromMilliseconds(500));
         else if (_live is not null && Options.UseNvidiaSmi)
         {
             _smi ??= new NvidiaSmiMonitor(Hub);
@@ -429,6 +445,7 @@ public sealed class ObservatoryController : IDisposable
     void StopSources()
     {
         _poller?.Stop();
+        _aiperf?.Stop();
         _simGpu?.Dispose(); _simGpu = null;
         _smi?.Stop();
     }
@@ -438,6 +455,7 @@ public sealed class ObservatoryController : IDisposable
         StopReplay();
         StopSources();
         _poller?.Dispose(); _poller = null;
+        _aiperf?.Dispose(); _aiperf = null;
         _sim?.Dispose(); _sim = null;
         _live?.Dispose(); _live = null;
         _backend = null;

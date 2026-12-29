@@ -21,7 +21,8 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
     readonly List<SimRequest> _external = [];
     volatile bool _stop;
     int _externalUsers, _externalIsl = 600, _externalOsl = 150;
-    long _externalSeed = 1;
+    long _externalSeed = 1, _statsRun;
+    ClientStats? _stats;
     double _lastBusy, _lastSampleAt = double.NaN, _util;
 
     /// <param name="clock">Seconds, the same clock the agent and the hub use.</param>
@@ -60,9 +61,70 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
     {
         lock (_lock)
         {
-            _externalUsers = Math.Max(0, users);
+            users = Math.Max(0, users);
+            // Each time the client starts, it measures afresh, like a new AIPerf run.
+            if (users > 0 && _externalUsers == 0) _stats = new ClientStats(++_statsRun, _clock());
+            if (users == 0) _stats = null;
+            _externalUsers = users;
             _externalIsl = inputTokens;
             _externalOsl = outputTokens;
+        }
+    }
+
+    /// <summary>
+    /// What the AIPerf-like client has measured since it started, as AIPerf would report it (null while it is off).
+    /// One-shot requests and bursts aren't part of it: they come from another client.
+    /// </summary>
+    public AiperfSnapshot? ClientSnapshot(double now)
+    {
+        lock (_lock)
+        {
+            if (_stats is not { } st || _externalUsers == 0) return null;
+            double secs = now - st.StartedAt;
+            var ttft = st.Ttfts.Count > 0 ? st.Ttfts.Order().ElementAt(st.Ttfts.Count / 2) : (double?)null;
+            var input = new AiperfStat(st.Completed > 0 ? st.InputSum / st.Completed : null, null, st.InputSum, st.Completed);
+            return new AiperfSnapshot
+            {
+                At = now,
+                BenchmarkId = "simulated-" + st.Run.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                Simulated = true,
+                Model = _engine.Spec.Model,
+                Concurrency = _externalUsers,
+                State = "profiling",
+                Sent = st.Sent,
+                Completed = st.Completed,
+                Ttft = new AiperfStat(st.Completed > 0 ? st.TtftSum / st.Completed : null, ttft, st.TtftSum, st.Completed),
+                Itl = new AiperfStat(st.ItlCount > 0 ? st.ItlSum / st.ItlCount : null, null, st.ItlSum, st.ItlCount),
+                InputTokens = input,
+                OutputTokens = new AiperfStat(st.Completed > 0 ? st.OutputSum / st.Completed : null, null, st.OutputSum, st.Completed),
+                UsagePromptTokens = input,            // the simulated server counts the same tokens
+                OutputTokensPerSecond = secs >= 1 ? st.OutputSum / secs : null,
+            };
+        }
+    }
+
+    /// <summary>The AIPerf-like client's measurements: TTFT and ITL in ms, per request, as AIPerf takes them.</summary>
+    sealed class ClientStats(long run, double startedAt) : ISimSink
+    {
+        public long Run { get; } = run;
+        public double StartedAt { get; } = startedAt;
+        public long Sent, Completed, ItlCount;
+        public double TtftSum, ItlSum, InputSum, OutputSum;
+        public readonly List<double> Ttfts = [];       // the latest 512, for the median
+
+        public void OnToken(SimRequest request, string text, double at) { }
+
+        public void OnFinished(SimRequest r, string reason, double at)
+        {
+            if (reason == "abort" || r.FirstTokenAt is not double first) return;
+            Completed++;
+            double ttft = (first - r.ArrivedAt) * 1000;
+            TtftSum += ttft;
+            Ttfts.Add(ttft);
+            if (Ttfts.Count > 512) Ttfts.RemoveAt(0);
+            if (r.Generated > 1 && r.LastTokenAt is double last) { ItlSum += (last - first) / (r.Generated - 1) * 1000; ItlCount++; }
+            InputSum += r.PromptTokens;
+            OutputSum += r.Generated;
         }
     }
 
@@ -104,7 +166,9 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
             var hashes = new ulong[isl / _engine.Spec.BlockSize];
             for (int i = 0; i < hashes.Length; i++) hashes[i] = ((ulong)Engine.MathUtil.Hash((uint)(seed * 7919 + i)) << 32) | (uint)seed | 0x8000_0000_0000_0000UL;
             int osl = _externalOsl;
-            _external.Add(_engine.Submit(isl, hashes, osl, i => i < osl ? Filler[(int)((seed + i) % Filler.Length)] : null, NullSink.Instance, _clock(), external: true));
+            ISimSink sink = _stats is { } st ? st : NullSink.Instance;
+            if (_stats is not null) _stats.Sent++;
+            _external.Add(_engine.Submit(isl, hashes, osl, i => i < osl ? Filler[(int)((seed + i) % Filler.Length)] : null, sink, _clock(), external: true));
         }
     }
 

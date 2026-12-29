@@ -197,6 +197,10 @@ public static class SessionJson
             case MetricsMissingEvent:
                 w.WriteString("e", "metrics_missing");
                 break;
+            case AiperfEvent a:
+                w.WriteString("e", "aiperf");
+                if (a.Snapshot is { } snap) WriteAiperf(w, snap, t0); else w.WriteNull("a");
+                break;
             case SeriesResetEvent:
                 w.WriteString("e", "reset_series");
                 break;
@@ -280,6 +284,72 @@ public static class SessionJson
         w.WriteString("metrics_status", Scrub.Text(s.MetricsStatus));
     }
 
+    // An AIPerf reading: stats as [avg, p50, sum, count], with nulls where AIPerf had none.
+    static void WriteAiperf(Utf8JsonWriter w, AiperfSnapshot s, double t0)
+    {
+        w.WriteStartObject("a");
+        w.WriteNumber("at", Math.Round(s.At - t0, 6));
+        w.WriteString("id", Scrub.Text(s.BenchmarkId));
+        if (s.Port != 0) w.WriteNumber("port", s.Port);
+        if (s.Simulated) w.WriteBoolean("sim", true);
+        w.WriteString("model", Scrub.Text(s.Model));
+        Opt(w, "conc", s.Concurrency);
+        Opt(w, "rate", s.RequestRate);
+        if (s.State.Length > 0) w.WriteString("state", Scrub.Text(s.State));
+        Opt(w, "pct", s.Percent is double p ? Math.Round(p, 2) : null);
+        w.WriteNumber("sent", s.Sent);
+        w.WriteNumber("done", s.Completed);
+        if (s.Errors > 0) w.WriteNumber("err", s.Errors);
+        Opt(w, "tokps", s.OutputTokensPerSecond is double t ? Math.Round(t, 3) : null);
+        void Stat(string name, AiperfStat st)
+        {
+            if (st.Count <= 0 && st.Avg is null) return;
+            w.WriteStartArray(name);
+            if (st.Avg is double a) w.WriteNumberValue(Math.Round(a, 4)); else w.WriteNullValue();
+            if (st.P50 is double m) w.WriteNumberValue(Math.Round(m, 4)); else w.WriteNullValue();
+            w.WriteNumberValue(Math.Round(st.Sum, 4));
+            w.WriteNumberValue(st.Count);
+            w.WriteEndArray();
+        }
+        Stat("ttft", s.Ttft);
+        Stat("itl", s.Itl);
+        Stat("isl", s.InputTokens);
+        Stat("osl", s.OutputTokens);
+        Stat("usage_in", s.UsagePromptTokens);
+        w.WriteEndObject();
+    }
+
+    static AiperfSnapshot ReadAiperf(JsonElement a)
+    {
+        AiperfStat Stat(string name)
+        {
+            if (!a.TryGetProperty(name, out var v) || v.ValueKind != JsonValueKind.Array || v.GetArrayLength() != 4) return AiperfStat.None;
+            static double? N(JsonElement e) => e.ValueKind == JsonValueKind.Number && e.TryGetDouble(out var d) && double.IsFinite(d) ? d : null;
+            return new AiperfStat(N(v[0]), N(v[1]), N(v[2]) ?? 0, Math.Max(0, N(v[3]) ?? 0));
+        }
+        return new AiperfSnapshot
+        {
+            At = Num(a, "at") ?? 0,
+            BenchmarkId = Str(a, "id") ?? "",
+            Port = (int)(Num(a, "port") ?? 0),
+            Simulated = a.TryGetProperty("sim", out var sim) && sim.ValueKind == JsonValueKind.True,
+            Model = Str(a, "model") ?? "",
+            Concurrency = Num(a, "conc") is double c ? (int)c : null,
+            RequestRate = Num(a, "rate"),
+            State = Str(a, "state") ?? "",
+            Percent = Num(a, "pct") is double p ? Math.Clamp(p, 0, 100) : null,
+            Sent = (long)(Num(a, "sent") ?? 0),
+            Completed = (long)(Num(a, "done") ?? 0),
+            Errors = (long)(Num(a, "err") ?? 0),
+            OutputTokensPerSecond = Num(a, "tokps"),
+            Ttft = Stat("ttft"),
+            Itl = Stat("itl"),
+            InputTokens = Stat("isl"),
+            OutputTokens = Stat("osl"),
+            UsagePromptTokens = Stat("usage_in"),
+        };
+    }
+
     static void WriteMetrics(Utf8JsonWriter w, MetricsSnapshot m, double t0)
     {
         w.WriteStartObject("m");
@@ -298,6 +368,7 @@ public static class SessionJson
         Hist(w, "ttft", m.Ttft);
         Hist(w, "itl", m.Itl);
         Hist(w, "e2e", m.E2e);
+        Hist(w, "prompt_len", m.PromptLength);
         Hist(w, "queue", m.QueueTime);
         if (m.NumGpuBlocks is int b) w.WriteNumber("blocks", b);
         if (m.BlockSize is int bs) w.WriteNumber("block_size", bs);
@@ -390,6 +461,7 @@ public static class SessionJson
                     ? new ExternalLoad(true, (int)(Num(x, "in") ?? 0), (int)(Num(x, "run") ?? 0), (int)(Num(x, "wait") ?? 0), Num(x, "tokps") ?? 0, Num(x, "reqps") ?? 0)
                     : ExternalLoad.None),
             "metrics_missing" => new MetricsMissingEvent(t),
+            "aiperf" => new AiperfEvent(t, r.TryGetProperty("a", out var ap) && ap.ValueKind == JsonValueKind.Object ? ReadAiperf(ap) : null),
             "reset_series" => new SeriesResetEvent(t),
             "batch" => new BatchStartEvent(t, Math.Clamp(ReqInt(r, "agents"), 1, 64)),
             "end_batch" => new BatchEndEvent(t),
@@ -454,6 +526,7 @@ public static class SessionJson
             Ttft = ReadHist(m, "ttft"),
             Itl = ReadHist(m, "itl"),
             E2e = ReadHist(m, "e2e"),
+            PromptLength = ReadHist(m, "prompt_len"),
             QueueTime = ReadHist(m, "queue"),
             NumGpuBlocks = Num(m, "blocks") is double b ? (int)b : null,
             BlockSize = Num(m, "block_size") is double bs ? (int)bs : null,

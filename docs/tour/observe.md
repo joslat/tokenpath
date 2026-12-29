@@ -34,6 +34,22 @@ A real run: 16 agents against vLLM on an RTX 3070, recorded with **● Record** 
 - **Narrate:** cards explain what just happened, next to the part it happened in. The important ones hold the replay until you press **Continue ▸**.
 - Your own recordings go to `runs/observe/sessions/`. The app ships with this one, so the replay works without a GPU.
 
+## AIPerf beside the server
+
+<img src="img/observe-aiperf.png" width="900" alt="Observe with simulated AIPerf at concurrency 8: the client layer names it, and the panel puts its numbers beside the server's">
+
+When AIPerf benchmarks the server you're watching, Observe names it in the client layer ("AIPerf · concurrency 8 ·
+62 %") and the panel at the bottom left becomes **Two views of the same requests**: AIPerf's TTFT, ITL, tokens/s and
+prompt tokens beside the server's own, over the same seconds. The differences teach:
+
+- **TTFT higher at the client:** the network, HTTP, the chat template and tokenizing, before the engine sees the request.
+- **The server generates more than AIPerf receives:** another client shares it, such as your agents.
+- **Prompt tokens differ:** the chat template's role markers, or a tokenizer that isn't the model's.
+
+How Observe finds it: a lab step's **Watch live** switch starts AIPerf with `--api-port`, from 9300 up. In a terminal,
+add `--api-port 9300` yourself. Observe looks on ports 9300–9309 while Live. In Simulated, **Other client** plays an
+AIPerf-like client, measured the way AIPerf measures. Recordings keep it, so a replay shows it too.
+
 ## A guided tour
 
 <img src="img/walkthrough.png" width="900" alt="The walkthrough card on Observe's queue and batch">

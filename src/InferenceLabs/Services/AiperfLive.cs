@@ -11,7 +11,8 @@ namespace InferenceLabs;
 /// </summary>
 public static class AiperfLive
 {
-    public const int FirstPort = 9300;
+    /// <summary>Where the search for a free port starts: the same range Observe looks in for a running AIPerf.</summary>
+    public const int FirstPort = InferenceLabs.Observatory.Sources.AiperfFeed.FirstPort;
     public const int StatsSeconds = 5;
     /// <summary>Printed by the script with the port it found; hidden from the console.</summary>
     public const string Marker = "\u001eIL_AIPERF_LIVE=";

@@ -135,6 +135,8 @@ public sealed class ObservatoryHub
     volatile MetricsWindow? _window;
     volatile GpuSample? _gpu;
     volatile ExternalLoad _external = ExternalLoad.None;
+    volatile AiperfSnapshot? _aiperf;
+    volatile AiperfBase? _aiperfBase;
     volatile string _gpuStatus = "nvidia-smi not started";
     volatile string? _driverVersion, _lastTracePath;
     TimeSpan _toolPause;
@@ -220,6 +222,72 @@ public sealed class ObservatoryHub
     }
 
     public ExternalLoad External => _external;
+
+    /// <summary>The AIPerf run Observe is reading (or the simulator's AIPerf-like client), null when there is none.</summary>
+    public AiperfSnapshot? Aiperf => _aiperf;
+
+    // Both ends when Observe found the run: comparisons start there, so both cover the same requests. OurTokens: our
+    // agents' tokens then, to tell whether they shared the server in the comparison's window.
+    sealed record AiperfBase(AiperfSnapshot Client, MetricsSnapshot? Server, long OurTokens);
+
+    /// <summary>A new reading from AIPerf, or null when its run ended (or the feed stopped).</summary>
+    public void OnAiperf(AiperfSnapshot? snapshot)
+    {
+        if (Blocked) return;
+        var prev = _aiperf;
+        if (snapshot is null)
+        {
+            if (prev is null) return;
+            _aiperfBase = null;
+        }
+        else if (prev is null || prev.BenchmarkId != snapshot.BenchmarkId || prev.Port != snapshot.Port || prev.Simulated != snapshot.Simulated)
+            _aiperfBase = new AiperfBase(snapshot, _metrics, Interlocked.Read(ref _ourTokens));
+        _aiperf = snapshot;
+        _recorder?.Record(new AiperfEvent(Now, snapshot));
+    }
+
+    /// <summary>
+    /// AIPerf's view beside the server's, both from when Observe found the run to now; null without a run, or when the
+    /// run benchmarks another model than this server's.
+    /// </summary>
+    public AiperfComparison? CompareAiperf()
+    {
+        var a = _aiperf;
+        var b = _aiperfBase;
+        var m = _metrics;
+        if (a is null || b is null || !a.Benchmarks(_server.Model)) return null;
+        var c0 = b.Client;
+        double secs = a.At - c0.At;
+        double? clientTok = secs >= 1 ? (a.OutputTokens.Sum - c0.OutputTokens.Sum) / secs : null;
+        var s0 = b.Server;
+        double? serverTtft = null, serverItl = null, serverTok = null, serverPrompt = null;
+        if (m is not null && s0 is not null)
+        {
+            static double? MeanSince(Histogram? now, Histogram? then)
+            {
+                if (now is null) return null;
+                double n = now.Count - (then?.Count ?? 0);
+                return n > 0 ? (now.Sum - (then?.Sum ?? 0)) / n : null;
+            }
+            serverTtft = MeanSince(m.Ttft, s0.Ttft) * 1000;
+            serverItl = MeanSince(m.Itl, s0.Itl) * 1000;
+            double ss = m.At - s0.At;
+            if (ss >= 1 && m.GenerationTokens is double g && s0.GenerationTokens is double g0) serverTok = Math.Max(0, g - g0) / ss;
+            // Per finished request from vLLM's histogram; servers without it: counters, which run high while prompts are in flight.
+            serverPrompt = MeanSince(m.PromptLength, s0.PromptLength);
+            if (serverPrompt is null && m.PromptLength is null && m.PromptTokens is double p && s0.PromptTokens is double p0
+                && m.RequestSuccess is double r && s0.RequestSuccess is double r0 && r - r0 > 0)
+                serverPrompt = (p - p0) / (r - r0);
+        }
+        return new AiperfComparison(secs,
+            a.Ttft.MeanSince(c0.Ttft), serverTtft,
+            a.Itl.MeanSince(c0.Itl), serverItl,
+            clientTok, serverTok,
+            a.InputTokens.MeanSince(c0.InputTokens), serverPrompt)
+        {
+            AgentsShared = Interlocked.Read(ref _ourTokens) > b.OurTokens || InFlight > 0,
+        };
+    }
 
     /// <summary>
     /// The last window that had observations, and when (hub seconds). The sparklines show gaps for quiet windows;
@@ -382,6 +450,7 @@ public sealed class ObservatoryHub
     void ClearSeries()
     {
         _metrics = null; _window = null; _external = ExternalLoad.None; _externalPolls = 0;
+        _aiperf = null; _aiperfBase = null;
         LastTtftMean = null; LastTtftAt = null; LastTtftP50 = null; LastTtftP50Bucket = null;
         LastItlMean = null; LastItlAt = null; LastHitRate = null; LastHitAt = null;
         TokensPerSecond.Clear(); Running.Clear(); Waiting.Clear(); KvPercent.Clear(); TtftMeanMs.Clear(); PrefixHitPercent.Clear();
@@ -417,6 +486,8 @@ public sealed class ObservatoryHub
         var prev = _metrics;
         var window = MetricsWindow.Between(prev, snapshot);
         _metrics = snapshot;
+        // AIPerf was found before the server's first reading: the server's side starts now.
+        if (_aiperfBase is { Server: null } ab) _aiperfBase = ab with { Server = snapshot };
         _window = window;
         double at = snapshot.At;
         if (window?.TtftMean is double t)

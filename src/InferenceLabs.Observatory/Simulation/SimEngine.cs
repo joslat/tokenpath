@@ -165,6 +165,8 @@ public sealed class SimEngine
 
     static readonly double[] TtftBuckets = [0.001, 0.005, 0.01, 0.02, 0.04, 0.06, 0.08, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0, 20.0, 40.0, 80.0, 160.0, 640.0, 2560.0];
     static readonly double[] ItlBuckets = [0.01, 0.025, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0, 20.0, 40.0, 80.0];
+    // vLLM's request_prompt_tokens buckets (1, 2, 5, 10, 20, 50, … up to the model's context).
+    static readonly double[] PromptBuckets = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 40000];
     static readonly double[] LatencyBuckets = [0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 2.5, 5.0, 10.0, 15.0, 20.0, 30.0, 40.0, 50.0, 60.0, 120.0, 240.0, 480.0, 960.0, 1920.0, 7680.0];
 
     readonly Dictionary<ulong, CacheEntry> _cache = new();
@@ -176,7 +178,8 @@ public sealed class SimEngine
     int _usedHashed, _private;
     Step? _step;
 
-    readonly SimHistogram _ttft = new(TtftBuckets), _itl = new(ItlBuckets), _e2e = new(LatencyBuckets), _queue = new(LatencyBuckets);
+    readonly SimHistogram _ttft = new(TtftBuckets), _itl = new(ItlBuckets), _e2e = new(LatencyBuckets), _queue = new(LatencyBuckets),
+        _promptLen = new(PromptBuckets);
     double _promptTokens, _generationTokens, _prefixQueries, _prefixHits, _preemptions;
     readonly Dictionary<string, double> _success = new() { ["stop"] = 0, ["length"] = 0, ["abort"] = 0 };
 
@@ -385,7 +388,7 @@ public sealed class SimEngine
         r.FinishReason = reason;
         r.FinishedAt = at;
         _success[reason] = _success.GetValueOrDefault(reason) + 1;
-        if (reason != "abort") _e2e.Observe(at - r.ArrivedAt);
+        if (reason != "abort") { _e2e.Observe(at - r.ArrivedAt); _promptLen.Observe(r.PromptTokens); }
         r.Sink.OnFinished(r, reason, at);
     }
 
@@ -542,6 +545,7 @@ public sealed class SimEngine
         _itl.Render(sb, "inter_token_latency_seconds", "Histogram of inter-token latency in seconds.", L);
         _e2e.Render(sb, "e2e_request_latency_seconds", "Histogram of e2e request latency in seconds.", L);
         _queue.Render(sb, "request_queue_time_seconds", "Histogram of time spent in WAITING phase for request.", L);
+        _promptLen.Render(sb, "request_prompt_tokens", "Number of prefill tokens processed.", L);
         sb.Append("# HELP vllm:cache_config_info Information of the LLMEngine CacheConfig\n# TYPE vllm:cache_config_info gauge\n");
         sb.Append("vllm:cache_config_info{block_size=\"").Append(Spec.BlockSize).Append("\",cache_dtype=\"auto\",enable_prefix_caching=\"")
           .Append(Spec.PrefixCaching ? "True" : "False").Append("\",engine=\"0\",num_gpu_blocks=\"").Append(TotalBlocks).Append("\"} 1.0\n");

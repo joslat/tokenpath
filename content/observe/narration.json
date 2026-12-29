@@ -28,6 +28,20 @@
     "fixed_ms": "the fixed cost per step in ms (kernel launches, sampling, scheduling): the simulator's, or Lab 2's 1.05 ms",
     "floor_share": "the share of a one-user step spent reading the weights, 0-100: above 50 bandwidth sets the pace, below it the fixed cost",
     "prefill_tokps": "prompt tokens prefilled per second in the last poll window",
+    "aiperf": "1 while AIPerf (or the simulator's AIPerf-like client) benchmarks this server, else 0",
+    "aiperf_alone": "1 when only AIPerf used the server in the comparison's window (no agents of ours), else 0",
+    "aiperf_conc": "AIPerf's concurrency",
+    "aiperf_pct": "how far AIPerf's run is, in %",
+    "aiperf_secs": "seconds since Observe found the AIPerf run (the comparison's window)",
+    "aiperf_ttft_ms": "AIPerf's mean TTFT over that window, in ms",
+    "server_ttft_ms": "the server's mean TTFT over the same window, in ms",
+    "ttft_gap_ms": "AIPerf's mean TTFT minus the server's, in ms",
+    "aiperf_tokps": "output tokens per second AIPerf received over that window",
+    "server_tokps": "output tokens per second the server generated over the same window",
+    "tok_gap_pct": "how much more the server generated than AIPerf received, in % of AIPerf's",
+    "aiperf_prompt": "prompt tokens per request, as AIPerf counted them",
+    "server_prompt": "prompt tokens per request, as the server counted them",
+    "prompt_gap": "the server's prompt tokens per request minus AIPerf's",
     "wait_reason": "the simulator only: why the first waiting request can't start (1 token budget, 2 free blocks, 3 sequence limit, 4 a preemption; 0 nothing waits)",
     "prefill_now": "the simulator only: 1 when the last step prefilled prompt tokens, else 0",
     "batch_s": "seconds since this run started (its length once it ended)",
@@ -142,6 +156,34 @@
       "target": "TourLanes",
       "title": "The first agent is done",
       "text": "Its two calls are over and its sequences left the batch. The others don't wait for a batch to end: waiting requests take the free room at the very next step."
+    },
+    {
+      "id": "aiperf",
+      "when": "aiperf == 1",
+      "target": "TourSplit",
+      "title": "A benchmark joins",
+      "text": "AIPerf is sending requests to this server at concurrency {aiperf_conc:0}. It sees what any client sees: when each first token arrives, and the gaps after it. The panel here now puts its numbers beside the server's own, over the same seconds."
+    },
+    {
+      "id": "aiperf-ttft",
+      "when": "aiperf == 1 && aiperf_alone == 1 && aiperf_secs >= 10 && ttft_gap_ms >= 2",
+      "target": "TourSplit",
+      "title": "Two clocks, one request",
+      "text": "AIPerf's mean TTFT is {aiperf_ttft_ms:0} ms; the server's histogram says {server_ttft_ms:0} ms. The {ttft_gap_ms:0} ms between them is spent outside the engine: the network, HTTP, the chat template and tokenizing. A benchmark run from a client always includes it."
+    },
+    {
+      "id": "aiperf-share",
+      "when": "aiperf == 1 && aiperf_secs >= 20 && tok_gap_pct >= 15",
+      "target": "TourSplit",
+      "title": "Someone else is here",
+      "text": "The server generates {server_tokps:#,0} tokens/s and AIPerf receives {aiperf_tokps:#,0}. The rest goes to another client, such as your agents. AIPerf's throughput is what it got, not what the server can do."
+    },
+    {
+      "id": "aiperf-prompt",
+      "when": "aiperf == 1 && aiperf_alone == 1 && prompt_gap >= 3",
+      "target": "TourSplit",
+      "title": "More prompt tokens than asked",
+      "text": "AIPerf counted {aiperf_prompt:0} tokens per prompt; the server counted {server_prompt:0}. The chat template wraps every message in role markers, and a tokenizer that isn't the model's would show here too: check this before trusting per-token numbers."
     },
     {
       "id": "done",

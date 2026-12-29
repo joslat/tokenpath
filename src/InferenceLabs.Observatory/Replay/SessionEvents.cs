@@ -17,6 +17,8 @@ public sealed record ToolPauseEvent(double T, TimeSpan Pause) : SessionEvent(T);
 /// <summary>A metrics snapshot (its At is a hub time) and the external load the hub derived from it.</summary>
 public sealed record MetricsEvent(double T, MetricsSnapshot Snapshot, ExternalLoad External) : SessionEvent(T);
 public sealed record MetricsMissingEvent(double T) : SessionEvent(T);
+/// <summary>A reading from AIPerf (its own At is a hub time too), or null when its run ended.</summary>
+public sealed record AiperfEvent(double T, AiperfSnapshot? Snapshot) : SessionEvent(T);
 public sealed record SeriesResetEvent(double T) : SessionEvent(T);
 public sealed record BatchStartEvent(double T, int Agents) : SessionEvent(T);
 public sealed record BatchEndEvent(double T) : SessionEvent(T);
