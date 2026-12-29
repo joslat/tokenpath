@@ -70,7 +70,7 @@ The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more
 | **Setup** | Checks WSL, the GPU, your keys and the tools, with a fix for each | [tour](docs/tour/setup.md) |
 | **Labs** | Commands explained chip by chip, live output with bubbles, predictions, explain-it-back questions and a report | [tour](docs/tour/labs.md) |
 | **Calculator** | A customer's traffic turned into GPUs, servers and cost per million tokens, one formula at a time | [tour](docs/tour/calculator.md) |
-| **Observe** | An agent beside the server it calls: live from a vLLM or NIM server's `/metrics`, or simulated on your card or a data-center one (L40S to B200). Record a run and replay it slowly, with narration | [tour](docs/tour/observe.md) |
+| **Observe** | An agent beside the server it calls: live from a vLLM or NIM server's `/metrics`, or simulated on your card or a data-center one (L40S to B200), with scripted scenarios such as KV cache pressure. Record a run and replay it slowly, with narration | [tour](docs/tour/observe.md) |
 
 **Nine labs**, each with steps, predictions and a visual report:
 
@@ -139,7 +139,7 @@ Your runs and notebooks go to `runs/`, which git ignores: they're measurements f
 | `content/glossary.json` | Terms, flags and command words explained on hover |
 | `content/guide.json` | The learning route: the Start page's text, the map, the four stages, and per lab its time, needs, outcome, pointers and explain-it-back questions. Checked by `tools/labgen/guidecheck.py` |
 | `content/walkthroughs` | The guided tours (**? Tour** or F1), one file per page: each stop names the part it frames. The tests check every name exists |
-| `content/observe` | Observe's narration cards (`narration.json`, with the rules for when each appears) and a recorded live run (`sample-session.jsonl`) |
+| `content/observe` | Observe's narration cards (`narration.json`, with the rules for when each appears), its scenarios (`scenarios.json`) and a recorded live run (`sample-session.jsonl`) |
 | `content/lab5`, `content/k8s`, … | Small scripts and manifests that steps run |
 | `tools/labgen` | One generator per lab from Lab 2 on (`make_labN.py`; Lab 1 is edited in `content/labs/lab1.json` directly), shared helpers, `chipcheck.py` and `guidecheck.py` |
 | `tools/verify` | The harness that runs a lab's steps exactly as the app wraps them |

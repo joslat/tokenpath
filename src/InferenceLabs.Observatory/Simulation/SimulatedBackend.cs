@@ -68,6 +68,18 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
 
     public int ExternalUsers { get { lock (_lock) return _externalUsers; } }
 
+    /// <summary>One request from another client, now: <paramref name="inputTokens"/> random prompt tokens (no prefix hits).</summary>
+    public void SubmitExternalOnce(int inputTokens, int outputTokens)
+    {
+        lock (_lock)
+        {
+            long seed = _externalSeed++;
+            var hashes = new ulong[inputTokens / _engine.Spec.BlockSize];
+            for (int i = 0; i < hashes.Length; i++) hashes[i] = ((ulong)Engine.MathUtil.Hash((uint)(seed * 7919 + i)) << 32) | (uint)seed | 0x8000_0000_0000_0000UL;
+            _engine.Submit(inputTokens, hashes, outputTokens, i => i < outputTokens ? Filler[(int)((seed + i) % Filler.Length)] : null, NullSink.Instance, _clock(), external: true);
+        }
+    }
+
     void TopUpExternal()
     {
         _external.RemoveAll(r => r.State == SimState.Done);

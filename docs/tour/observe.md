@@ -9,6 +9,9 @@ An agent on the left, the server it calls on the right: requests go down, tokens
    `content/gpus/`, or one imaginary card. Only the card changes. On an H100, a 0.6B model reads its weights in
    0.36 ms, so the fixed ~1 ms per step becomes most of each token: a bigger card helps a small model less than its
    bandwidth suggests.
+   **Scenario ▾** runs a classic situation on that card, after a card that says what to watch: KV cache pressure and
+   preemption, prefix caching off, one long prompt holding up everyone's first token, a burst of 64 requests. They're
+   in `content/observe/scenarios.json`, so adding one is adding an entry.
 2. **Road to Live:** each step to a live server: WSL, start-up, GPU, uv, vLLM, model, server. The next one is lit, with its button.
 3. **The agent:** plan → tool → answer for each agent, and where its time went.
 4. **The server, layer by layer:** from AIPerf down to GPU memory. Watch the queue, the running batch and the KV cache.

@@ -41,7 +41,7 @@ Effort: **S** is hours to a day, **M** a few days, **L** a week or more.
   card says where each comes from.
 
 **Still to do:** the models, the length limits and much of the text are still chosen for 8 GB (the planner below), and
-the Calculator and Observe don't read the card files yet.
+the Calculator doesn't read the card files yet. Observe's simulator does (item 6).
 
 **The design:** cards become data, and the parts that behave differently become small, swappable strategies.
 
@@ -163,11 +163,15 @@ shipped tour has such a stop yet.
     recording keeps them.
   - The imaginary card (a B200 with twice the bandwidth) says "Imaginary" in the menu and on the GPU layer.
   - Next: more imaginary cards from sliders, and the scheduler's limits per card (vLLM raises them on big cards).
-- **Scenarios:** recorded or scripted runs of classic situations:
-  - KV cache pressure and preemption;
-  - prefix-cache wins with a shared system prompt;
-  - one long prompt holding up everyone else's first token;
-  - a 64-agent burst.
+- **Scenarios (built):** **Scenario ▾** runs scripted situations on the card picked, from
+  `content/observe/scenarios.json`. Each changes the simulated server (KV capacity, prefix caching, token budget,
+  sequence limit), sets the agents and other traffic, and opens with a card saying what to watch; Narrate turns on.
+  - KV cache pressure and preemption: the KV cache cut to 6,000 tokens for 16 agents.
+  - Prefix caching off: 16 agents with the same system prompt, prefilled 16 times.
+  - One long prompt: another client's 12,000-token prompt ahead of 4 agents.
+  - A burst: 16 agents and 48 other requests at once; run it again on a bigger card.
+  - Tests check that each one shows its effect on the 3070 (a preemption, no hits, a late first token, a queue).
+  - Next: recorded scenarios (a session file with its own narration).
 - **Assist mode:** slow time (0.1× to 1×) with narration that follows what happens, built on the existing replay and
   narration engine. The narration cards already pause a replay; assist mode adds explanations of the moment, not only
   first occurrences.

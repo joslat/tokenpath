@@ -37,10 +37,11 @@ public sealed class ObservatoryView : UserControl, IDisposable
     readonly SkiaSceneHost _host;
     readonly DispatcherTimer _timer;
     readonly TextBox _endpoint;
-    readonly Button _connect, _live, _sim, _gpuPick, _run, _stop, _external, _record, _replay, _pause, _narrate;
+    readonly Button _connect, _live, _sim, _gpuPick, _run, _stop, _scenario, _external, _record, _replay, _pause, _narrate;
     readonly Button[] _agentButtons, _speedButtons;
     MenuFlyout? _replayMenu;      // the Replay ▾ menu now open, if any
     MenuFlyout? _gpuMenu;         // the card menu now open, if any
+    MenuFlyout? _scenarioMenu;    // the Scenario ▾ menu now open, if any
     readonly TextBlock _status;
     // The local server bar: shown when the host can install and start a server (Tokenpath can).
     readonly SetupStrip? _road;  // the road to a live server: WSL, the GPU, uv, vLLM, the model, the server
@@ -98,6 +99,10 @@ public sealed class ObservatoryView : UserControl, IDisposable
         _run.Click += (_, _) => RunSelected();
         _stop = Btn("Stop", "stop", "Cancel the agents: their streams close and the server aborts the requests.");
         _stop.Click += (_, _) => Controller.StopAgents();
+        _scenario = Btn("Scenario ▾", "ghost",
+            "Scripted Simulated runs of classic situations: KV cache pressure, prefix caching off, one long prompt, a burst. Each opens with a card saying what to watch, then runs on the card picked under on … ▾.");
+        _scenario.Name = "TourObserveScenario";
+        _scenario.Click += (_, _) => OpenScenarioMenu();
         _external = Btn("Other client: off", "ghost", "Simulated only: keep 8 AIPerf-like requests in flight, so you see traffic that is not ours.");
         _external.Click += (_, _) =>
         {
@@ -145,6 +150,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
         foreach (var b in _agentButtons) row.Children.Add(b);
         row.Children.Add(_run);
         row.Children.Add(_stop);
+        row.Children.Add(_scenario);
         row.Children.Add(Gap());
         row.Children.Add(_external);
         row.Children.Add(_record);
@@ -366,6 +372,70 @@ public sealed class ObservatoryView : UserControl, IDisposable
         menu.Closed += (_, _) => { if (ReferenceEquals(_replayMenu, menu)) _replayMenu = null; };
         _replayMenu = menu;
         menu.ShowAt(_replay);
+    }
+
+    /// <summary>Scenario ▾: the scenarios in content/observe/scenarios.json, the one running ticked.</summary>
+    void OpenScenarioMenu()
+    {
+        if (_scenarioMenu is { IsOpen: true } open) { open.Hide(); return; }
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach (var item in ScenarioMenuItems()) menu.Items.Add(item);
+        menu.Closed += (_, _) => { if (ReferenceEquals(_scenarioMenu, menu)) _scenarioMenu = null; };
+        _scenarioMenu = menu;
+        menu.ShowAt(_scenario);
+    }
+
+    /// <summary>What Scenario ▾ lists, for tests: "✓ " marks the one running.</summary>
+    public IReadOnlyList<string> ScenarioChoices() => ScenarioMenuItems().Select(i => i.Header as string ?? "").ToList();
+
+    List<MenuItem> ScenarioMenuItems()
+    {
+        var active = Hub.Server.Mode == ObservatoryMode.Simulated ? Controller.ActiveScenario : null;
+        return Controller.Scenarios.Select(sc =>
+        {
+            var mi = new MenuItem { Header = (ReferenceEquals(sc, active) ? "✓ " : "") + sc.Title };
+            ToolTip.SetTip(mi, "Changes: " + sc.Setup);
+            mi.Click += (_, _) => RunScenario(sc);
+            return mi;
+        }).ToList();
+    }
+
+    /// <summary>Run a scenario: Simulated starts again with its changes, its card shows, and its agents start after a moment.</summary>
+    public async void RunScenario(ObserveScenario scenario)
+    {
+        if (_disposed || _connecting || Controller.AgentsRunning) return;
+        _connecting = true;
+        _mode = ObservatoryMode.Simulated;
+        _note = $"Starting the scenario: {scenario.Title}…";
+        _externalOn = false;
+        Refresh();
+        bool ready = false;
+        try
+        {
+            ready = await Controller.PrepareScenarioAsync(scenario);
+            _connected = Controller.HasBackend;
+            _note = ready ? $"Scenario: {scenario.Title}. Read the card: its agents start in a moment." : "";
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _connected = Controller.HasBackend;
+            _note = "Could not start the scenario: " + ex.Message;
+        }
+        finally
+        {
+            _connecting = false;
+            if (!_disposed) Refresh();
+        }
+        if (!ready) return;
+        await Task.Delay(Options.ScenarioLead);
+        if (_disposed || !ReferenceEquals(Controller.ActiveScenario, scenario)) return;
+        _agents = scenario.Agents;
+        _note = $"Scenario: {scenario.Title}.";
+        var run = Controller.StartScenarioTrafficAsync(scenario);
+        Refresh();
+        try { await run; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { _note = "The scenario stopped: " + ex.Message; }
+        if (!_disposed) Refresh();
     }
 
     /// <summary>The cards Simulated can model, the one in use ticked. Picking one starts Simulated on it.</summary>
@@ -603,6 +673,9 @@ public sealed class ObservatoryView : UserControl, IDisposable
             ? "The server is not answering: start it again (Observe goes back to Live by itself), or press Simulated."
             : "Start the scripted agents: plan → tool → answer, every call with the same long system prompt.");
         _stop.IsEnabled = running;
+        _scenario.IsVisible = Controller.Scenarios.Count > 0;
+        _scenario.IsEnabled = !_connecting && !running;
+        SetAccent(_scenario, sim && Controller.ActiveScenario is not null);
         _external.IsVisible = sim;
         _external.Content = _externalOn ? "Other client: 8 in flight" : "Other client: off";
         SetAccent(_external, _externalOn);

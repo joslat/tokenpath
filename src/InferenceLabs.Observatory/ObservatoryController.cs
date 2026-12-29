@@ -32,6 +32,8 @@ public sealed record ObservatoryOptions
     /// The cards the GPU ▾ menu offers for Simulated mode, first the default. Empty: only <see cref="Simulation"/>.
     /// </summary>
     public IReadOnlyList<SimCard> SimulatedCards { get; init; } = [];
+    /// <summary>How long a scenario's opening card shows before its agents start, so it can be read first.</summary>
+    public TimeSpan ScenarioLead { get; init; } = TimeSpan.FromSeconds(3);
     /// <summary>The bandwidth of the card in this PC, for Live (bytes/s). Null: the RTX 3070's 448 GB/s.</summary>
     public double? LiveBandwidthBytesPerSecond { get; init; }
     public DemoAgentOptions Agent { get; init; } = new();
@@ -116,8 +118,83 @@ public sealed class ObservatoryController : IDisposable
     SimCard? _simCard;
     /// <summary>The card Simulated mode models now: one of <see cref="ObservatoryOptions.SimulatedCards"/>, or null for the default.</summary>
     public SimCard? SimulatedCard => _simCard;
-    /// <summary>The spec Simulated mode starts with.</summary>
+    /// <summary>The card's spec, before any scenario changes it.</summary>
     public SimSpec SimulatedSpec => _simCard?.Spec ?? Options.Simulation;
+
+    ObserveScenario? _scenario;
+    /// <summary>The scenario Simulated mode runs now, or null. Any other Connect ends it.</summary>
+    public ObserveScenario? ActiveScenario => _scenario;
+
+    IReadOnlyList<ObserveScenario>? _scenarios;
+    /// <summary>Why scenarios.json couldn't be read, or null.</summary>
+    public string? ScenarioError { get; private set; }
+
+    /// <summary>The scenarios in content/observe/scenarios.json (empty when it's missing or has a mistake: see <see cref="ScenarioError"/>).</summary>
+    public IReadOnlyList<ObserveScenario> Scenarios
+    {
+        get
+        {
+            if (_scenarios is { } done) return done;
+            string? path = ContentFolder is { } c ? Path.Combine(c, "scenarios.json") : null;
+            try { _scenarios = path is not null && File.Exists(path) ? ScenarioFile.Load(path) : []; }
+            catch (Exception e) when (e is ScenarioException or IOException or UnauthorizedAccessException)
+            {
+                ScenarioError = "No scenarios: " + e.Message;
+                _scenarios = [];
+            }
+            return _scenarios;
+        }
+    }
+
+    /// <summary>
+    /// Run <paramref name="scenario"/> on the card picked: <see cref="PrepareScenarioAsync"/>, wait
+    /// <see cref="ObservatoryOptions.ScenarioLead"/> so its card can be read, then <see cref="StartScenarioTrafficAsync"/>.
+    /// </summary>
+    public async Task RunScenarioAsync(ObserveScenario scenario, CancellationToken ct = default)
+    {
+        if (!await PrepareScenarioAsync(scenario, ct).ConfigureAwait(false)) return;
+        await Task.Delay(Options.ScenarioLead, ct).ConfigureAwait(false);
+        await StartScenarioTrafficAsync(scenario).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Simulated starts again with the scenario's changes, and its opening card says what to watch (Narrate turns on).
+    /// False when it didn't start: agents were running, or another Connect took over.
+    /// </summary>
+    public async Task<bool> PrepareScenarioAsync(ObserveScenario scenario, CancellationToken ct = default)
+    {
+        if (AgentsRunning) return false;
+        await ConnectCoreAsync(null, ObservatoryMode.Simulated, scenario, ct).ConfigureAwait(false);
+        if (!ReferenceEquals(_scenario, scenario) || _sim is null) return false;
+        lock (_narration)
+        {
+            _narrateLive = true;
+            EnsureScriptLocked();
+            // Marked as pausing so a busy run can't drop it from the queue; outside a replay nothing pauses.
+            _cues.Add(new ObserveCue("scenario:" + scenario.Id, scenario.Target, scenario.Title, scenario.Watch, Pause: true));
+        }
+        EnsureNarrationTimer();
+        return true;
+    }
+
+    /// <summary>
+    /// The scenario's traffic: its long prompt first, the other client, then its agents. The other client stops when
+    /// the agents are done. Does nothing when the scenario is no longer the one running.
+    /// </summary>
+    public async Task StartScenarioTrafficAsync(ObserveScenario scenario)
+    {
+        if (!ReferenceEquals(_scenario, scenario) || _sim is not { } sim || AgentsRunning) return;
+        if (scenario.LongPromptTokens > 0)
+        {
+            sim.SubmitExternalOnce(scenario.LongPromptTokens, scenario.LongPromptOutputTokens);
+            await Task.Delay(50).ConfigureAwait(false);         // it reaches the queue first
+            if (!ReferenceEquals(_sim, sim)) return;
+        }
+        if (scenario.OtherClient > 0) sim.SetExternalLoad(scenario.OtherClient);
+        var run = RunAgentsAsync(scenario.Agents);
+        try { await run.ConfigureAwait(false); }
+        finally { sim.SetExternalLoad(0); }
+    }
 
     /// <summary>The card the next Simulated start models. Connect in Simulated mode to start it.</summary>
     public void SelectSimulatedCard(SimCard card) => _simCard = card;
@@ -178,7 +255,10 @@ public sealed class ObservatoryController : IDisposable
     /// http(s) address throws <see cref="ArgumentException"/> before anything changes. A Connect overtaken by a
     /// newer one, by <see cref="Suspend"/> or by <see cref="Dispose"/> returns without starting anything.
     /// </summary>
-    public async Task ConnectAsync(string? endpoint = null, ObservatoryMode? mode = null, CancellationToken ct = default)
+    public Task ConnectAsync(string? endpoint = null, ObservatoryMode? mode = null, CancellationToken ct = default) =>
+        ConnectCoreAsync(endpoint, mode, null, ct);
+
+    async Task ConnectCoreAsync(string? endpoint, ObservatoryMode? mode, ObserveScenario? scenario, CancellationToken ct)
     {
         if (mode == ObservatoryMode.Replay)
             throw new ArgumentException("Replay is not a server to connect to: call StartReplayAsync with a session file.", nameof(mode));
@@ -204,11 +284,14 @@ public sealed class ObservatoryController : IDisposable
                 if (Stale(gen)) return;
                 SaveRecordingQuietly();      // a recording ends where its source does
                 TearDown();
+                _scenario = mode == ObservatoryMode.Simulated ? scenario : null;
                 if (next is not null) Endpoint = next;
                 Hub.ResetServerSeries();
                 if (mode == ObservatoryMode.Simulated)
                 {
-                    StartSimulated($"Simulated by choice: a model of one {Short(SimulatedSpec.GpuName)} replica, no server needed.");
+                    StartSimulated(_scenario is { } sc
+                        ? $"Scenario · {sc.Title}: {sc.Setup}"
+                        : $"Simulated by choice: a model of one {Short(SimulatedSpec.GpuName)} replica, no server needed.");
                     return;
                 }
                 Hub.Server = new ServerInfo
@@ -276,7 +359,7 @@ public sealed class ObservatoryController : IDisposable
 
     void StartSimulated(string message)
     {
-        var spec = SimulatedSpec;
+        var spec = _scenario?.Apply(SimulatedSpec) ?? SimulatedSpec;
         _sim = new SimulatedBackend(spec, () => Hub.Now);
         _backend = _sim;
         Hub.ServingBandwidth = spec.BandwidthBytesPerSecond;
@@ -493,6 +576,7 @@ public sealed class ObservatoryController : IDisposable
                 if (_disposed) return;
                 SaveRecordingQuietly();
                 TearDown();
+                _scenario = null;
                 // Sessions recorded before the header carried it were all made on the RTX 3070.
                 Hub.ServingBandwidth = session.Header.BandwidthGbs is > 0 and double gbs ? gbs * 1e9 : 448e9;
                 var player = new SessionPlayer(Hub, session, speed);

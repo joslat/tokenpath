@@ -15,6 +15,12 @@
       "place": "below"
     },
     {
+      "target": "TourObserveScenario",
+      "title": "Scenarios",
+      "text": "Scripted runs of classic situations: KV cache pressure and preemption, prefix caching off, one long prompt holding up everyone's first token, a burst of 64 requests. Each opens with a card saying what to watch, then runs on the card you picked.",
+      "place": "below"
+    },
+    {
       "target": "TourRoad",
       "title": "Road to Live",
       "text": "Each step from nothing to a real server on your GPU: WSL, start-up, GPU, uv, vLLM, the model, the server. The next one is lit, with its button.",

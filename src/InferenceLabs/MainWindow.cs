@@ -651,6 +651,25 @@ public sealed class MainWindow : Window
             Console.Error.WriteLine($"--observe {spec}: the replay had only {seen} pausing cards");
             return false;
         }
+        if (spec.StartsWith("scenario:", StringComparison.Ordinal))
+        {
+            // "scenario:kv-pressure": run that scenario and catch it at its busiest (a preemption, or a queue).
+            if (ov.Controller.Scenarios.FirstOrDefault(x => x.Id == spec["scenario:".Length..]) is not { } sc)
+            {
+                Console.Error.WriteLine($"--observe {spec}: no such scenario (there are: {string.Join(", ", ov.Controller.Scenarios.Select(x => x.Id))}) {ov.Controller.ScenarioError}");
+                return false;
+            }
+            var connected = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < connected && !ov.Hub.Server.Connected) await Task.Delay(100);
+            ov.RunScenario(sc);
+            var until = DateTime.UtcNow.AddSeconds(40);
+            while (DateTime.UtcNow < until && !ov.Controller.AgentsRunning) await Task.Delay(50);
+            double pre0 = ov.Hub.Metrics?.Preemptions ?? 0;
+            while (DateTime.UtcNow < until && ov.Controller.AgentsRunning
+                   && !((ov.Hub.Metrics?.Preemptions ?? 0) > pre0 || ov.Hub.Waiting.Last >= 4)) await Task.Delay(20);
+            await Task.Delay(400);
+            return ov.Controller.ActiveScenario == sc;
+        }
         // +record needs agents to record: [sim[@card]|start][+N[+record]]; sim@h100-sxm simulates that card.
         if (spec.Length == 0 || !System.Text.RegularExpressions.Regex.IsMatch(spec, @"^(sim(@[a-z0-9-]+)?|start)?(\+\d+(\+record)?)?$"))
         {

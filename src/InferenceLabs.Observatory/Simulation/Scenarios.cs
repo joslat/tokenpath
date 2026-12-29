@@ -1,0 +1,125 @@
+using System.Text.Json;
+using InferenceLabs.Observatory.Model;
+
+namespace InferenceLabs.Observatory.Simulation;
+
+/// <summary>
+/// A scripted Simulated run of a classic situation: a change to the simulated card's settings, a number of agents,
+/// and other traffic. <c>content/observe/scenarios.json</c> holds them, so adding one is adding an entry.
+/// </summary>
+public sealed record ObserveScenario
+{
+    public string Id { get; init; } = "";
+    /// <summary>The menu's line.</summary>
+    public string Title { get; init; } = "";
+    /// <summary>What is changed, in one sentence: shown in the banner while it runs.</summary>
+    public string Setup { get; init; } = "";
+    /// <summary>What to watch: the scenario's opening card.</summary>
+    public string Watch { get; init; } = "";
+    /// <summary>The region the opening card points at (see <see cref="ObserveRegions"/>).</summary>
+    public string Target { get; init; } = "TourEngine";
+    public int Agents { get; init; } = 4;
+    /// <summary>Requests another client keeps in flight while the agents run (closed loop, no shared prefix).</summary>
+    public int OtherClient { get; init; }
+    /// <summary>One request of this many prompt tokens from another client, sent just before the agents (0: none).</summary>
+    public int LongPromptTokens { get; init; }
+    public int LongPromptOutputTokens { get; init; } = 32;
+    public int? KvCapacityTokens { get; init; }
+    public bool? PrefixCaching { get; init; }
+    public int? MaxBatchedTokens { get; init; }
+    public int? MaxNumSeqs { get; init; }
+
+    /// <summary>The card's spec with this scenario's changes.</summary>
+    public SimSpec Apply(SimSpec s) => s with
+    {
+        KvCapacityTokens = KvCapacityTokens ?? s.KvCapacityTokens,
+        PrefixCaching = PrefixCaching ?? s.PrefixCaching,
+        MaxBatchedTokens = MaxBatchedTokens ?? s.MaxBatchedTokens,
+        MaxNumSeqs = MaxNumSeqs ?? s.MaxNumSeqs,
+    };
+}
+
+public sealed class ScenarioException(string message) : Exception(message);
+
+/// <summary>Reads and checks <c>scenarios.json</c>: a mistake names the scenario and the field.</summary>
+public static class ScenarioFile
+{
+    static readonly JsonDocumentOptions Options = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
+    static readonly HashSet<string> Keys =
+    [
+        "id", "title", "setup", "watch", "target", "agents", "otherClient", "longPromptTokens", "longPromptOutputTokens",
+        "kvCapacityTokens", "prefixCaching", "maxBatchedTokens", "maxNumSeqs",
+    ];
+
+    public static IReadOnlyList<ObserveScenario> Load(string path)
+    {
+        try { return Parse(File.ReadAllText(path)); }
+        catch (ScenarioException e) { throw new ScenarioException($"{Path.GetFileName(path)}: {e.Message}"); }
+    }
+
+    public static IReadOnlyList<ObserveScenario> Parse(string json)
+    {
+        JsonDocument doc;
+        try { doc = JsonDocument.Parse(json, Options); }
+        catch (JsonException e) { throw new ScenarioException($"not valid JSON ({e.Message})"); }
+        using (doc)
+        {
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("scenarios", out var list) || list.ValueKind != JsonValueKind.Array)
+                throw new ScenarioException("expected an object with a \"scenarios\" array");
+            var all = new List<ObserveScenario>();
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            int n = 0;
+            foreach (var e in list.EnumerateArray())
+            {
+                n++;
+                if (e.ValueKind != JsonValueKind.Object) throw new ScenarioException($"scenario {n} is not an object");
+                string where = e.TryGetProperty("id", out var idEl) && idEl.ValueKind == JsonValueKind.String ? $"scenario \"{idEl.GetString()}\"" : $"scenario {n}";
+                foreach (var p in e.EnumerateObject())
+                    if (!p.Name.StartsWith('_') && !Keys.Contains(p.Name)) throw new ScenarioException($"{where}: unknown field \"{p.Name}\"");
+                string Str(string k, bool required = true)
+                {
+                    if (e.TryGetProperty(k, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() is { Length: > 0 } s) return s;
+                    if (required) throw new ScenarioException($"{where}: \"{k}\" is missing or empty");
+                    return "";
+                }
+                int? Int(string k, int min, int max)
+                {
+                    if (!e.TryGetProperty(k, out var v)) return null;
+                    if (v.ValueKind != JsonValueKind.Number || !v.TryGetInt32(out int i) || i < min || i > max)
+                        throw new ScenarioException($"{where}: \"{k}\" must be a whole number from {min} to {max}");
+                    return i;
+                }
+                bool? Bool(string k)
+                {
+                    if (!e.TryGetProperty(k, out var v)) return null;
+                    return v.ValueKind switch
+                    {
+                        JsonValueKind.True => true,
+                        JsonValueKind.False => false,
+                        _ => throw new ScenarioException($"{where}: \"{k}\" must be true or false"),
+                    };
+                }
+                var s = new ObserveScenario
+                {
+                    Id = Str("id"),
+                    Title = Str("title"),
+                    Setup = Str("setup"),
+                    Watch = Str("watch"),
+                    Target = Str("target", required: false) is { Length: > 0 } t ? t : "TourEngine",
+                    Agents = Int("agents", 1, 64) ?? 4,
+                    OtherClient = Int("otherClient", 0, 256) ?? 0,
+                    LongPromptTokens = Int("longPromptTokens", 0, 1_000_000) ?? 0,
+                    LongPromptOutputTokens = Int("longPromptOutputTokens", 1, 4096) ?? 32,
+                    KvCapacityTokens = Int("kvCapacityTokens", 256, 50_000_000),
+                    PrefixCaching = Bool("prefixCaching"),
+                    MaxBatchedTokens = Int("maxBatchedTokens", 16, 1_000_000),
+                    MaxNumSeqs = Int("maxNumSeqs", 1, 4096),
+                };
+                if (!ids.Add(s.Id)) throw new ScenarioException($"{where}: the id is used twice");
+                if (!ObserveRegions.All.Contains(s.Target)) throw new ScenarioException($"{where}: target \"{s.Target}\" is not a region of the page");
+                all.Add(s);
+            }
+            return all;
+        }
+    }
+}
