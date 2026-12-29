@@ -46,9 +46,13 @@ Effort: **S** is hours to a day, **M** a few days, **L** a week or more.
   256 users. On 16 GB and more, Lab 2 offers a bigger model (Qwen3-4B, or Qwen3-8B on 24 GB) with one click. A green
   line under each planned value says why. The 8 GB plan is the labs' own values, so the RTX 3070 runs as before.
 
+- **The Calculator lists the card files (built):** every card with `bf16Tflops` (and optional `fp8Tflops`,
+  `fp4Tflops`), unless its catalog already has a GPU with the same memory and bandwidth. A card is added in one place
+  for the labs, Observe and the Calculator.
+
 **Still to do:** much of the text still quotes the 8 GB models (Lab 2's idea says so), the bigger tiers are estimated
-from the 3070's measured KV cache, not measured, and the Calculator doesn't read the card files yet. Observe's
-simulator does (item 6).
+from the 3070's measured KV cache, not measured, and most GeForce card files don't give their TFLOPS yet, so the
+Calculator and Observe can't use them.
 
 **The design:** cards become data, and the parts that behave differently become small, swappable strategies.
 

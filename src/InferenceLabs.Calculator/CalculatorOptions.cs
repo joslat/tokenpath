@@ -6,6 +6,9 @@ namespace InferenceLabs.Calculator;
 /// <param name="StorePath">The file that keeps the last workload between runs, or null to remember nothing.</param>
 public sealed record CalculatorOptions(string CatalogPath, string? StorePath)
 {
+    /// <summary>More GPUs to list after the catalog's: Tokenpath passes its card files (content/gpus) that have BF16 TFLOPS.</summary>
+    public IReadOnlyList<InferenceSizer.Core.GpuSpec> MoreGpus { get; init; } = [];
+
     /// <summary>
     /// content/calculator/catalog.json in the app folder or the nearest folder above it (the way Tokenpath
     /// finds content/labs), and <see cref="Store.DefaultPath"/> for the last workload.

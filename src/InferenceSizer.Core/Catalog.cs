@@ -37,4 +37,21 @@ public record Catalog(ModelSpec[] Models, GpuSpec[] Gpus)
                 throw new InvalidDataException($"GPU '{g.Name}' has a missing or zero value.");
         return c;
     }
+
+    /// <summary>
+    /// The catalog's GPUs plus <paramref name="more"/>, such as the card files of content/gpus. A GPU with the same
+    /// memory (within 1 GB) and bandwidth (within 1.5%) as one already listed is left out: the catalog's entry wins.
+    /// </summary>
+    public Catalog WithGpus(IEnumerable<GpuSpec> more)
+    {
+        var all = Gpus.ToList();
+        foreach (var g in more)
+        {
+            if (string.IsNullOrWhiteSpace(g.Name) || g.MemoryGb <= 0 || g.BandwidthGbs <= 0 || g.Bf16Tflops <= 0) continue;
+            if (all.Any(x => Math.Abs(x.MemoryGb - g.MemoryGb) <= 1 && Math.Abs(x.BandwidthGbs - g.BandwidthGbs) <= 0.015 * x.BandwidthGbs)) continue;
+            if (all.Any(x => string.Equals(x.Name, g.Name, StringComparison.OrdinalIgnoreCase))) continue;
+            all.Add(g);
+        }
+        return this with { Gpus = [.. all] };
+    }
 }

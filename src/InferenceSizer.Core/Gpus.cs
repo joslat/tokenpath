@@ -36,6 +36,13 @@ public sealed record GpuProfile
     public double PowerW { get; init; }
     /// <summary>Dense BF16 tensor throughput in TFLOPS, without sparsity (0: not described). Prefill scales with it.</summary>
     public double Bf16Tflops { get; init; }
+    /// <summary>Dense FP8 and FP4 tensor TFLOPS, without sparsity; 0 when the card has no such format or it isn't known.</summary>
+    public double Fp8Tflops { get; init; }
+    public double Fp4Tflops { get; init; }
+
+    /// <summary>The card as the Calculator sees it, or null without BF16 TFLOPS (its formulas need them).</summary>
+    public GpuSpec? ToGpuSpec() =>
+        Bf16Tflops > 0 && MemoryGb > 0 && BandwidthGbs > 0 ? new GpuSpec(ShortName(Name), MemoryGb, BandwidthGbs, Bf16Tflops, Fp8Tflops, Fp4Tflops) : null;
     /// <summary>Where the numbers come from.</summary>
     public string Source { get; init; } = "";
     public string Notes { get; init; } = "";
@@ -157,6 +164,7 @@ public sealed class GpuRegistry
         if (string.IsNullOrWhiteSpace(g.Source)) return "needs a source for its numbers";
         if (g.PowerW < 0) return "powerW can't be negative (leave it out when unknown)";
         if (g.Bf16Tflops < 0) return "bf16Tflops can't be negative (leave it out when unknown)";
+        if (g.Fp8Tflops < 0 || g.Fp4Tflops < 0) return "fp8Tflops and fp4Tflops can't be negative (leave them out when unknown)";
         if (g.MemoryGbps > 0)
         {
             double derived = g.MemoryGbps * g.BusBits / 8;

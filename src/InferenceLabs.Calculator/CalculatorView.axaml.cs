@@ -29,6 +29,7 @@ public partial class CalculatorView : UserControl
         Options = options;
         _store = options.StorePath is { } path ? new Store(path) : null;
         var (catalog, warning) = Store.LoadCatalog(options.CatalogPath);
+        catalog = catalog.WithGpus(options.MoreGpus);
         ViewModel = new CalculatorViewModel(catalog, _store?.Load(catalog), _store?.LoadProgress()) { Warning = warning };
         DataContext = ViewModel;
         InitializeComponent();

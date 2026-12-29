@@ -410,7 +410,11 @@ public sealed class MainWindow : Window
                 view = new CalculatorView(new CalculatorOptions(
                     Path.Combine(Paths.Content, "calculator", "catalog.json"),
                     // Kept with your runs (git ignores them); a snapshot that runs nothing remembers nothing.
-                    Notebook.ReadOnly ? null : Path.Combine(Paths.Runs, "calculator", "last-workload.json")));
+                    Notebook.ReadOnly ? null : Path.Combine(Paths.Runs, "calculator", "last-workload.json"))
+                {
+                    // A card file with BF16 TFLOPS is listed too, so a card is added in one place for every tool.
+                    MoreGpus = _app.Gpus.All.Select(g => g.ToGpuSpec()).OfType<InferenceSizer.Core.GpuSpec>().ToList(),
+                });
             else
             {
                 var lab = _labs.First(l => l.Id == id);

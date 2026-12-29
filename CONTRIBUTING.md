@@ -34,7 +34,9 @@ name `nvidia-smi --query-gpu=name --format=csv,noheader` prints, without "NVIDIA
 the bandwidth equals data rate × bus width ÷ 8, and that no two cards share a name and memory size.
 
 Two numbers are optional: `powerW` (the board power limit) and `bf16Tflops` (dense BF16 tensor throughput, without
-sparsity). A card with both can be simulated in Observe: its **on … ▾** menu lists it.
+sparsity). A card with both can be simulated in Observe: its **on … ▾** menu lists it. A card with `bf16Tflops` is also
+listed in the Calculator, with `fp8Tflops` and `fp4Tflops` when you give them (dense, 0 or left out when the card has no
+such format). A card the Calculator's own catalog already has, with the same memory and bandwidth, isn't listed twice.
 
 ## Planning a lab for more memory
 
