@@ -38,6 +38,11 @@ the bandwidth equals data rate × bus width ÷ 8, and that no two cards share a 
 The labs teach by predicting, measuring and explaining the gap. Keep text short and plain, explain a term where it
 first appears, and say what a number means rather than only what it is.
 
+## The docs site
+
+`mkdocs.yml` builds `docs/` into a site. To preview it: `python -m pip install mkdocs-material`, then `mkdocs serve`.
+`.github/workflows/docs.yml` publishes it to GitHub Pages, started by hand.
+
 ## CI
 
 `.github/workflows/ci.yml` builds, runs the tests and the content checks on Windows. To save Actions minutes, it runs

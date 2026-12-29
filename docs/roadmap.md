@@ -34,9 +34,11 @@ Effort: **S** is hours to a day, **M** a few days, **L** a week or more.
   bandwidth and compute capability, and the loader checks bandwidth = data rate × bus width ÷ 8.
 - Setup reads the card's name, memory and compute capability with nvidia-smi and recognises it by its exact name.
   Memory size tells apart versions that share a name, such as the 3080 with 10 or 12 GB.
-- Two probes find the card: one picked by hand on the Setup page outranks the one Setup found.
-- Labs 2 and 5 take the bus width and bandwidth from it, unless you've typed your own. The values card says where
-  each comes from.
+- Two probes find the card: one picked by hand on the Setup page (when Setup got it wrong) outranks the one Setup
+  found. Setup warns when the picked card's memory doesn't match the card it found, since the labs measure the card in
+  the PC.
+- Lab 2 takes the bus width and bandwidth from it, and Lab 5 the bus width, unless you've typed your own. The values
+  card says where each comes from.
 
 **Still to do:** the models, the length limits and much of the text are still chosen for 8 GB (the planner below), and
 the Calculator and Observe don't read the card files yet.
@@ -128,15 +130,18 @@ numbers into Observe, next to the server's and the GPU's. In stages, the first t
 - **Built:** `.github/workflows/ci.yml` runs on `windows-latest`. It builds, runs the three test projects, and runs
   `tools/ci/check_content.py`: every generator reproduces its lab, chipcheck on every lab, and guidecheck. To save
   Actions minutes it runs only for a pull request into `main`, or by hand from the Actions tab. The real-GPU parts
-  stay manual. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+  stay manual. See [CONTRIBUTING.md](https://github.com/joslat/tokenpath/blob/main/CONTRIBUTING.md).
 - **Still to do:** someone other than the author runs the [quickstart](quickstart.md) on a fresh PC and notes every
   place it stumbles.
 
 ## 4. A docs site
 
-The pages in `docs/` already read well on GitHub. A site (MkDocs Material, published to GitHub Pages by an Action) adds
-search, a sidebar and a short address. The tour pages, the quickstart and the setup guide come first; the review logs
-can stay in the repo.
+**Prepared:** `mkdocs.yml` and a home page (`docs/index.md`) build the quickstart, the setup guide, the tour and the
+roadmap into a site with search and a sidebar (MkDocs Material, `mkdocs build --strict` passes). The review logs are
+built but stay out of the sidebar. `.github/workflows/docs.yml` publishes it to GitHub Pages when started by hand.
+
+**Still to do:** turn Pages on (Settings → Pages → Source: GitHub Actions) and run the workflow. MkDocs Material reaches
+end of life in May 2027; its successor, Zensical, reads the same `mkdocs.yml`.
 
 ## 5. Review leftovers
 
