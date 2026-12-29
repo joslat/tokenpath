@@ -35,6 +35,8 @@ public static class NarrationNames
         ["bandwidth_gbs"] = "the serving card's peak memory bandwidth in GB/s: the simulated card's, the one in this PC (Live), or the one a session was recorded on",
         ["floor_ms"] = "the decode floor in ms: the model's weights read once at that bandwidth",
         ["prefill_tokps"] = "prompt tokens prefilled per second in the last poll window",
+        ["wait_reason"] = "the simulator only: why the first waiting request can't start (1 token budget, 2 free blocks, 3 sequence limit, 4 a preemption; 0 nothing waits)",
+        ["prefill_now"] = "the simulator only: 1 when the last step prefilled prompt tokens, else 0",
         ["fixed_ms"] = "the fixed cost per step in ms (kernel launches, sampling, scheduling): the simulator's, or Lab 2's 1.05 ms",
         ["floor_share"] = "the share of a one-user step spent reading the weights, 0-100: above 50 bandwidth sets the pace, below it the fixed cost",
         ["batch_s"] = "seconds since this run started (its length once it ended)",

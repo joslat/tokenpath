@@ -39,7 +39,7 @@ public static class LabPlanners
     }
 }
 
-/// <summary>One memory tier of content/gpus/tiers.json: the plan for every card with at least this much memory.</summary>
+/// <summary>One memory tier of content/plans/tiers.json: the plan for every card with at least this much memory.</summary>
 public sealed record MemoryTier(string Id, string Label, double MinMemoryGb, IReadOnlyDictionary<string, LabPlan> Labs);
 
 /// <summary>

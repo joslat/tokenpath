@@ -372,10 +372,13 @@ public sealed class LabView : Grid
                     }
                     box.PlaceholderText = Ctx.DefaultFor(p.Id) is { Length: > 0 } dd ? dd : "(set before its step)";
                     var planned = Ctx.Plan.Values.GetValueOrDefault(p.Id);
-                    where.Text = planned is null ? ""
+                    var bigger = Ctx.IdeaFromBiggerCard(p.Id);
+                    where.Text = bigger is not null
+                        ? $"Your own value, from an idea for {bigger.Label} cards: this card has {Ctx.App.Gpu!.MemoryGb:0.#} GB, so it may not fit. Clear the box to use the lab's value."
+                        : planned is null ? ""
                         : Ctx.FromPlan(p.Id) is { } pv ? $"From {Ctx.Plan.Source}: {pv.Why}"
                         : $"Your own value. {Upper(Ctx.Plan.Source)} gives {planned.Value}: clear the box to use it.";
-                    where.Foreground = Ctx.FromPlan(p.Id) != null ? Skin.GoodText : Skin.Dim;
+                    where.Foreground = bigger is not null ? Skin.Warn : Ctx.FromPlan(p.Id) != null ? Skin.GoodText : Skin.Dim;
                     where.IsVisible = where.Text.Length > 0;
                 }
                 ShowPlan(false);

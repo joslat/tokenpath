@@ -303,3 +303,20 @@ duration in simulated seconds. 3 medium, 6 low and 1 nit, all fixed:
 | A-9 | low | The Other client button said "off" while a scenario's other client ran. | It names the scenario's. |
 | A-10 | nit | A desktop card under 8 GB got the 3070's whole cache. | It loses the difference. |
 
+### Review round 3: the round-2 fixes and the lab planner
+
+The reviewer confirmed the pace cards now fire on the H100, the B200 and the imaginary card in real runs, and that
+the burst sends exactly 48 requests. It found the planner sound: the KV estimates, Lab 3's proportions (an LRU
+simulation gives 28–29% hits on every tier, as on 8 GB), the bigger models fitting beside Windows, and plan values
+never being saved as the user's own. 1 medium (A-2 again) and 6 low, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R3-1 | medium | Assist still guessed why requests wait from counters that lag: prompt tokens are credited when a prefill ends. | The simulator reports why the first waiting request can't start (token budget, free blocks, sequence limit, a preemption) and whether the step prefilled; Assist uses that. For a real server, whose metrics don't say, the line names both causes. A scenario test checks the reasons. |
+| R3-2 | low | Lab 3's report read today's prefix pool, not the one step 4 ran with. | Runs keep the parameter values they ran with; reports read those. |
+| R3-3 | low | Lab 5's station 8 prompt hard-coded the 1–64 sweep. | It uses `{{levels}}`, and station prompts show current values. |
+| R3-4 | low | Lab 3's sentence said "on my RTX 3070" on every card. | `{=gpu}` names the card. |
+| R3-5 | low | Lab 2's ideas mentioned only the weights; Qwen3-4B and 8B take 144 KiB of KV per token. | The ideas say so. |
+| R3-6 | low | A bigger model kept after switching to a smaller card had no warning. | The value's line says it came from an idea for bigger cards and may not fit. |
+| R3-7 | nit | Overlapping tier labels, a stale path in a comment, "the knee lies past 64" stated as fact. | "16 GB-class" labels, the path fixed, "can lie". |
+

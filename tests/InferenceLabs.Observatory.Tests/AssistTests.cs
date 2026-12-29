@@ -18,10 +18,19 @@ public class AssistTests
         Assert.StartsWith("Idle", a.Describe(V(), 0, 0));
         a.Reset();
         Assert.Contains("waiting for room in the KV cache (96% full)", a.Describe(V(("waiting", 3), ("kv", 96), ("running", 8)), 1, 10));
+        // The simulator says why the next request waits; a real server doesn't, so the line names both causes.
         a.Reset();
-        Assert.Contains("token budget", a.Describe(V(("waiting", 5), ("kv", 40), ("running", 4), ("prefill_tokps", 9000), ("tokps", 300)), 1, 20));
-        a.Reset();   // waiting, the cache not full, nothing prefilling: room for a whole prompt is what's missing
-        Assert.Contains("free blocks for its whole prompt", a.Describe(V(("waiting", 5), ("kv", 75), ("running", 4), ("tokps", 300)), 1, 25));
+        Assert.Contains("token budget is spent", a.Describe(V(("waiting", 5), ("kv", 40), ("running", 4), ("wait_reason", 1)), 1, 20));
+        a.Reset();
+        Assert.Contains("doesn't fit in the free blocks", a.Describe(V(("waiting", 5), ("kv", 75), ("running", 4), ("wait_reason", 2)), 1, 22));
+        a.Reset();
+        Assert.Contains("maximum number of sequences", a.Describe(V(("waiting", 5), ("kv", 30), ("running", 256), ("wait_reason", 3)), 1, 24));
+        a.Reset();
+        string either = a.Describe(V(("waiting", 5), ("kv", 75), ("running", 4), ("tokps", 300), ("prefill_tokps", 9000)), 1, 25);
+        Assert.Contains("either each step's token budget", either);
+        Assert.Contains("metrics don't say which", either);
+        a.Reset();   // a prefill under way, before the counter credits it
+        Assert.StartsWith("Prefill: the engine is computing a prompt", a.Describe(V(("running", 4), ("prefill_now", 1), ("tokps", 300)), 1, 27));
         a.Reset();
         string prefill = a.Describe(V(("running", 4), ("prefill_tokps", 12000), ("hit", 75), ("tokps", 300)), 1, 30);
         Assert.StartsWith("Prefill", prefill);
@@ -135,6 +144,37 @@ public class AssistTests
         Assert.InRange(p3070, 150, 200);                           // the curve the 3070 was fitted on
         Assert.InRange(pH100, 150, 330);                           // not the 595 W of 0.85 × 700 W
         await Task.CompletedTask;
+    }
+
+    [Fact]
+    public async Task The_simulator_says_why_requests_wait_and_Assist_never_guesses_there()
+    {
+        // KV pressure: the next prompt doesn't fit in the free blocks. One long prompt: it holds the token budget.
+        foreach (var (id, expected) in new[] { ("kv-pressure", WaitReason.Blocks), ("long-prompt", WaitReason.Budget) })
+        {
+            using var c = new ObservatoryController(new ObservatoryOptions
+            {
+                UseNvidiaSmi = false, ContentFolder = NarrationTests.ContentFolder(), ScenarioLead = TimeSpan.Zero,
+                MetricsInterval = TimeSpan.FromMilliseconds(100),
+                Agent = new DemoAgentOptions { ToolDelay = TimeSpan.FromMilliseconds(60) },
+            });
+            var ct = TestContext.Current.CancellationToken;
+            c.Assist = true;
+            var seen = new HashSet<WaitReason>();
+            var lines = new HashSet<string>();
+            var run = c.RunScenarioAsync(c.Scenarios.Single(s => s.Id == id), ct);
+            var until = DateTime.UtcNow.AddSeconds(60);
+            while (!run.IsCompleted && DateTime.UtcNow < until)
+            {
+                if (c.Simulator is { } sim) seen.Add(sim.Inspect(e => e.HeadWaitReason));
+                if (c.AssistText is { } t) lines.Add(t);
+                await Task.Delay(5, ct);
+            }
+            await run;
+            Assert.Contains(expected, seen);
+            Assert.DoesNotContain(lines, l => l.Contains("don't say which"));   // the simulator knows
+            Assert.NotNull(c.Hub.SimWaitReason);
+        }
     }
 
     sealed class NullSink : ISimSink

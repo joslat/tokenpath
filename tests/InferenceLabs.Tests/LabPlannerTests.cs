@@ -75,7 +75,7 @@ public class LabPlannerTests
         var g = Cards.ById("rtx-4090")!;
         var mine = new OneCard();
         Assert.Equal("mine", LabPlanners.PlanFor([Tiers, mine], g, "lab3").Source);
-        Assert.Contains("23 to 31 GB", LabPlanners.PlanFor([Tiers], g, "lab3").Source);
+        Assert.Contains("24 GB-class", LabPlanners.PlanFor([Tiers], g, "lab3").Source);
         Assert.Same(LabPlan.None, LabPlanners.PlanFor([Tiers, mine], null, "lab3"));
         Assert.True(LabPlanners.PlanFor([Tiers], g, "lab9").IsEmpty);
     }
@@ -173,10 +173,62 @@ public class LabPlannerTests
         app.PickGpu("rtx-3090");
         for (int i = 0; i < 3; i++) Dispatcher.UIThread.RunJobs();
         Assert.True(from.IsVisible);
-        Assert.StartsWith("From the plan for 23 to 31 GB cards:", from.Text);
+        Assert.StartsWith("From the plan for 24 GB-class cards:", from.Text);
         Assert.Contains(lab.GetVisualDescendants().OfType<TextBox>(), t => t.Text == "128");
         Assert.Contains("Prompt tokens from the cache, 128 prefixes (%)", Texts(lab));
         Assert.Empty(lab.Ctx.Notebook.Params);              // the plan's values are never saved as yours
         w.Close();
+    }
+    [Fact]
+    public void A_report_quotes_the_pool_the_run_used_not_todays_plan()
+    {
+        using var tmp = new TempRuns();
+        SetupSaw(tmp, "NVIDIA GeForce RTX 3070, 8192 MiB, 566.36, 8.6");
+        var app = new AppState(new Glossary());
+        var ctx = new LabContext(Lab("lab3"), app);
+        // Step 4 ran with 16 prefixes; then a 16 GB card was picked and the plan says 72.
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "many", StartedUtc = DateTime.UtcNow, RunDir = tmp.Dir, Params = ctx.ParamSnapshot() });
+        app.PickGpu("rtx-4060-ti-16gb");
+        Assert.Equal("72", ctx.Param("pool"));
+        Assert.Equal("16", ctx.ParamAtRun("pool", "many"));
+        var view = new ReportView(ctx);
+        Assert.Equal(16, view.ValueOf("pool").n);
+        Assert.Equal("RTX 4060 Ti (16 GB)", view.ValueOf("gpu").s);
+        // A run recorded before parameters were kept falls back to today's value.
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "many", StartedUtc = DateTime.UtcNow.AddSeconds(1), RunDir = tmp.Dir });
+        Assert.Equal("72", ctx.ParamAtRun("pool", "many"));
+    }
+
+    [AvaloniaFact]
+    public void A_bigger_model_kept_after_switching_to_a_smaller_card_is_flagged()
+    {
+        using var tmp = new TempRuns();
+        SetupSaw(tmp, "NVIDIA GeForce RTX 3070, 8192 MiB, 566.36, 8.6");
+        var app = new AppState(new Glossary());
+        app.PickGpu("rtx-4090");
+        var lab = new LabView(Lab("lab2"), app);
+        var w = new Window { Width = 1300, Height = 900, Content = lab };
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+        lab.Ctx.ApplyIdea(lab.Ctx.Plan.Ideas.First(i => i.Values["model_big"] == "Qwen/Qwen3-8B"));
+        app.PickGpu(null);                                   // back to the 8 GB card in this PC
+        for (int i = 0; i < 3; i++) Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Qwen/Qwen3-8B", lab.Ctx.Param("model_big"));
+        var from = lab.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ParamFrom_model_big");
+        Assert.True(from.IsVisible);
+        Assert.StartsWith("Your own value, from an idea for 24 GB-class cards: this card has 8 GB", from.Text);
+        w.Close();
+    }
+
+    [Fact]
+    public void Lab_5s_station_prompt_follows_the_sweep_levels()
+    {
+        using var tmp = new TempRuns();
+        SetupSaw(tmp, "NVIDIA GeForce RTX 3070, 8192 MiB, 566.36, 8.6");
+        var app = new AppState(new Glossary());
+        app.PickGpu("rtx-4090");
+        var ctx = new LabContext(Lab("lab5"), app);
+        var prompt = ctx.Lab.Sections.Select(s => s.Prompt).Single(p => p.Contains("--goodput"));
+        Assert.Contains("--concurrency 1,2,4,8,16,32,64,128,256,", ctx.Expand(prompt, "{{run_dir}}"));
     }
 }

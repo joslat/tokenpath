@@ -188,6 +188,12 @@ public sealed class ObservatoryHub
     public double WeightsBytes { get; set; } = 1.2e9;
     /// <summary>The per-step cost that doesn't scale with bytes: the simulator's, or the 1.05 ms Lab 2 measured on the 3070.</summary>
     public double FixedStepSeconds { get; set; } = 0.00105;
+    /// <summary>
+    /// What only the simulator can know, refreshed on each narration tick: why the first waiting request can't start
+    /// (a <c>WaitReason</c> as a number), and whether the last step prefilled. Null from a real server and in replays.
+    /// </summary>
+    public double? SimWaitReason { get; set; }
+    public bool? SimPrefilling { get; set; }
 
     public string GpuStatus
     {

@@ -32,7 +32,8 @@ public sealed class AssistNarrator
         double pre = V("preemptions");
         if (!double.IsNaN(_preemptions) && pre > _preemptions) _preemptedAt = hubNow;
         _preemptions = pre;
-        var (kind, text) = Situation(V, hubNow - _preemptedAt < PreemptionSeconds);
+        double Raw(string k) => values.TryGetValue(k, out var v) ? v : double.NaN;
+        var (kind, text) = Situation(V, Raw, hubNow - _preemptedAt < PreemptionSeconds);
         if (kind != _kind || wall - _shownAt >= HoldSeconds)
         {
             _kind = kind;
@@ -42,14 +43,17 @@ public sealed class AssistNarrator
         return _text!;
     }
 
-    static (string Kind, string Text) Situation(Func<string, double> v, bool preemptedJustNow)
+    static (string Kind, string Text) Situation(Func<string, double> v, Func<string, double> values, bool preemptedJustNow)
     {
         double running = v("running"), waiting = v("waiting"), kv = v("kv"), itl = v("itl_ms"), floor = v("floor_ms"),
                bandwidth = v("bandwidth_gbs"), tokps = v("tokps"), tool = v("lanes_tool"), fixedMs = v("fixed_ms"),
                agents = v("agents"), done = v("lanes_done");
         // Prompt tokens counted per second include the ones found in the prefix cache: only the rest are computed.
+        // The counter credits a prompt when its prefill ends, so it lags; the simulator says what the step is doing.
         double prefill = v("prefill_tokps") * (1 - Math.Clamp(v("hit"), 0, 100) / 100);
-        bool prefilling = prefill > Math.Max(200, 2 * tokps);
+        double prefillNow = values("prefill_now"), why = values("wait_reason");
+        bool known = !double.IsNaN(why);
+        bool prefilling = !double.IsNaN(prefillNow) ? prefillNow > 0 : prefill > Math.Max(200, 2 * tokps);
         string cost = fixedMs > 0
             ? $"all the weights ({N(floor, "0.00")} ms at {N(bandwidth, "#,0")} GB/s) plus about {N(fixedMs, "0.0")} ms of fixed cost per step"
             : $"all the weights ({N(floor, "0.00")} ms at {N(bandwidth, "#,0")} GB/s)";
@@ -57,14 +61,24 @@ public sealed class AssistNarrator
         string Req(double n) => n == 1 ? "1 request" : N(n) + " requests";
         if (preemptedJustNow)
             return ("preempt", $"Preemption: the KV cache ran out of blocks, so vLLM paused a running request, freed its cache and will recompute it when there's room. {Req(waiting)} waiting, KV cache {N(kv)}% full.");
+        if (waiting > 0 && known)
+            return (int)why switch
+            {
+                1 => ("wait-budget", $"{Req(waiting)} waiting: this step's token budget is spent on prompts already admitted (prefill) and on one token per running sequence, so the next request waits for a step with budget left."),
+                2 => ("wait-kv", $"{Req(waiting)} waiting for room in the KV cache ({N(kv)}% full): the next request's prompt doesn't fit in the free blocks, so it starts when a running request finishes and frees its blocks."),
+                3 => ("wait-seqs", $"{Req(waiting)} waiting: the batch already runs its maximum number of sequences, so the next request takes the slot of one that finishes."),
+                4 => ("preempt", $"Preemption: the KV cache ran out of blocks, so vLLM paused a running request, freed its cache and will recompute it when there's room. {Req(waiting)} waiting, KV cache {N(kv)}% full."),
+                _ => ("wait", $"{Req(waiting)} waiting."),
+            };
         if (waiting > 0 && kv >= 90)
             return ("wait-kv", $"{Req(waiting)} waiting for room in the KV cache ({N(kv)}% full): a new request can only start when a running one finishes and frees its blocks.");
-        if (waiting > 0 && prefilling)
-            return ("wait-budget", $"{Req(waiting)} waiting while prompts are prefilled (about {N(prefill, "#,0")} new tokens/s): each step's token budget goes to prompts already admitted, so new requests queue for a turn.");
         if (waiting > 0)
-            return ("wait-room", $"{Req(waiting)} waiting, the KV cache {N(kv)}% full at the last reading: a request starts only when there are free blocks for its whole prompt, so a long prompt can wait with room still left.");
+            // A real server's metrics don't say which limit holds a request back: name both.
+            return ("wait-either", $"{Req(waiting)} waiting, the KV cache {N(kv)}% full at the last reading: either each step's token budget is taken by prompts being prefilled, or the cache lacks free blocks for the next request. The server's metrics don't say which.");
         if (running > 0 && prefilling)
-            return ("prefill", $"Prefill: the engine computes about {N(prefill, "#,0")} new prompt tokens/s (cached ones are skipped), a chunk per step. A request gets its first token once its whole prompt is in.");
+            return ("prefill", prefill > 0
+                ? $"Prefill: the engine computes about {N(prefill, "#,0")} new prompt tokens/s (cached ones are skipped), a chunk per step. A request gets its first token once its whole prompt is in."
+                : "Prefill: the engine is computing a prompt, a chunk per step. A request gets its first token once its whole prompt is in.");
         if (running >= 2)
             return ("decode", $"Decode: {N(running)} sequences share each step. A step reads {cost}, plus each sequence's KV cache, so every one of them gets a token every {N(itl, "0.0")} ms.");
         if (running == 1)

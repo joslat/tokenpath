@@ -1084,7 +1084,7 @@
         "q": "Why does throughput rise almost for free as you add users, and what ends that?",
         "a": "Continuous batching shares each weight read among every sequence in the batch: one pass over the weights gives one token to every running request, in nearly the same step time. That ends when the step becomes compute-bound (a big batch does enough maths per byte), or when the KV cache is full and new requests wait for space: then ITL or TTFT breaks its target. ignore_eos makes every request produce exactly the output length asked for, so the levels compare fairly."
       },
-      "prompt": "Station 8. In a third terminal, run nvidia-smi dmon -s um so we can watch the GPU. Then, after my go, run aiperf profile against my server with --streaming, --isl 512 --osl 256 --extra-inputs ignore_eos:true, --concurrency 1,2,4,8,16,32,64, and --goodput \"time_to_first_token:300 inter_token_latency:20\". Explain each flag before running, especially ignore_eos and goodput. While it runs, tell me what the dmon columns show."
+      "prompt": "Station 8. In a third terminal, run nvidia-smi dmon -s um so we can watch the GPU. Then, after my go, run aiperf profile against my server with --streaming, --isl 512 --osl 256 --extra-inputs ignore_eos:true, --concurrency {{levels}}, and --goodput \"time_to_first_token:300 inter_token_latency:20\". Explain each flag before running, especially ignore_eos and goodput. While it runs, tell me what the dmon columns show."
     },
     {
       "title": "Read the curve",

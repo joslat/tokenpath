@@ -204,7 +204,7 @@ lab = {
         "kv": {"step": "serve-cache", "metric": "log:kv_tokens"},
         "prefix": {"param": "prefix"},
         "new": {"param": "new"},
-        "pool": {"param": "pool"},
+        "pool": {"param": "pool", "step": "many"},
         "fit": {"op": "ratio", "a": "kv", "b": "prefix"},
     },
     "report": [
@@ -230,7 +230,7 @@ lab = {
         {"type": "text", "title": "If a run shows seconds-long outliers",
          "text": "A TTFT p95 of many seconds while p50 is small means a few requests stalled. In testing that happened when Windows needed GPU memory while vLLM was running: the driver pauses the GPU to make room. Open the step's run on the Run tab: if the slow requests arrived together, rerun the step with more headroom and fewer apps open."},
     ],
-    "say": ("\"With one shared {=prefix:#,0}-token prefix, prefix caching cut median TTFT from {=ttft_nc:0} ms to {=ttft_c:0} ms on my RTX 3070, "
+    "say": ("\"With one shared {=prefix:#,0}-token prefix, prefix caching cut median TTFT from {=ttft_nc:0} ms to {=ttft_c:0} ms on my {=gpu}, "
             "{=speedup:0.0}× faster, because only the {=new:0} new tokens were prefilled: {=hit1:0}% of prompt tokens came from the cache. "
             "With {=pool:0} different prefixes the hit rate fell to {=hitN:0}%, because only about {=fit:0.0} prefixes fit in the KV cache at once. "
             "So the cache is a working set, and across replicas it only pays if the router sends each request to the replica that already holds its prefix, "

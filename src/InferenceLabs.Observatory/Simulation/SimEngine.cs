@@ -3,6 +3,10 @@ using System.Text;
 
 namespace InferenceLabs.Observatory.Simulation;
 
+/// <summary>Why the head of the waiting queue can't start: the step's token budget is used up, the KV cache lacks free
+/// blocks for it, the batch has its maximum of sequences, or a preemption this step admits nobody.</summary>
+public enum WaitReason { None = 0, Budget = 1, Blocks = 2, Sequences = 3, Preempted = 4 }
+
 /// <summary>
 /// The model of one replica. Defaults: Qwen3-0.6B on an RTX 3070 in WSL, as measured in Lab 2
 /// (ITL 4.47 ms at one user = 1.05 ms fixed + 1.2 GB of weights read at 352 GB/s; here at the
@@ -183,6 +187,10 @@ public sealed class SimEngine
     public int TotalBlocks => Spec.KvBlocks;
     public int UsedBlocks => _usedHashed + _private;
     public double KvUsage => (double)UsedBlocks / TotalBlocks;
+    /// <summary>Why the first waiting request didn't start at the last step (None when nothing waits).</summary>
+    public WaitReason HeadWaitReason { get; private set; }
+    /// <summary>The last step prefilled prompt tokens (a chunk of some request's prompt).</summary>
+    public bool PrefilledLastStep { get; private set; }
     public int RunningCount => _running.Count;
     public int WaitingCount => _waiting.Count;
     public double BusySeconds { get; private set; }
@@ -289,6 +297,13 @@ public sealed class SimEngine
             step.Prefills.Add((r, chunk));
             budget -= chunk;
         }
+
+        HeadWaitReason = _waiting.Count == 0 ? WaitReason.None
+            : preempted ? WaitReason.Preempted
+            : _running.Count >= Spec.MaxNumSeqs ? WaitReason.Sequences
+            : budget <= 0 ? WaitReason.Budget
+            : WaitReason.Blocks;                                   // TryAdmit found too few free blocks
+        PrefilledLastStep = step.Prefills.Count > 0;
 
         if (step.Decoders.Count == 0 && step.Prefills.Count == 0)
         {

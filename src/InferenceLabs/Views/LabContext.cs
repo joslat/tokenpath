@@ -241,6 +241,14 @@ public sealed class LabContext
             ? GpuText.Value(App.Gpu, p.Gpu) ?? (Plan.Values.TryGetValue(id, out var pv) ? pv.Value : p.Default)
             : "";
 
+    /// <summary>Every parameter's current value, kept with a run.</summary>
+    public Dictionary<string, string> ParamSnapshot() => Lab.Params.ToDictionary(p => p.Id, p => Param(p.Id));
+
+    /// <summary>A parameter's value as the latest run of <paramref name="stepId"/> used it, or the current value when
+    /// that run didn't keep it (or there is none).</summary>
+    public string ParamAtRun(string id, string? stepId) =>
+        stepId is { Length: > 0 } && Notebook.Latest(stepId)?.Params is { } ps && ps.TryGetValue(id, out var v) ? v : Param(id);
+
     /// <summary>The plan's value for a parameter and why, when the current value is the plan's; else null.</summary>
     public PlanValue? FromPlan(string id) =>
         Plan.Values.TryGetValue(id, out var pv) && ParamDefs.TryGetValue(id, out var p) && GpuText.Value(App.Gpu, p.Gpu) is null && Param(id) == pv.Value
@@ -259,6 +267,19 @@ public sealed class LabContext
 
     /// <summary>Values were set for you (an idea applied): the boxes show them.</summary>
     public event Action? ValuesApplied;
+
+    /// <summary>
+    /// When your own value for a parameter is an idea for cards with more memory than this one (a bigger model kept
+    /// after switching to a smaller card), that tier; else null.
+    /// </summary>
+    public MemoryTier? IdeaFromBiggerCard(string id)
+    {
+        if (!Notebook.Params.TryGetValue(id, out var own) || own.Length == 0 || App.Gpu is not { MemoryGb: > 0 } g) return null;
+        foreach (var t in App.Planners.OfType<TierPlanner>().SelectMany(tp => tp.Tiers))
+            if (t.MinMemoryGb > g.MemoryGb && t.Labs.TryGetValue(Lab.Id, out var lp) && lp.Ideas.Any(i => i.Values.TryGetValue(id, out var v) && v == own))
+                return t;
+        return null;
+    }
 
     /// <summary>True when every value of the idea is in use.</summary>
     public bool IdeaInUse(PlanIdea idea) => idea.Values.All(kv => ParamDefs.ContainsKey(kv.Key) && Param(kv.Key) == kv.Value);

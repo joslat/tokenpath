@@ -98,6 +98,8 @@ public sealed class Narrator
         _values["bandwidth_gbs"] = hub.ServingBandwidth > 0 ? hub.ServingBandwidth / 1e9 : double.NaN;
         _values["floor_ms"] = hub.ServingBandwidth > 0 ? hub.WeightsBytes / hub.ServingBandwidth * 1000 : double.NaN;
         _values["fixed_ms"] = hub.FixedStepSeconds * 1000;
+        _values["wait_reason"] = hub.SimWaitReason ?? double.NaN;
+        _values["prefill_now"] = hub.SimPrefilling is bool pf ? (pf ? 1 : 0) : double.NaN;
         // How much of a one-user step is reading the weights: above 50, bandwidth sets the pace; below, the fixed cost.
         _values["floor_share"] = _values["floor_ms"] is double fl && double.IsFinite(fl) ? fl / (fl + hub.FixedStepSeconds * 1000) * 100 : double.NaN;
 

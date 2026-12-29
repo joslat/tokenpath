@@ -54,6 +54,9 @@ public sealed partial class ReportView
     (double? n, string? s) Val(string name, int depth = 0)
     {
         if (_vals.TryGetValue(name, out var hit)) return hit;
+        // {=gpu}: the card the labs use, for sentences such as "on my RTX 3070" (a lab may define its own "gpu").
+        if (name == "gpu" && !_ctx.Lab.Values.ContainsKey("gpu"))
+            return (null, InferenceSizer.Core.GpuProfile.ShortName(_ctx.App.Gpu?.Name ?? "") is { Length: > 0 } g ? g : "GPU");
         if (depth > 8 || !_ctx.Lab.Values.TryGetValue(name, out var d)) return (null, null);
         (double? n, string? s) v = (null, null);
         if (d.Op is "lt" or "ge")
@@ -81,7 +84,7 @@ public sealed partial class ReportView
                 };
         }
         else if (d.Param is { Length: > 0 } p)
-            v.n = double.TryParse(_ctx.Param(p), NumberStyles.Float, Inv, out var pv) ? pv : null;
+            v.n = double.TryParse(_ctx.ParamAtRun(p, d.Step), NumberStyles.Float, Inv, out var pv) ? pv : null;
         else if (d.Const is double c) v.n = c;
         else if (d.Text is { Length: > 0 } t) v.s = _ctx.MeasureText(t, d.Step ?? "");
         else if (d.Metric is { Length: > 0 } m) v.n = _ctx.Measure(m, d.Step ?? "");

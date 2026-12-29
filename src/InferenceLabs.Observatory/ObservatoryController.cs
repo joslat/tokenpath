@@ -786,6 +786,14 @@ public sealed class ObservatoryController : IDisposable
             var p = _player;
             bool on = p is not null ? _narrateReplay : _narrateLive;
             if (p is null && Mode == ObservatoryMode.Live) Hub.ServingBandwidth = LiveBandwidthNow();
+            // Only the simulator knows why a request waits; a real server's metrics don't say.
+            if (p is null && _sim is { } simNow)
+            {
+                var (why, pre) = simNow.Inspect(e => (e.HeadWaitReason, e.PrefilledLastStep));
+                Hub.SimWaitReason = (double)why;
+                Hub.SimPrefilling = pre;
+            }
+            else { Hub.SimWaitReason = null; Hub.SimPrefilling = null; }
             if (on || _assist) EnsureScriptLocked();
             if ((on || _assist) && _narrator is not null)
             {

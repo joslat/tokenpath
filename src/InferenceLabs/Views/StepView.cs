@@ -560,6 +560,7 @@ public sealed class StepView : Border
                 Requests = _s.Requests,
                 Kind = _s.Kind,
                 Model = _s.IsHosted ? (ModelIn(command) ?? _ctx.Param("model")) : "",
+                Params = _ctx.ParamSnapshot(),
             };
             _ctx.Notebook.Runs.Add(rec);
             _ctx.Notebook.Save();
@@ -708,6 +709,7 @@ public sealed class StepView : Border
                 Seconds = Math.Round((DateTime.UtcNow - _start).TotalSeconds, 2),
                 ExitCode = 0,
                 Kind = "service",
+                Params = _ctx.ParamSnapshot(),
             });
             _ctx.Notebook.Save();
             FillMeasured();
