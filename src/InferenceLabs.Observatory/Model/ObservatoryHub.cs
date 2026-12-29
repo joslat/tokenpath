@@ -144,8 +144,9 @@ public sealed class ObservatoryHub
     // began, and reads the one nearest the moment AIPerf's numbers describe, which lag by up to its stats interval.
     readonly List<MetricsSnapshot> _serverHistory = new();
     const double ServerHistorySeconds = 120;
-    // The token gap at AIPerf's last readings (its numbers' moment → gap), for a gap that holds.
-    readonly List<(double At, double? Gap)> _gapHistory = new();
+    // The token gap at AIPerf's last three different readings (what they showed, their moment, the gap), for a gap that
+    // holds. Two polls of the same numbers are one reading.
+    readonly List<(AiperfSnapshot Shown, double At, double? Gap)> _gapHistory = new();
     volatile string _gpuStatus = "nvidia-smi not started";
     volatile string? _driverVersion, _lastTracePath;
     TimeSpan _toolPause;
@@ -248,9 +249,8 @@ public sealed class ObservatoryHub
     AiperfBase NewBase(AiperfSnapshot s)
     {
         long ours = Interlocked.Read(ref _ourTokens);
-        if (!s.Simulated && s.PhaseElapsed is double el)
+        if (!s.Simulated && s.PhaseStart is double start)
         {
-            double start = s.DataAt - el;
             MetricsSnapshot? before = null;
             foreach (var m in _serverHistory) if (m.At <= start) before = m;
             if (before is not null) return new AiperfBase(new AiperfSnapshot { At = start }, start, before, ours, true);
@@ -271,6 +271,7 @@ public sealed class ObservatoryHub
     public void OnAiperf(AiperfSnapshot? snapshot)
     {
         if (Blocked) return;
+        var input = snapshot;
         lock (_aiperfLock)
         {
             var prev = _aiperf;
@@ -284,23 +285,40 @@ public sealed class ObservatoryHub
             else
             {
                 // /api/progress didn't answer this time: the run is still in the phase it was in.
-                if (snapshot.Phase.Length == 0 && !snapshot.Simulated && prev is not null && SameRun(prev, snapshot) && prev.Phase.Length > 0)
-                    snapshot = snapshot with { Phase = prev.Phase, PhaseElapsed = null, DataAge = 0 };
+                bool same = prev is not null && SameRun(prev, snapshot);
+                if (snapshot.Phase.Length == 0 && !snapshot.Simulated && same && prev!.Phase.Length > 0)
+                    snapshot = snapshot with { Phase = prev.Phase, PhaseElapsed = null, ProgressAge = 0 };
+                // The moment AIPerf's numbers describe: when they last changed. They change once per stats interval;
+                // between two polls that saw a change, it happened about half a poll ago.
+                if (!snapshot.Simulated)
+                    snapshot = snapshot with
+                    {
+                        DataAge = same && snapshot.SameNumbers(prev!) ? Math.Max(0, snapshot.At - prev!.DataAt)
+                            : same ? Math.Clamp((snapshot.At - prev!.At) / 2, 0, 0.5) : 0,
+                    };
                 if (!snapshot.Profiling)
                     _aiperfBase = null;
-                else if (_aiperfBase is null || prev is null || !SameRun(prev, snapshot))
+                else if (_aiperfBase is null || !same)
                     _aiperfBase = NewBase(snapshot);
-                if (prev is null || !SameRun(prev, snapshot)) _gapHistory.Clear();
+                // A start taken before AIPerf said when its phase began is taken again, aligned, once it does.
+                else if (_aiperfBase is { Aligned: false } && !snapshot.Simulated && snapshot.PhaseStart is not null
+                         && NewBase(snapshot) is { Aligned: true } aligned)
+                {
+                    _aiperfBase = aligned;
+                    _gapHistory.Clear();
+                }
+                if (!same) _gapHistory.Clear();
                 _aiperf = snapshot;
                 if (_aiperfBase is { } b && Compare(snapshot, b) is { } cmp)
                 {
-                    if (_gapHistory.Count > 0 && _gapHistory[^1].At == snapshot.DataAt) _gapHistory[^1] = (snapshot.DataAt, cmp.TokensGapPercent);
-                    else _gapHistory.Add((snapshot.DataAt, cmp.TokensGapPercent));
+                    if (_gapHistory.Count > 0 && _gapHistory[^1].Shown.SameNumbers(snapshot)) _gapHistory[^1] = (snapshot, snapshot.DataAt, cmp.TokensGapPercent);
+                    else _gapHistory.Add((snapshot, snapshot.DataAt, cmp.TokensGapPercent));
                     if (_gapHistory.Count > 3) _gapHistory.RemoveAt(0);
                 }
             }
         }
-        _recorder?.Record(new AiperfEvent(Now, snapshot));
+        // What the feed read, as it read it: a replay works the timing out again.
+        _recorder?.Record(new AiperfEvent(Now, input));
     }
 
     /// <summary>

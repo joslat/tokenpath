@@ -43,15 +43,25 @@ public sealed record AiperfSnapshot
     /// that didn't say its phase counts as profiling once it has counted a request (its numbers stay empty in warmup).
     /// </summary>
     public bool Profiling => Simulated || Phase == "profiling" || (Phase.Length == 0 && Ttft.Count > 0);
-    /// <summary>Seconds from the start of AIPerf's profiling phase to its numbers' moment (<see cref="DataAt"/>); null when unknown.</summary>
+    /// <summary>Seconds from the start of AIPerf's profiling phase to its progress' last update; null when unknown.</summary>
     public double? PhaseElapsed { get; init; }
+    /// <summary>How old AIPerf's progress was when Observe read it, in seconds (0 when unknown).</summary>
+    public double ProgressAge { get; init; }
+    /// <summary>The wall clock minus the progress' last update at the poll, before any clock offset is taken off.</summary>
+    public double? ProgressLag { get; init; }
+    /// <summary>When AIPerf's profiling phase began, in hub time; null when its progress didn't say.</summary>
+    public double? PhaseStart => PhaseElapsed is double el ? At - ProgressAge - el : null;
     /// <summary>
-    /// How old AIPerf's numbers were when Observe read them, in seconds: AIPerf updates them every stats interval (1 s, or
-    /// 5 s with the labs' Watch live switch). 0 when unknown.
+    /// How old AIPerf's numbers were when Observe read them, in seconds. AIPerf updates its metrics every stats interval
+    /// (1 s, or 5 s with the labs' Watch live switch), more slowly than its progress, so the hub works this out from when
+    /// the numbers last changed. 0 when unknown.
     /// </summary>
     public double DataAge { get; init; }
     /// <summary>The moment AIPerf's numbers describe, in hub time.</summary>
     public double DataAt => At - DataAge;
+    /// <summary>True when both show the same numbers: the same counts and sums, in the same phase.</summary>
+    public bool SameNumbers(AiperfSnapshot o) =>
+        Phase == o.Phase && Ttft.Count == o.Ttft.Count && OutputTokens.Sum == o.OutputTokens.Sum && InputTokens.Sum == o.InputTokens.Sum;
     /// <summary>Requests in one round: the concurrency, or for a request-rate run, the requests in flight.</summary>
     public double RoundSize => Concurrency is int c and > 0 ? c : Math.Max(1, Sent - Completed);
     /// <summary>How far the run is (0–100), from its duration or its request count; null when it has neither.</summary>

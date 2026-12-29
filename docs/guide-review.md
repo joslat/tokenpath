@@ -369,6 +369,18 @@ The warmup fix and the simulator held. 1 high, 1 medium and 2 low, all fixed:
 | R6-3 | low | When `/api/progress` failed on the poll where the phase flipped, the warmup's start was kept. | A missing answer keeps the run's last known phase; an AIPerf that never reports one counts as profiling once it has counted a request. |
 | R6-4 | low | A request-rate run's "round" was one request. | Its round is the requests in flight. |
 
+### Review round 7: AIPerf's timing at the labs' stats interval
+
+The reviewer repeated the live check at `--stats-interval 1` and at 5, the interval the labs' Watch live switch uses.
+The round-6 fixes held at 1 and failed at 5. 2 high, 1 medium and 1 low, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R7-1 | high | The age of AIPerf's numbers came from its progress, which updates every 2 s; its metrics update every 5 s. Observe read the server later than the client's numbers: token gaps of +54 % to +120 %, and a false 3–4 ms TTFT card. | The progress' timestamps only find the phase start. AIPerf's numbers are timed by when they last changed: half a poll before the poll that saw them change, and the same moment while they stay the same. |
+| R7-2 | high | At stats-interval 1 the first poll in profiling had no progress timestamp yet, so the start was never aligned and the first-wave bias stayed (18.6 ms at one round). | A start taken without the timing is taken again, aligned, at the first reading that has it. |
+| R7-3 | medium | The held gap compared times for exact equality, and two polls of the same numbers had slightly different times, so one reading filled two of the three slots. | Readings are keyed by the numbers they show: polls of the same numbers are one reading. |
+| R7-4 | low | A WSL clock ahead of Windows by over 0.5 s lost the timing; one behind by up to 15 s moved the start earlier. | The smallest lag of the run estimates the clocks' offset, which is taken off. |
+
 The FP8 KV cache experiment for the next lab also turned up two vLLM 0.19.1 limits on an RTX 3070: FP8 weights
 quantized at load time (`--quantization fp8`) load and run but produce garbage text, and an FP8 KV cache doesn't start
 (FlashInfer needs the CUDA compiler; Triton accepts only E4M3, which Ampere can't run).

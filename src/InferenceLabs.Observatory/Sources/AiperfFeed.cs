@@ -27,6 +27,10 @@ public sealed class AiperfFeed : IDisposable
     CancellationTokenSource? _cts;
     Task? _loop;
     int _misses, _ticks;
+    // The smallest lag seen between the wall clock and AIPerf's progress timestamps, per run: an estimate of how far
+    // Ubuntu's clock is from Windows'.
+    string? _lagRun;
+    double _minLag = double.MaxValue;
 
     public AiperfFeed(ObservatoryHub hub, TimeSpan? interval = null, int firstPort = FirstPort, int portCount = PortCount)
     {
@@ -109,7 +113,24 @@ public sealed class AiperfFeed : IDisposable
             return;
         }
         _misses = 0;
+        if (snap.ProgressLag is double lag)
+        {
+            if (_lagRun != snap.BenchmarkId) { _lagRun = snap.BenchmarkId; _minLag = double.MaxValue; }
+            _minLag = Math.Min(_minLag, lag);
+            snap = snap with { ProgressAge = ProgressAgeFrom(lag, _minLag) };
+        }
         _hub.OnAiperf(snap);
+    }
+
+    /// <summary>
+    /// How old AIPerf's progress is, from its lag behind the wall clock at this poll and the smallest lag of the run. AIPerf
+    /// updates its progress every couple of seconds, so a lag that never drops under 3 s, or one below zero, is Ubuntu's
+    /// clock running behind or ahead of Windows': that offset is taken off.
+    /// </summary>
+    public static double ProgressAgeFrom(double lag, double minLag)
+    {
+        double offset = minLag < 0 ? minLag : minLag > 3 ? minLag - 1 : 0;
+        return Math.Clamp(lag - offset, 0, 15);
     }
 
     /// <summary>The run to read: of the AIPerf runs answering, the lowest port whose run benchmarks this server's model,
@@ -216,12 +237,11 @@ public sealed class AiperfFeed : IDisposable
                 return snap with { State = state, Phase = other.Length > 0 ? other : "warmup", Completed = 0 };
             double? pct = null;
             double? start = Num(ph, "start_ns"), last = Num(ph, "last_update_ns");
-            // When the phase began, relative to the numbers' moment, and how old they were at this poll. The clocks are
-            // the same machine's (WSL keeps Ubuntu's in step with Windows); an age outside 0–15 s means they aren't, and
-            // is ignored.
+            // When the phase began, relative to the progress' last update, and how far that update lags the wall clock.
+            // The clocks are the same machine's (WSL keeps Ubuntu's close to Windows'); the feed takes off any steady
+            // offset, and a lag over two minutes either way means they aren't comparable at all.
             double? elapsed = start is double st && last is double lu && lu >= st ? (lu - st) / 1e9 : null;
-            double age = 0;
-            if (wallNow is double w && last is double l && w - l / 1e9 is >= -0.5 and <= 15 and double a) age = Math.Max(0, a);
+            double? lag = wallNow is double w && last is double l && Math.Abs(w - l / 1e9) <= 120 ? w - l / 1e9 : null;
             if (Num(ph, "expected_duration_sec") is > 0 and double dur && elapsed is double el)
                 pct = el / dur * 100;
             else if (Num(ph, "total_expected_requests") is > 0 and double total)
@@ -231,7 +251,8 @@ public sealed class AiperfFeed : IDisposable
                 State = state,
                 Phase = "profiling",
                 PhaseElapsed = elapsed,
-                DataAge = age,
+                ProgressLag = lag,
+                ProgressAge = lag is double lg ? Math.Clamp(lg, 0, 15) : 0,
                 Percent = pct is double v ? Math.Clamp(v, 0, 100) : null,
                 Sent = (long)(Num(ph, "requests_sent") ?? 0),
                 Completed = Math.Max(snap.Completed, (long)(Num(ph, "requests_completed") ?? 0)),

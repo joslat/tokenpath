@@ -96,7 +96,8 @@ public class AiperfFeedTests
         var prof = AiperfFeed.Parse(Fixture("metrics.json"), Fixture("progress.json"), 0, 9300)!;
         Assert.Equal("profiling", prof.Phase);
         Assert.Equal(10, prof.PhaseElapsed!.Value, 1);       // 10 s of the 25 s run
-        Assert.Equal(0, prof.DataAge);                       // no wall clock given: taken as current
+        Assert.Equal(0, prof.ProgressAge);                   // no wall clock given: taken as current
+        Assert.Null(prof.ProgressLag);
 
         var hub = new ObservatoryHub();
         hub.Server = new ServerInfo { Mode = ObservatoryMode.Live, Model = "Qwen/Qwen3-0.6B", Connected = true };
@@ -127,13 +128,15 @@ public class AiperfFeedTests
         hub.OnMetrics(Server(9.6, 0, 0, 0, 0, 0));
         hub.OnMetrics(Server(10.6, 8 * 0.090, 8, 0, 0, 0));
         hub.OnMetrics(Server(11.6, 8 * 0.090, 8, 0, 0, 0));
-        hub.OnAiperf(Client(12, 0, 0, 0, 0) with { PhaseElapsed = 1.5, DataAge = 0.5 });
-        // 20 s later: 8 + 72 requests, the later ones at 50 ms. AIPerf saw 1 ms more on each.
-        hub.OnMetrics(Server(32, 8 * 0.090 + 72 * 0.050, 80, 8_000, 0, 80));
-        hub.OnAiperf(Client(32, 8 * 91 + 72 * 51, 80, 8_000, 0) with { PhaseElapsed = 22, DataAge = 0 });
+        hub.OnAiperf(Client(12, 0, 0, 0, 0) with { PhaseElapsed = 1.5, ProgressAge = 0.5 });
+        // 20 s later: 8 + 72 requests, the later ones at 50 ms. AIPerf saw 1 ms more on each. Its numbers changed since
+        // the poll before (at 31), so they're from about half a poll ago.
+        hub.OnAiperf(Client(31, 0, 0, 0, 0) with { PhaseElapsed = 20.5, ProgressAge = 0.5 });
+        hub.OnMetrics(Server(31.5, 8 * 0.090 + 72 * 0.050, 80, 8_000, 0, 80));
+        hub.OnAiperf(Client(32, 8 * 91 + 72 * 51, 80, 8_000, 0) with { PhaseElapsed = 22, ProgressAge = 0 });
         var cmp = hub.CompareAiperf()!;
         Assert.True(cmp.Aligned);
-        Assert.Equal(22, cmp.Seconds, 3);
+        Assert.Equal(21.5, cmp.Seconds, 3);
         Assert.Equal(1, cmp.TtftGapMs!.Value, 3);        // not 4 ms: the first wave is on both sides
         Assert.Equal(80, cmp.ClientRequests);
         Assert.Equal(20, cmp.Rounds, 3);
@@ -142,20 +145,25 @@ public class AiperfFeedTests
     [Fact]
     public void The_servers_side_is_read_at_the_moment_AIPerfs_numbers_describe()
     {
-        // AIPerf updates its numbers every 5 s (Watch live's stats interval). Right after a wave the server has counted it
-        // and AIPerf's numbers haven't: compared at the latest poll, the server would look 50% ahead.
+        // As live with Watch live: AIPerf updates its numbers every 5 s, its progress every 2 s, and Observe polls both
+        // every second. One request of 1,000 tokens finishes every second. Compared at the latest poll, the server would
+        // run up to 5 s ahead of AIPerf's numbers: a gap of up to +25% here, +120% in a real run's first seconds.
         static Histogram Gen(double requests) => new([1000, double.PositiveInfinity], [requests, requests], requests * 1000, requests);
         var hub = new ObservatoryHub();
         hub.Server = new ServerInfo { Mode = ObservatoryMode.Live, Model = "Qwen/Qwen3-0.6B", Connected = true };
-        hub.OnMetrics(Server(0, 0, 0, 0, 0, 0) with { GenerationLength = Gen(0) });
-        hub.OnAiperf(Client(0, 0, 0, 0, 0));
-        hub.OnMetrics(Server(20, 16 * 0.05, 16, 0, 0, 16) with { GenerationLength = Gen(16) });
-        hub.OnMetrics(Server(24, 24 * 0.05, 24, 0, 0, 24) with { GenerationLength = Gen(24) });
-        hub.OnAiperf(Client(24, 16 * 50, 16, 16_000, 0) with { DataAge = 4 });   // numbers from 20 s
+        double worst = 0;
+        for (int t = 0; t <= 24; t++)
+        {
+            hub.OnMetrics(Server(t, t * 0.05, t, 0, 0, t) with { GenerationLength = Gen(t) });
+            int shown = t / 5 * 5;                                   // AIPerf's numbers, from its last update
+            hub.OnAiperf(Client(t, shown * 50, shown, shown * 1000, 0) with { PhaseElapsed = t / 2 * 2, ProgressAge = t % 2 });
+            // From 10 s on: the estimate of the numbers' moment is half a poll off at most, a few percent of the window.
+            if (t >= 10 && hub.CompareAiperf()!.TokensGapPercent is double gap) worst = Math.Max(worst, Math.Abs(gap));
+        }
         var cmp = hub.CompareAiperf()!;
-        Assert.Equal(20, cmp.Seconds, 3);
-        Assert.Equal(800, cmp.ClientTokensPerSecond!.Value, 3);
-        Assert.Equal(800, cmp.ServerTokensPerSecond!.Value, 3);
+        Assert.Equal(19.5, cmp.Seconds, 3);          // the numbers of 20 s, seen at the poll of 20, half a poll after
+        Assert.True(worst < 6, $"token gap reached {worst:0.0}%");   // half a poll's tokens, not five seconds'
+        Assert.InRange(hub.Aiperf!.DataAge, 4.4, 4.6);
     }
 
     [Fact]
@@ -171,19 +179,59 @@ public class AiperfFeedTests
         Assert.Equal(AiperfInsight.TtftGap, Cmp(3, 5).Insight(ap));
         Assert.Equal(AiperfInsight.NoNetwork, Cmp(3, 5).Insight(ap with { Simulated = true }));
 
-        // In the hub: one reading's 50% gap isn't held; three that agree are.
+        // In the hub: one reading's 50% gap isn't held; three that agree are. The server's readings are taken at the
+        // moments AIPerf's numbers describe: half a poll before each poll that saw them change.
         var hub = new ObservatoryHub();
         hub.Server = new ServerInfo { Mode = ObservatoryMode.Live, Model = "Qwen/Qwen3-0.6B", Connected = true };
         hub.OnMetrics(Server(0, 0, 0, 0, 0, 0));
         hub.OnAiperf(Client(0, 0, 0, 0, 0));
-        hub.OnMetrics(Server(20, 16 * 0.05, 16, 24_000, 0, 16));
+        hub.OnMetrics(Server(19.5, 16 * 0.05, 16, 24_000, 0, 16));
         hub.OnAiperf(Client(20, 16 * 50, 16, 16_000, 0));
         Assert.Null(hub.CompareAiperf()!.TokensGapHeldPercent);
-        hub.OnMetrics(Server(21, 17 * 0.05, 17, 25_500, 0, 17));
+        hub.OnMetrics(Server(20.5, 17 * 0.05, 17, 25_500, 0, 17));
         hub.OnAiperf(Client(21, 17 * 50, 17, 17_000, 0));
-        hub.OnMetrics(Server(22, 18 * 0.05, 18, 27_000, 0, 18));
+        hub.OnMetrics(Server(21.5, 18 * 0.05, 18, 27_000, 0, 18));
         hub.OnAiperf(Client(22, 18 * 50, 18, 18_000, 0));
         Assert.Equal(50, hub.CompareAiperf()!.TokensGapHeldPercent!.Value, 1);
+        // A poll that shows the same numbers again is the same reading, at the same moment: it pushes nothing out.
+        hub.OnMetrics(Server(22.6, 19 * 0.05, 19, 28_500, 0, 19));
+        hub.OnAiperf(Client(22.6, 18 * 50, 18, 18_000, 0));
+        Assert.Equal(21.5, hub.Aiperf!.DataAt, 3);
+        Assert.Equal(50, hub.CompareAiperf()!.TokensGapHeldPercent!.Value, 1);
+        // A new reading where the gap has closed: the smallest of the last three is now 0.
+        hub.OnMetrics(Server(23.1, 20 * 0.05, 20, 30_000, 0, 20));
+        hub.OnAiperf(Client(23.6, 20 * 50, 20, 30_000, 0));
+        Assert.Equal(0, hub.CompareAiperf()!.TokensGapHeldPercent!.Value, 1);
+    }
+
+    [Fact]
+    public void A_start_taken_before_AIPerf_gave_its_phase_timing_is_aligned_once_it_does()
+    {
+        var hub = new ObservatoryHub();
+        hub.Server = new ServerInfo { Mode = ObservatoryMode.Live, Model = "Qwen/Qwen3-0.6B", Connected = true };
+        hub.OnMetrics(Server(9.6, 0, 0, 0, 0, 0));
+        hub.OnMetrics(Server(10.6, 8 * 0.090, 8, 0, 0, 0));
+        // The first poll in profiling has no last_update_ns yet: the start can't be aligned.
+        hub.OnAiperf(Client(11, 0, 0, 0, 0));
+        Assert.False(hub.CompareAiperf()!.Aligned);
+        // The next one says the phase began 1.4 s before its progress update, which is 0.6 s old: at 10.0.
+        hub.OnMetrics(Server(11.6, 8 * 0.090, 8, 0, 0, 0));
+        hub.OnAiperf(Client(12, 0, 0, 0, 0) with { PhaseElapsed = 1.4, ProgressAge = 0.6 });
+        var cmp = hub.CompareAiperf()!;
+        Assert.True(cmp.Aligned);
+        // Now the first wave is on both sides.
+        hub.OnMetrics(Server(31.5, 8 * 0.090 + 72 * 0.050, 80, 8_000, 0, 80));
+        hub.OnAiperf(Client(32, 8 * 91 + 72 * 51, 80, 8_000, 0) with { PhaseElapsed = 22, ProgressAge = 0 });
+        Assert.Equal(1, hub.CompareAiperf()!.TtftGapMs!.Value, 3);
+    }
+
+    [Fact]
+    public void A_steady_clock_offset_between_Ubuntu_and_Windows_is_taken_off_the_progress_age()
+    {
+        Assert.Equal(1.2, AiperfFeed.ProgressAgeFrom(1.2, 0.1), 3);     // clocks in step: the lag is the age
+        Assert.Equal(1.5, AiperfFeed.ProgressAgeFrom(-0.5, -2.0), 3);   // Ubuntu 2 s ahead
+        Assert.Equal(2.0, AiperfFeed.ProgressAgeFrom(10, 9), 3);        // Ubuntu 8 s behind: 9 − 8 = 1 s at best
+        Assert.Equal(0, AiperfFeed.ProgressAgeFrom(-3, -3), 3);
     }
 
     [Fact]
@@ -215,7 +263,8 @@ public class AiperfFeedTests
         hub.OnMetrics(Server(0, 0, 0, gen: 0, prompt: 0, done: 0) with { GenerationLength = Gen(0) });
         hub.OnAiperf(Client(0, 0, 0, 0, 0));
         hub.OnMetrics(Server(20, 16 * 0.05, 16, gen: 16_000 + 4_000, prompt: 0, done: 16) with { GenerationLength = Gen(16) });
-        hub.OnAiperf(Client(20, 16 * 50, 16, 16_000, 0));
+        // The poll half a second later sees AIPerf's numbers of 20 s (they changed since the poll before).
+        hub.OnAiperf(Client(20.5, 16 * 50, 16, 16_000, 0));
         var cmp = hub.CompareAiperf()!;
         Assert.Equal(800, cmp.ServerTokensPerSecond!.Value, 3);
         Assert.Equal(0, cmp.TokensGapPercent!.Value, 3);
@@ -271,7 +320,8 @@ public class AiperfFeedTests
         hub.OnAiperf(Client(10, ttftSum: 0, n: 0, outSum: 0, inSum: 0));
         // 20 s later: 80 more requests, 50 ms TTFT on the server, 54 ms seen by AIPerf; the server made more tokens.
         hub.OnMetrics(Server(30, ttftSum: 100 * 0.5 + 80 * 0.050, ttftCount: 180, gen: 50_000 + 12_000, prompt: 20_000 + 80 * 222, done: 180));
-        hub.OnAiperf(Client(30, ttftSum: 80 * 54, n: 80, outSum: 8_000, inSum: 80 * 200));
+        // Observe's poll at 30.5 sees AIPerf's numbers change, so they're from about half a poll before: 30 s.
+        hub.OnAiperf(Client(30.5, ttftSum: 80 * 54, n: 80, outSum: 8_000, inSum: 80 * 200));
 
         var cmp = hub.CompareAiperf();
         Assert.NotNull(cmp);
