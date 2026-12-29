@@ -165,8 +165,12 @@ end of life in May 2027; its successor, Zensical, reads the same `mkdocs.yml`.
 Setup rows in a narrow window, Home and End, and `--observe replay:0`. See
 [guide-review.md](guide-review.md#leftovers-fixed-on-the-improvements-branch).
 
-**Still open (low):** after a walkthrough stop that opens another page, Back can't return to the tour's own page. No
-shipped tour has such a stop yet.
+**Still open (low):**
+- After a walkthrough stop that opens another page, Back can't return to the tour's own page. No shipped tour has such
+  a stop yet.
+- `ReplayViewTests.RecordWithTheButtonThenReplayFromThePage` failed once while all three test projects ran at the same
+  time, then passed in six later runs. It waits on a recording and a narration card in real time, so it's probably a
+  timing flake under load; its message wasn't captured.
 
 ## 6. Observe: simulated GPUs, scenarios and assist mode
 

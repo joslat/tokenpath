@@ -107,7 +107,11 @@ public sealed class ScatterChart : Control
             }
         }
 
+        // The right margin holds the fit and target labels: wide enough for the longest target label, up to a third of
+        // the chart; a label that still doesn't fit goes above its line.
         double rightPad = named.Any(s => s.Fit != null) || HLines.Count > 0 ? 96 : 22;
+        if (HLines.Count > 0)
+            rightPad = Math.Clamp(HLines.Max(h => Draw.Text(h.Label, 12, Skin.Ink2).Width) + 12, rightPad, Math.Max(rightPad, b.Width / 3));
         _plot = new Rect(58, 48, Math.Max(40, b.Width - 58 - rightPad), Math.Max(40, b.Height - 48 - 46));
 
         double xmax = all.Max(p => p.X), ymax = all.Max(p => p.Y);

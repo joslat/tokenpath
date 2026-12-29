@@ -416,6 +416,21 @@ medium or high findings. Its three lows are fixed: the card button reads "on Ima
 its tooltip (it still added a header row at 1280×800), an imaginary card's sessions show its bandwidth so two of them
 can be told apart, and the engine now times its steps with the same `SimSpec.StepSeconds` the designer predicts with.
 
+### Review round 11: pricing a whole sweep
+
+The reviewer probed the pick with ties, a knee, non-power-of-two levels, Lab 8's sweeps (no GPU readings, so hidden)
+and the markdown, and checked the arithmetic. 2 medium and 5 low, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R11-1 | medium | Every lab was judged at p95, but Lab 5's knee, curve panel and report use p50, so its report could name two different levels. | A lab with a curve panel (Lab 5) is judged at p50, Lab 2 at p95; the text names the percentile. |
+| R11-2 | medium | A cloud price of 0 made every level cost 0.00 and picked 1 user. | A price of 0 or less means no cloud price: electricity decides. |
+| R11-3 | low | A level with failed requests vanished, and the text could say "sweep further" past it. | It's kept, marked on the chart, named in the text ("16 users had 7 failed requests: it doesn't count"), and never picked. |
+| R11-4 | low | "Cheaper than one user" when the sweep didn't start at one user. | It names the first level swept. |
+| R11-5 | low | "1 users" on the line label and the button. | Fixed. |
+| R11-6 | low | Long target labels ("ITL target 20 ms") were pushed inside the plot, under the curve. | The right margin grows to the longest label, up to a third of the chart. |
+| R11-7 | low | Only tooltips showed which levels miss a target. | They're marked in a second series, "misses a target". |
+
 The FP8 KV cache experiment for the next lab also turned up two vLLM 0.19.1 limits on an RTX 3070: FP8 weights
 quantized at load time (`--quantization fp8`) load and run but produce garbage text, and an FP8 KV cache doesn't start
 (FlashInfer needs the CUDA compiler; Triton accepts only E4M3, which Ampere can't run).

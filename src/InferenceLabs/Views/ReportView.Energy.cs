@@ -101,21 +101,27 @@ public sealed partial class ReportView
             Log2X = sp.Levels.All(l => l.Users > 0 && (l.Users & (l.Users - 1)) == 0),
         };
         var line = new ChartSeries { Name = cloud ? "cloud GPU" : "electricity", Brush = Skin.S1, Connect = true };
+        // The levels that miss a target (or failed requests) are marked on top of the line, so the chart shows where
+        // the targets break without hovering.
+        var misses = new ChartSeries { Name = sp.Levels.Any(l => l.Errors > 0) ? "misses a target or failed" : "misses a target", Brush = Skin.Warn };
         foreach (var l in sp.Levels)
         {
-            string state = l.WithinTargets switch { true => "within the targets ✓", false => "misses a target ✕", _ => "" };
-            line.Points.Add(new ChartPoint(l.Users, l.Cost!.Value,
-                $"{l.Users} user{(l.Users == 1 ? "" : "s")}\n{Money(l.Cost)} per 1M{(state.Length > 0 ? "\n" + state : "")}"));
+            string state = l.Errors > 0 ? $"{l.Errors} failed request{(l.Errors == 1 ? "" : "s")} ✕"
+                : l.WithinTargets switch { true => "within the targets ✓", false => "misses a target ✕", _ => "" };
+            var pt = new ChartPoint(l.Users, l.Cost!.Value, $"{SweepPricing.Users(l.Users)}\n{Money(l.Cost)} per 1M{(state.Length > 0 ? "\n" + state : "")}");
+            if (l.Errors == 0) line.Points.Add(pt);
+            if (l.Errors > 0 || l.WithinTargets == false) misses.Points.Add(pt);
         }
         chart.Series.Add(line);
-        if (sp.Best is { } b) chart.HLines.Add(($"within targets: {b.Users} users", b.Cost!.Value));
+        if (misses.Points.Count > 0) chart.Series.Add(misses);
+        if (sp.Best is { } b) chart.HLines.Add(($"within targets: {SweepPricing.Users(b.Users)}", b.Cost!.Value));
         var parts = Ui.V(10, said, chart);
         if (sp.Best is { } pick && _ctx.App.PriceInCalculator is { } price)
         {
-            var go = Ui.Btn($"Price {pick.Users} users in the Calculator →", () =>
+            var go = Ui.Btn($"Price {SweepPricing.Users(pick.Users)} in the Calculator →", () =>
             {
                 string model = pick.Run.Model is { Length: > 0 } md ? $", {md}" : "";
-                if (ForCalculator(pick.Run, $"Lab {_ctx.Lab.Number}, {label} · {pick.Users} users, the cheapest within the targets{model}",
+                if (ForCalculator(pick.Run, $"Lab {_ctx.Lab.Number}, {label} · {SweepPricing.Users(pick.Users)}, the cheapest within the targets{model}",
                         _ctx.App.Gpu?.Name, Price(KwhParam, DefaultKwhPrice)) is { } m) price(m);
             });
             go.Name = "SweepToCalculator";
@@ -142,8 +148,10 @@ public sealed partial class ReportView
         double? ttftTarget = _ctx.ParamDefs.ContainsKey("ttft_slo") ? ParamNum("ttft_slo", 500) : null;
         var sweepList = (sweeps ?? new()).Where(s => s.Points.Any(p => p.Get("nvidia_energy_per_output_token") is double)).ToList();
         var sweepHost = new StackPanel { Spacing = 12, Name = "SweepCost" };
+        // The percentile the lab judges its targets at: Lab 5's curve panel and knee use p50, Lab 2's sweep p95.
+        string pct = _ctx.Lab.Curve is { Step.Length: > 0 } ? "p50" : "p95";
         SweepPricing PriceSweep(List<AiperfResult> pts) =>
-            SweepPricing.Of(pts, Price(KwhParam, DefaultKwhPrice), Price(GpuHourParam, DefaultGpuHourPrice), itlTarget, ttftTarget);
+            SweepPricing.Of(pts, Price(KwhParam, DefaultKwhPrice), Price(GpuHourParam, DefaultGpuHourPrice), itlTarget, ttftTarget, pct);
         var best = new TextBlock { FontSize = 14.5, Foreground = Skin.Ink, TextWrapping = TextWrapping.Wrap };
         string[] head = { "Run", "GPU power", "Energy per output token", "Output tokens per joule", "Electricity, 1M output tokens", "Cloud GPU, 1M output tokens" };
 
@@ -180,7 +188,7 @@ public sealed partial class ReportView
             foreach (var (label, pts) in sweepList)
             {
                 var sp = PriceSweep(pts);
-                if (sp.Levels.Count < 2) continue;
+                if (sp.Levels.Count(l => l.Errors == 0) < 2) continue;
                 sweepHost.Children.Add(SweepCard(label, sp));
             }
         }

@@ -138,9 +138,12 @@ public class EnergyReportTests
     }
 
     /// <summary>A sweep folder: one concurrency_N run per level, with its throughput, p95 latencies and energy.</summary>
-    static string Sweep(string root, params (int Users, double TokS, double ItlP95, double TtftP95, double Mj)[] levels)
+    static string Sweep(string root, params (int Users, double TokS, double ItlP95, double TtftP95, double Mj)[] levels) =>
+        Sweep(root, "sweep", new Dictionary<int, int>(), levels);
+
+    static string Sweep(string root, string name, Dictionary<int, int> errors, params (int Users, double TokS, double ItlP95, double TtftP95, double Mj)[] levels)
     {
-        var dir = Path.Combine(root, "sweep");
+        var dir = Path.Combine(root, name);
         foreach (var l in levels)
         {
             var sub = Path.Combine(dir, $"concurrency_{l.Users}");
@@ -150,6 +153,10 @@ public class EnergyReportTests
             json["request_throughput"]!["avg"] = l.TokS / 40;
             json["inter_token_latency"]!["p95"] = l.ItlP95;
             json["time_to_first_token"]!["p95"] = l.TtftP95;
+            // p50 well below p95: a lab judged at p50 meets its targets further out.
+            json["inter_token_latency"]!["p50"] = l.ItlP95 * 0.7;
+            json["time_to_first_token"]!["p50"] = l.TtftP95 * 0.7;
+            if (errors.TryGetValue(l.Users, out int n)) json["error_request_count"] = new JsonObject { ["unit"] = "requests", ["avg"] = n };
             json["nvidia_energy_per_output_token"] = new JsonObject { ["unit"] = "mJ/token", ["avg"] = l.Mj };
             json["nvidia_average_gpu_power"] = new JsonObject { ["unit"] = "W", ["avg"] = 150.0 };
             File.WriteAllText(Path.Combine(sub, "profile_export_aiperf.json"), json.ToJsonString());
@@ -176,7 +183,7 @@ public class EnergyReportTests
         Assert.Equal(0.5 / (540 * 3600.0) * 1e6, sp.Best.Cloud!.Value, 6);
         Assert.Equal(270 / 3600.0 * 0.30, sp.Best.Electricity!.Value, 6);
         var said = sp.Describe("6. Sweep");
-        Assert.Contains("The cheapest level within your targets (p95 ITL ≤ 25 ms and p95 TTFT ≤ 500 ms) is 8 users: 0.26 on a cloud GPU, 0.022 in electricity, 7.2× cheaper per token than one user.", said);
+        Assert.Contains("The cheapest level within your targets (p95 ITL ≤ 25 ms and p95 TTFT ≤ 500 ms) is 8 users: 0.26 on a cloud GPU, 0.022 in electricity, 7.2× cheaper per token than at 1 user.", said);
         Assert.Contains("16 users would cost 40% less, but its p95 ITL of 31 ms misses the target", said);
 
         // Looser targets: the last level is the pick, and the text says to sweep further.
@@ -187,6 +194,57 @@ public class EnergyReportTests
         var none = SweepPricing.Of(pts, 0.30, 0.50, null, null);
         Assert.Null(none.Best);
         Assert.Contains("Cheapest: 16 users", none.Describe("6. Sweep"));
+
+        // Judged at p50, as Lab 5 does: 16 users' p50 ITL is 21.7 ms, inside 25 ms, so 16 users is the pick.
+        var p50 = SweepPricing.Of(pts, 0.30, 0.50, 25, 500, "p50");
+        Assert.Equal(16, p50.Best!.Users);
+        Assert.Contains("(p50 ITL ≤ 25 ms and p50 TTFT ≤ 500 ms)", p50.Describe("6. Sweep"));
+
+        // A cloud price of 0 is no cloud price: electricity decides, and it still prefers more users.
+        var free = SweepPricing.Of(pts, 0.30, 0, 25, 500);
+        Assert.Null(free.Best!.Cloud);
+        Assert.Equal(8, free.Best.Users);
+        Assert.Equal(16, free.Cheapest!.Users);
+        Assert.Contains("0.022 in electricity", free.Describe("6. Sweep"));
+        Assert.DoesNotContain("on a cloud GPU", free.Describe("6. Sweep"));
+    }
+
+    [Fact]
+    public void A_level_with_failed_requests_is_named_and_never_picked_and_the_first_level_is_the_comparison()
+    {
+        using var tmp = new TempRuns();
+        var pts = AiperfResult.LoadSweep(Sweep(tmp.Dir, "sweep", new Dictionary<int, int> { [16] = 7 },
+            (4, 280, 14.2, 60, 520), (8, 540, 16.0, 90, 270), (16, 900, 20.0, 160, 170)));
+        var sp = SweepPricing.Of(pts, 0.30, 0.50, 25, 500);
+        Assert.Equal(8, sp.Best!.Users);
+        Assert.Equal(8, sp.Cheapest!.Users);
+        var said = sp.Describe("6. Sweep");
+        Assert.Contains("1.9× cheaper per token than at 4 users", said);
+        Assert.Contains("16 users had 7 failed requests: it doesn't count", said);
+        Assert.DoesNotContain("sweep further", said);
+    }
+
+    [AvaloniaFact]
+    public void A_lab_with_a_curve_panel_judges_its_sweep_at_p50_like_the_panel()
+    {
+        using var tmp = new TempRuns();
+        var lab = new LabDef
+        {
+            Id = "lab5", Number = 5, Title = "Curve lab", Curve = new CurveDef { Step = "sweep", ItlSlo = "itl_slo", TtftSlo = "ttft_slo" },
+            Params = { new ParamDef { Id = "itl_slo", Default = "25" }, new ParamDef { Id = "ttft_slo", Default = "500" } },
+            Sections = { new SectionDef { Steps = { new StepDef { Id = "sweep", Title = "Sweep", Aiperf = true } } } },
+            Report = { new ReportBlock { Type = "text", Title = "Notes", Text = "A note." } },
+        };
+        var ctx = new LabContext(lab, new AppState(new Glossary()));
+        ctx.Notebook.ReportOpened = true;
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "sweep", StartedUtc = DateTime.UtcNow, RunDir = Sweep(tmp.Dir, Levels) });
+        var view = new ReportView(ctx);
+        var w = new Window { Width = 1400, Height = 1000, Content = view };
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+        var text = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "SweepCostText").Text!;
+        Assert.Contains("(p50 ITL ≤ 25 ms and p50 TTFT ≤ 500 ms) is 16 users", text);
+        w.Close();
     }
 
     [AvaloniaFact]
