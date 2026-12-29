@@ -69,7 +69,7 @@ lab = {
         {"id": "users", "label": "Users at once", "default": "4", "help": "Concurrency: requests in flight at the same time."},
         {"id": "requests", "label": "Requests per run", "default": "40", "help": "Measured requests per run, after the warm-up."},
         {"id": "pool", "label": "Different prefixes (step 4)", "default": "16",
-         "help": "Step 4 picks each request's prefix at random from this many. 16 × 4,000 = 64,000 prefix tokens: more than the KV cache of an 8 GB card holds (the server's start-up log gives yours)."},
+         "help": "Step 4 picks each request's prefix at random from this many. Pick about three times what fits in the KV cache (step 2's start-up log gives its size), or every prefix stays cached and step 4 shows nothing. On an 8 GB card, 16 × 4,000 = 64,000 prefix tokens is enough; a bigger card's plan raises it."},
     ],
     "sections": [
         {
@@ -186,8 +186,8 @@ lab = {
          "hint": "prefix ÷ (prefix + new) ≈ 4,000 ÷ 4,400"},
         {"id": "ttft_cache", "step": "shared-cache", "label": "TTFT p50 with the cache (ms)", "metric": "time_to_first_token.p50", "unit": "ms",
          "hint": "prefill of 400 tokens, 4 at a time"},
-        {"id": "hit_many", "step": "many", "label": "Prompt tokens from the cache, 16 prefixes (%)", "metric": "file:hits.txt:\\(([\\d.]+)%\\)", "unit": "%",
-         "hint": "KV cache ÷ prefix size = prefixes that fit; ÷ 16, × 91% (the new tokens never hit), and a little lower for first-use misses"},
+        {"id": "hit_many", "step": "many", "label": "Prompt tokens from the cache, {{pool}} prefixes (%)", "metric": "file:hits.txt:\\(([\\d.]+)%\\)", "unit": "%",
+         "hint": "KV cache ÷ prefix size = prefixes that fit; ÷ {{pool}}, × 91% (the new tokens never hit), and a little lower for first-use misses"},
         {"id": "ttft_nocache", "step": "shared-nocache", "label": "TTFT p50 without the cache (ms)", "metric": "time_to_first_token.p50", "unit": "ms",
          "hint": "prefill of 4,400 tokens, 4 at a time"},
     ],

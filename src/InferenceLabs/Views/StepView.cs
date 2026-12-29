@@ -318,12 +318,13 @@ public sealed class StepView : Border
                 _ctx.Notebook.Save();
                 _ctx.RaisePredictionsChanged();
             };
-            var label = Ui.T($"{p.Label}", 14, Skin.Ink);
+            var label = Ui.T(_ctx.Prose(p.Label), 14, Skin.Ink);
+            var def = p;
+            if (p.Label.Contains("{{")) _ctx.ParamsChanged += () => label.Text = _ctx.Prose(def.Label); // "{{pool}} prefixes" follows the value
             var rows = Ui.V(4, label);
             if (p.Hint.Length > 0)
             {
                 var hint = Ui.T("hint: " + _ctx.Prose(p.Hint), 12.5, Skin.Dim);
-                var def = p;
                 _ctx.ParamsChanged += () => hint.Text = "hint: " + _ctx.Prose(def.Hint); // "÷ {{bandwidth}} GB/s" follows the value
                 rows.Children.Add(hint);
             }

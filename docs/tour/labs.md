@@ -11,6 +11,11 @@ Every lab works the same way: **predict → measure → explain**.
 3. **Why this lab:** words in green explain themselves on hover.
 4. **What it teaches and needs:** time, outcome, and a ✓ for each need.
 
+Further down, the **Parameters** card fills the commands. Some values follow your card: the bus width and bandwidth
+from its spec, and on a card with more memory, the plan for its size (Lab 3's prefix pool, Lab 5's sweep). A green
+line under the box says where a value comes from. On 16 GB and more, Lab 2 also offers a bigger model with a
+**Use it** button.
+
 ## 2 · A step
 
 <img src="img/lab-step.png" width="900" alt="A lab step with its command, console and bubbles">

@@ -326,7 +326,7 @@ public sealed partial class ReportView : ScrollViewer
             var mv = _ctx.Measure(pd.Metric, pd.Step);
             if (pv.Length == 0 && mv == null) continue;
             var cmp = mv is double m ? StepView.Compare(pv, m, pd.Unit).text.Replace("measured: ", "") : "–";
-            predRows.Add(new[] { $"{_ctx.StepNumber(pd.Step)}. {pd.Label}", pv.Length > 0 ? pv : "–", cmp, _ctx.Notebook.Gaps.GetValueOrDefault(pd.Id, "") });
+            predRows.Add(new[] { $"{_ctx.StepNumber(pd.Step)}. {_ctx.Prose(pd.Label)}", pv.Length > 0 ? pv : "–", cmp, _ctx.Notebook.Gaps.GetValueOrDefault(pd.Id, "") });
         }
         var predHead = new[] { "Prediction", "You said", "Measured", "Why the gap" };
         var t5 = H("Predicted versus measured");

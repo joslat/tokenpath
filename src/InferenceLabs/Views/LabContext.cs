@@ -10,6 +10,8 @@ public sealed class AppState
     {
         Glossary = glossary;
         GpuProbes = new IGpuProbe[] { new PickedGpuProbe(), new SetupGpuProbe(() => Ready) }.OrderByDescending(p => p.Priority).ToList();
+        Planners = LoadPlanners(out var planError).OrderByDescending(p => p.Priority).ToList();
+        PlanError = planError;
         (Gpu, GpuFrom) = FindGpu();
     }
 
@@ -24,6 +26,23 @@ public sealed class AppState
     /// <summary>The probe that found <see cref="Gpu"/>.</summary>
     public IGpuProbe? GpuFrom { get; private set; }
     public event Action? GpuChanged;
+
+    /// <summary>
+    /// What each lab runs on the card, highest priority first: today the memory tiers of content/plans/tiers.json.
+    /// A planner for one card would go first. A broken tiers file plans nothing and says why in <see cref="PlanError"/>.
+    /// </summary>
+    public IReadOnlyList<ILabPlanner> Planners { get; }
+    public string? PlanError { get; }
+
+    static IReadOnlyList<ILabPlanner> LoadPlanners(out string? error)
+    {
+        error = null;
+        try { return [TierPlanner.Load(Path.Combine(Paths.Content, "plans", "tiers.json"))]; }
+        catch (FormatException e) { error = e.Message; return []; }
+    }
+
+    /// <summary>The plan for a lab on the card the labs use (empty when no card is known or nothing applies).</summary>
+    public LabPlan PlanFor(string labId) => LabPlanners.PlanFor(Planners, Gpu, labId);
 
     (GpuProfile?, IGpuProbe?) FindGpu()
     {
@@ -184,8 +203,10 @@ public sealed class LabContext
         Notebook = Notebook.Load(lab.Id);
         Budget = new RateBudget(lab.RateLimitRpm);
         ParamDefs = lab.Params.ToDictionary(p => p.Id);
-        // Values that come from the card follow it, in the commands and the text, unless you've typed your own.
-        if (lab.Params.Any(p => p.Gpu != null)) app.GpuChanged += () => ParamsChanged?.Invoke();
+        // Values that come from the card, or from its plan, follow it, in the commands and the text, unless you've
+        // typed your own.
+        app.GpuChanged += () => { Plan = app.PlanFor(lab.Id); ParamsChanged?.Invoke(); PlanChanged?.Invoke(); };
+        Plan = app.PlanFor(lab.Id);
         // Seed the budget with hosted runs from the last minute (e.g. after a restart).
         foreach (var r in Notebook.Runs.Where(r => r.Kind == "hosted" && (DateTime.UtcNow - r.StartedUtc).TotalSeconds < 60))
             Budget.Add(r.Requests, r.StartedUtc);
@@ -201,6 +222,11 @@ public sealed class LabContext
     public StepView? Exclusive { get; set; }
 
     public event Action? ParamsChanged;
+    /// <summary>The card changed, so the plan may have: its values and ideas.</summary>
+    public event Action? PlanChanged;
+
+    /// <summary>What this lab runs on the card: values that replace defaults, and ideas to choose.</summary>
+    public LabPlan Plan { get; private set; } = LabPlan.None;
     public event Action<string>? RunCompleted;
     public event Action? PredictionsChanged;
 
@@ -208,9 +234,34 @@ public sealed class LabContext
         Notebook.Params.TryGetValue(id, out var v) && v.Length > 0 ? v : DefaultFor(id);
 
     /// <summary>A parameter's value when you haven't typed one: the card's (bus width, bandwidth) when the lab takes
-    /// it from the card and the card knows it, else the lab's default.</summary>
+    /// it from the card and the card knows it, else the card's plan (a longer sweep on a bigger card), else the lab's
+    /// default.</summary>
     public string DefaultFor(string id) =>
-        ParamDefs.TryGetValue(id, out var p) ? GpuText.Value(App.Gpu, p.Gpu) ?? p.Default : "";
+        ParamDefs.TryGetValue(id, out var p)
+            ? GpuText.Value(App.Gpu, p.Gpu) ?? (Plan.Values.TryGetValue(id, out var pv) ? pv.Value : p.Default)
+            : "";
+
+    /// <summary>The plan's value for a parameter and why, when the current value is the plan's; else null.</summary>
+    public PlanValue? FromPlan(string id) =>
+        Plan.Values.TryGetValue(id, out var pv) && ParamDefs.TryGetValue(id, out var p) && GpuText.Value(App.Gpu, p.Gpu) is null && Param(id) == pv.Value
+            ? pv : null;
+
+    /// <summary>Apply an idea of the plan: its values become yours, as if typed (clear a box to go back).</summary>
+    public void ApplyIdea(PlanIdea idea)
+    {
+        foreach (var (k, v) in idea.Values)
+            if (ParamDefs.ContainsKey(k)) { if (v == DefaultFor(k)) Notebook.Params.Remove(k); else Notebook.Params[k] = v; }
+        Notebook.Save();
+        ValuesApplied?.Invoke();
+        ParamsChanged?.Invoke();
+        PlanChanged?.Invoke();
+    }
+
+    /// <summary>Values were set for you (an idea applied): the boxes show them.</summary>
+    public event Action? ValuesApplied;
+
+    /// <summary>True when every value of the idea is in use.</summary>
+    public bool IdeaInUse(PlanIdea idea) => idea.Values.All(kv => ParamDefs.ContainsKey(kv.Key) && Param(kv.Key) == kv.Value);
 
     /// <summary>True when a parameter's current value is the card's.</summary>
     public bool FromCard(string id) =>

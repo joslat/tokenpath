@@ -312,6 +312,7 @@ public sealed class LabView : Grid
     {
         var wrap = new WrapPanel();
         var fromCard = new List<Action>();
+        var refill = new List<Action>();
         foreach (var p in lab.Params)
         {
             var box = new TextBox { Text = Ctx.Param(p.Id), FontFamily = Skin.Mono, FontSize = 13.5, Foreground = Skin.ParamInk, PlaceholderText = Ctx.DefaultFor(p.Id) is { Length: > 0 } d ? d : "(set before its step)" };
@@ -325,6 +326,7 @@ public sealed class LabView : Grid
                 Ctx.SetParam(p.Id, box.Text ?? "");
             };
             var col = Ui.V(4, Ui.T(p.Label, 13, Skin.Soft, FontWeight.SemiBold), box, Ui.T(p.Help, 12, Skin.Dim));
+            refill.Add(() => { if (box.Text != Ctx.Param(p.Id)) { last = Ctx.Param(p.Id); box.Text = last; } });
             if (p.Gpu != null)
             {
                 // Where the value comes from, and the box follows the card unless you've typed your own.
@@ -354,6 +356,32 @@ public sealed class LabView : Grid
                 box.TextChanged += (_, _) => Show(false);
                 fromCard.Add(() => Show(true));
             }
+            else
+            {
+                // A value the card's plan may set (a longer sweep on a bigger card): say so, and follow the card.
+                var where = Ui.T("", 12, Skin.GoodText);
+                where.Name = $"ParamFrom_{p.Id}";
+                where.IsVisible = false;
+                col.Children.Insert(2, where);
+                void ShowPlan(bool refill)
+                {
+                    if (refill && !(Ctx.Notebook.Params.TryGetValue(p.Id, out var own) && own.Length > 0) && box.Text != Ctx.Param(p.Id))
+                    {
+                        last = Ctx.Param(p.Id);
+                        box.Text = last;
+                    }
+                    box.PlaceholderText = Ctx.DefaultFor(p.Id) is { Length: > 0 } dd ? dd : "(set before its step)";
+                    var planned = Ctx.Plan.Values.GetValueOrDefault(p.Id);
+                    where.Text = planned is null ? ""
+                        : Ctx.FromPlan(p.Id) is { } pv ? $"From {Ctx.Plan.Source}: {pv.Why}"
+                        : $"Your own value. {Upper(Ctx.Plan.Source)} gives {planned.Value}: clear the box to use it.";
+                    where.Foreground = Ctx.FromPlan(p.Id) != null ? Skin.GoodText : Skin.Dim;
+                    where.IsVisible = where.Text.Length > 0;
+                }
+                ShowPlan(false);
+                box.TextChanged += (_, _) => ShowPlan(false);
+                fromCard.Add(() => ShowPlan(true));
+            }
             col.Width = 360;
             col.Margin = new Thickness(0, 0, 18, 14);
             wrap.Children.Add(col);
@@ -365,10 +393,47 @@ public sealed class LabView : Grid
             wrap.AttachedToVisualTree += (_, _) => { fromCard.ForEach(f => f()); Ctx.App.GpuChanged += OnGpu; };
             wrap.DetachedFromVisualTree += (_, _) => Ctx.App.GpuChanged -= OnGpu;
         }
+        void OnApplied() => refill.ForEach(f => f());
+        wrap.AttachedToVisualTree += (_, _) => { refill.ForEach(f => f()); Ctx.ValuesApplied += OnApplied; };
+        wrap.DetachedFromVisualTree += (_, _) => Ctx.ValuesApplied -= OnApplied;
+
+        var ideas = new StackPanel { Spacing = 8, Name = "PlanIdeas" };
+        void ShowIdeas()
+        {
+            ideas.Children.Clear();
+            foreach (var idea in Ctx.Plan.Ideas)
+            {
+                bool inUse = Ctx.IdeaInUse(idea);
+                var chosen = idea;
+                var use = Ui.Btn(inUse ? "In use ✓" : "Use it", () => Ctx.ApplyIdea(chosen), inUse ? "ghost" : "primary");
+                use.IsEnabled = !inUse;
+                use.Name = "PlanIdeaUse";
+                var set = string.Join(" · ", idea.Values.Select(kv => $"{(Ctx.ParamDefs.TryGetValue(kv.Key, out var d) ? d.Label : kv.Key)}: {kv.Value}"));
+                var body = Ui.V(4,
+                    Ui.T($"Your card can do more · {idea.Title}", 14, Skin.Ink, FontWeight.SemiBold),
+                    Ui.T(idea.Text, 13, Skin.Soft),
+                    Ui.T($"Sets {set}. Clear a box to go back to the lab's value.", 12, Skin.Dim));
+                var row = new DockPanel();
+                DockPanel.SetDock(use, Dock.Right);
+                use.VerticalAlignment = VerticalAlignment.Top;
+                use.Margin = new Thickness(12, 0, 0, 0);
+                row.Children.Add(use);
+                row.Children.Add(body);
+                ideas.Children.Add(new Border { Child = row, Padding = new Thickness(12, 10), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), BorderBrush = Skin.Line, Background = Skin.CardHi });
+            }
+            ideas.IsVisible = ideas.Children.Count > 0;
+        }
+        ShowIdeas();
+        void OnPlan() => Avalonia.Threading.Dispatcher.UIThread.Post(ShowIdeas);
+        ideas.AttachedToVisualTree += (_, _) => { ShowIdeas(); Ctx.PlanChanged += OnPlan; Ctx.ParamsChanged += OnPlan; };
+        ideas.DetachedFromVisualTree += (_, _) => { Ctx.PlanChanged -= OnPlan; Ctx.ParamsChanged -= OnPlan; };
+
         return Ui.Tour(Ui.Card(Ui.V(10,
             Ui.H(10, Ui.T("Parameters", 16, Skin.Ink, FontWeight.SemiBold, wrap: false), Ui.T("filled into the commands below, in yellow · saved in your notebook", 13, Skin.Dim, wrap: false)),
-            wrap), 18), "TourParams");
+            ideas, wrap), 18), "TourParams");
     }
+
+    static string Upper(string s) => s.Length > 0 ? char.ToUpperInvariant(s[0]) + s[1..] : s;
 
     /// <summary>A tag that only says how long the lab takes ("About 45 min", "2 hours"): the route's card says it.</summary>
     public static bool IsTimeTag(string tag) =>

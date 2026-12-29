@@ -40,8 +40,15 @@ Effort: **S** is hours to a day, **M** a few days, **L** a week or more.
 - Lab 2 takes the bus width and bandwidth from it, and Lab 5 the bus width, unless you've typed your own. The values
   card says where each comes from.
 
-**Still to do:** the models, the length limits and much of the text are still chosen for 8 GB (the planner below), and
-the Calculator doesn't read the card files yet. Observe's simulator does (item 6).
+- **The lab planner (built):** `ILabPlanner` decides what a lab runs on the card, and the first planner works in memory
+  tiers (`content/plans/tiers.json`). On 11 GB and more, Lab 3's prefix pool and request count grow with the KV cache
+  (without that, a big card caches every prefix and the eviction step shows nothing), and Lab 5's sweep goes to 128 or
+  256 users. On 16 GB and more, Lab 2 offers a bigger model (Qwen3-4B, or Qwen3-8B on 24 GB) with one click. A green
+  line under each planned value says why. The 8 GB plan is the labs' own values, so the RTX 3070 runs as before.
+
+**Still to do:** much of the text still quotes the 8 GB models (Lab 2's idea says so), the bigger tiers are estimated
+from the 3070's measured KV cache, not measured, and the Calculator doesn't read the card files yet. Observe's
+simulator does (item 6).
 
 **The design:** cards become data, and the parts that behave differently become small, swappable strategies.
 
@@ -67,7 +74,7 @@ the Calculator doesn't read the card files yet. Observe's simulator does (item 6
   `xpu-smi` (see [item 10](#10-amd-intel-and-apple)). Whole-word matching on the name, and the memory size to tell
   apart variants such as an 8 GB and a 16 GB version of the same model.
 - **`ILabPlanner`** decides what each lab runs on that card: which models fit, the context length, the sweep levels,
-  whether the 4-bit step runs. The first planner works in memory tiers (`content/gpus/tiers.json`), for example:
+  whether the 4-bit step runs. The first planner works in memory tiers (`content/plans/tiers.json`), for example:
   - 8 GB: Qwen3 0.6B and 1.7B, a 4B in 4 bits;
   - 12–16 GB: add an 8B in 4 bits;
   - 24 GB and up: an 8B in BF16, longer contexts, higher concurrency.
@@ -86,8 +93,8 @@ public interface IGpuProbe
 public interface ILabPlanner
 {
     int Priority { get; }
-    bool CanPlan(GpuProfile gpu, LabDef lab);
-    LabPlan Plan(GpuProfile gpu, LabDef lab); // models, limits, sweep levels, steps to skip and why
+    bool CanPlan(GpuProfile gpu, string labId);
+    LabPlan Plan(GpuProfile gpu, string labId); // values that replace defaults, ideas to apply, each with its reason
 }
 ```
 

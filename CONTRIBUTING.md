@@ -36,6 +36,19 @@ the bandwidth equals data rate × bus width ÷ 8, and that no two cards share a 
 Two numbers are optional: `powerW` (the board power limit) and `bf16Tflops` (dense BF16 tensor throughput, without
 sparsity). A card with both can be simulated in Observe: its **on … ▾** menu lists it.
 
+## Planning a lab for more memory
+
+`content/plans/tiers.json` says what the labs run on bigger cards. A card gets the plan of the largest memory tier it
+reaches. The labs' own values are the 8 GB plan, so a tier lists only what changes, each with the reason shown next to
+the value:
+
+- `values` replace a parameter's default, such as Lab 3's prefix pool, which must stay about three times what fits in
+  the KV cache, or Lab 5's sweep levels;
+- `ideas` are changes the user applies with one click, such as a bigger model for Lab 2.
+
+The tests check that every planned parameter exists in its lab. A planner for one card can override the tiers: implement
+`ILabPlanner` (`src/InferenceSizer.Core/Planner.cs`) with a higher `Priority` and add it to `AppState.Planners`.
+
 ## Writing
 
 The labs teach by predicting, measuring and explaining the gap. Keep text short and plain, explain a term where it
