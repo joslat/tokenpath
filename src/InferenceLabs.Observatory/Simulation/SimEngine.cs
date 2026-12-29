@@ -320,8 +320,7 @@ public sealed class SimEngine
             return null;
         }
 
-        double dur = Spec.FixedStepSeconds + Spec.WeightsReadSeconds;
-        foreach (var r in step.Decoders) dur += r.ContextTokens * Spec.KvBytesPerToken / Spec.BandwidthBytesPerSecond + Spec.PerSequenceSeconds;
+        double dur = Spec.StepSeconds(step.Decoders.Select(r => r.ContextTokens));
         int prefillTokens = 0;
         foreach (var (_, c) in step.Prefills) prefillTokens += c;
         dur += prefillTokens / Spec.PrefillTokensPerSecond;

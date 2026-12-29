@@ -410,6 +410,12 @@ prediction within 3.5 %, the starting values matched each card, and the flyout f
 | R9-7 | low | The card button's label wrapped the header at 1280×800. | An imaginary card shows as "Imaginary (4.5 TB/s)". |
 | R9-8 | low | A pick while agents ran was dropped silently; the session list didn't name the simulated card. | The panel stays open and says to stop the agents first; simulated sessions name their card. |
 
+Round 10 checked the fixes with real keyboard input (arrow, Page, Home/End, Tab and Esc inside the flyout) and compared
+the predictions with the simulator on three cards: one user's ITL within 1 % and a 4,000-token TTFT within 7 %. No
+medium or high findings. Its three lows are fixed: the card button reads "on Imaginary ▾" with the card's full name in
+its tooltip (it still added a header row at 1280×800), an imaginary card's sessions show its bandwidth so two of them
+can be told apart, and the engine now times its steps with the same `SimSpec.StepSeconds` the designer predicts with.
+
 The FP8 KV cache experiment for the next lab also turned up two vLLM 0.19.1 limits on an RTX 3070: FP8 weights
 quantized at load time (`--quantization fp8`) load and run but produce garbage text, and an FP8 KV cache doesn't start
 (FlashInfer needs the CUDA compiler; Triton accepts only E4M3, which Ampere can't run).

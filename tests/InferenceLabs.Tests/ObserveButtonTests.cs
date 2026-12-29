@@ -202,7 +202,7 @@ public class ObserveButtonTests
         // The menu now lists it, ticked, before the designer; the button names it briefly.
         var choices = ov.GpuChoices();
         Assert.StartsWith("✓ Imaginary: 4,480 GB/s · 48 GB · 400 TFLOPS", choices[^2]);
-        Assert.True(PumpUntil(() => (ButtonNamed(ov, "on ").Content as string) == "on Imaginary (4.5 TB/s) ▾", 3000));
+        Assert.True(PumpUntil(() => (ButtonNamed(ov, "on ").Content as string) == "on Imaginary ▾", 3000));
 
         // The keyboard moves a slider by a fiftieth of its range: from 448 GB/s, one arrow press is about ×1.11.
         var again = ov.OpenCardDesigner()!;

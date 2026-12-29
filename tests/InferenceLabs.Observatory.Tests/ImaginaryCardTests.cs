@@ -43,9 +43,10 @@ public class ImaginaryCardTests
         var h = new InferenceLabs.Observatory.Replay.SessionHeader
         {
             Mode = InferenceLabs.Observatory.Model.ObservatoryMode.Simulated, Model = "Qwen/Qwen3-0.6B", Agents = 4,
-            DurationSeconds = 12, Gpu = "Imaginary card: 4,480 GB/s · 48 GB · 400 TFLOPS",
+            DurationSeconds = 12, Gpu = "Imaginary card: 4,480 GB/s · 48 GB · 400 TFLOPS", BandwidthGbs = 4_480,
         };
-        Assert.Contains("simulated on an imaginary card · 4 agents · Qwen3-0.6B", h.Describe());
+        Assert.Contains("simulated on an imaginary card (4.5 TB/s) · 4 agents · Qwen3-0.6B", h.Describe());
+        Assert.Contains("simulated on an imaginary card (16 TB/s)", (h with { Gpu = "Imaginary card: a B200 at 16 TB/s", BandwidthGbs = 16_000 }).Describe());
         Assert.Contains("simulated on H100 SXM", (h with { Gpu = "H100 SXM" }).Describe());
         Assert.Contains("simulated on RTX 3070", (h with { Gpu = "NVIDIA GeForce RTX 3070" }).Describe());
     }
