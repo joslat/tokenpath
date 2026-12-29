@@ -1,0 +1,16 @@
+{
+  "name": "RTX 5070",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Blackwell",
+  "computeCapability": "12.0",
+  "memoryGb": 12,
+  "memoryType": "GDDR7",
+  "busBits": 192,
+  "memoryGbps": 28,
+  "bandwidthGbs": 672,
+  "match": [
+    "RTX 5070"
+  ],
+  "source": "NVIDIA's published specifications for the card"
+}

@@ -19,6 +19,12 @@
       "title": "Your keys",
       "text": "Shown by length and prefix only: their values never appear.",
       "place": "above"
+    },
+    {
+      "target": "TourSetupGpu",
+      "title": "Your GPU",
+      "text": "The card the labs plan for: the one Setup found, or one you pick. Labs 2 and 5 take its **memory bus width** and **bandwidth**, which nvidia-smi doesn't report.",
+      "place": "above"
     }
   ]
 }

@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia;
+using InferenceSizer.Core;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -22,6 +23,8 @@ public sealed class SetupView : ScrollViewer
         Content = _root;
         HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
         app.ReadyChanged += Build;
+        // Picking a card rebuilds the page, which replaces the picker: after the pick has finished, not inside it.
+        app.GpuChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(Build);
         Build();
     }
 
@@ -78,6 +81,45 @@ public sealed class SetupView : ScrollViewer
                 Ui.Card(list, 6)), g == "Keys" ? "TourSetupKeys" : $"TourSetupGroup_{groupNo}"));
             if (g != "Keys") groupNo++;
         }
+        _root.Children.Add(Ui.Tour(GpuCard(), "TourSetupGpu"));
+    }
+
+    /// <summary>The card the labs plan for: where it came from, its numbers, and a picker to plan for another.</summary>
+    Control GpuCard()
+    {
+        var g = _app.Gpu;
+        Control head = g == null
+            ? (Control)Ui.T("No GPU found yet. Run the checks, or pick your card below.", 15, Skin.Soft)
+            : Ui.V(2,
+                Ui.H(10, Ui.T(g.Name, 15, Skin.Ink, FontWeight.SemiBold, wrap: false), Ui.T(_app.GpuFrom?.Describe ?? "", 13.5, Skin.Dim, wrap: false)),
+                Ui.T(GpuText.Specs(g), 14.5, Skin.Soft),
+                g.Detected
+                    ? Ui.T("Its bus width and bandwidth aren't known: pick the closest card below, or type both into Lab 2's parameters.", 13.5, Skin.Warn)
+                    : Ui.T(g.Notes.Length > 0 ? g.Notes : $"Source: {g.Source}.", 13.5, Skin.Dim));
+
+        const string auto = "Use the card Setup found";
+        var items = new List<string> { auto };
+        items.AddRange(_app.Gpus.All.Select(c => $"{c.Name} · {GpuText.Specs(c)}"));
+        var pick = new ComboBox { ItemsSource = items, MinWidth = 420, FontSize = 14, Name = "SetupGpuPick" };
+        var picked = GpuPick.Load();
+        int at = picked == null ? 0 : _app.Gpus.All.ToList().FindIndex(c => c.Id == picked) + 1;
+        pick.SelectedIndex = Math.Max(0, at);
+        pick.SelectionChanged += (_, _) =>
+        {
+            int i = pick.SelectedIndex;
+            if (i < 0) return;
+            string? id = i == 0 ? null : _app.Gpus.All[i - 1].Id;
+            if (id != GpuPick.Load()) _app.PickGpu(id);
+        };
+        var body = Ui.V(12, head,
+            Ui.V(4, Ui.T("Plan for", 13, Skin.Soft, FontWeight.SemiBold), pick,
+                Ui.T("Labs 2 and 5 take the memory bus width and bandwidth from this card, unless you've typed your own. " +
+                     "Pick another card to see the labs' numbers for it; a model still has to fit in your own card to run.", 12.5, Skin.Dim)));
+        if (_app.Gpus.Problems.Count > 0)
+            body.Children.Add(Ui.T("Card files that couldn't be read: " + string.Join("; ", _app.Gpus.Problems), 12.5, Skin.Warn));
+        return Ui.V(8,
+            Ui.H(10, Ui.T("Your GPU", 18, Skin.Ink, FontWeight.SemiBold, wrap: false), Ui.T("The card the labs plan for.", 13, Skin.Dim)),
+            Ui.Card(body, 16));
     }
 
     Border Banner(ReadyReport r)

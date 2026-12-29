@@ -217,8 +217,8 @@ def apply(lab):
     )
     ids = [p["id"] for p in lab["params"]]
     if "bus_bits" not in ids:
-        lab["params"].insert(1, {"id": "bus_bits", "label": "Memory bus width (bits)", "default": "256",
-                                 "help": "From the spec sheet: nvidia-smi doesn't report it. RTX 3070: 256."})
+        lab["params"].insert(1, {"id": "bus_bits", "label": "Memory bus width (bits)", "default": "256", "gpu": "busBits",
+                                 "help": "nvidia-smi doesn't report it, so it comes from the card Setup recognised, or your card's spec sheet. RTX 3070: 256."})
     lab["stack"] = STACK
     lab["coach"] = COACH
     lab["curve"] = {"step": "sweep", "itlSlo": "itl_slo", "ttftSlo": "ttft_slo"}

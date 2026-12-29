@@ -29,8 +29,17 @@ Effort: **S** is hours to a day, **M** a few days, **L** a week or more.
 
 ## 1. GPU profiles and lab planners
 
-**Today** the labs are tested on an RTX 3070 (8 GB, 448 GB/s). On another card you change two values: the memory bus
-width (Labs 2 and 5) and the bandwidth (Lab 2). The models, the length limits and much of the text are chosen for 8 GB.
+**Built (cards as data):**
+- `content/gpus/` describes 25 GeForce cards, RTX 3060 to 5090. Each gives its memory, bus width, data rate,
+  bandwidth and compute capability, and the loader checks bandwidth = data rate × bus width ÷ 8.
+- Setup reads the card's name, memory and compute capability with nvidia-smi and recognises it by its exact name.
+  Memory size tells apart versions that share a name, such as the 3080 with 10 or 12 GB.
+- Two probes find the card: one picked by hand on the Setup page outranks the one Setup found.
+- Labs 2 and 5 take the bus width and bandwidth from it, unless you've typed your own. The values card says where
+  each comes from.
+
+**Still to do:** the models, the length limits and much of the text are still chosen for 8 GB (the planner below), and
+the Calculator and Observe don't read the card files yet.
 
 **The design:** cards become data, and the parts that behave differently become small, swappable strategies.
 
@@ -80,7 +89,8 @@ public interface ILabPlanner
 }
 ```
 
-**Good first contribution:** add your card's JSON file, and the Lab 2 report from running it.
+**Good first contribution:** add your card's JSON file (copy `content/gpus/rtx-3070.json`; `match` is nvidia-smi's
+name without "NVIDIA" and "GeForce"), and the Lab 2 report from running it.
 
 ## 2. AIPerf dashboards
 

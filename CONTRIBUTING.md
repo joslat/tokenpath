@@ -26,6 +26,13 @@ lab's JSON doesn't match its generator.
 Every word of a command shown in a lab has an explanation on hover: an annotation on the step, or an entry in
 `content/glossary.json`. `chipcheck.py` lists the ones that are missing.
 
+## Adding a graphics card
+
+Copy `content/gpus/rtx-3070.json` to a file named after your card and change the numbers, from the card's spec sheet:
+memory, memory type, bus width, data rate per pin (`memoryGbps`), bandwidth and compute capability. `match` is the
+name `nvidia-smi --query-gpu=name --format=csv,noheader` prints, without "NVIDIA" and "GeForce". The tests check that
+the bandwidth equals data rate × bus width ÷ 8, and that no two cards share a name and memory size.
+
 ## Writing
 
 The labs teach by predicting, measuring and explaining the gap. Keep text short and plain, explain a term where it

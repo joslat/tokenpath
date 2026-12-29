@@ -1,0 +1,16 @@
+{
+  "name": "RTX 4080 SUPER",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ada Lovelace",
+  "computeCapability": "8.9",
+  "memoryGb": 16,
+  "memoryType": "GDDR6X",
+  "busBits": 256,
+  "memoryGbps": 23,
+  "bandwidthGbs": 736,
+  "match": [
+    "RTX 4080 SUPER"
+  ],
+  "source": "NVIDIA's published specifications for the card"
+}

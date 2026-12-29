@@ -22,7 +22,8 @@
       "id": "bus_bits",
       "label": "Memory bus width (bits)",
       "default": "256",
-      "help": "From the spec sheet: nvidia-smi doesn't report it. RTX 3070: 256."
+      "gpu": "busBits",
+      "help": "nvidia-smi doesn't report it, so it comes from the card Setup recognised, or your card's spec sheet. RTX 3070: 256."
     },
     {
       "id": "nim_tag",

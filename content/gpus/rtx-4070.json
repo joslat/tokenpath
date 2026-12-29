@@ -1,0 +1,17 @@
+{
+  "name": "RTX 4070",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ada Lovelace",
+  "computeCapability": "8.9",
+  "memoryGb": 12,
+  "memoryType": "GDDR6X",
+  "busBits": 192,
+  "memoryGbps": 21,
+  "bandwidthGbs": 504,
+  "match": [
+    "RTX 4070"
+  ],
+  "source": "NVIDIA's published specifications for the card",
+  "notes": "A later version with GDDR6 memory has 480 GB/s under the same name: set the bandwidth by hand if yours is one."
+}

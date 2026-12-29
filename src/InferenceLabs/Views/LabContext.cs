@@ -1,11 +1,51 @@
 using System.Text.RegularExpressions;
+using InferenceSizer.Core;
 
 namespace InferenceLabs;
 
 /// <summary>State shared by the whole app: glossary, keys, WSL.</summary>
 public sealed class AppState
 {
-    public AppState(Glossary glossary) => Glossary = glossary;
+    public AppState(Glossary glossary)
+    {
+        Glossary = glossary;
+        GpuProbes = new IGpuProbe[] { new PickedGpuProbe(), new SetupGpuProbe(() => Ready) }.OrderByDescending(p => p.Priority).ToList();
+        (Gpu, GpuFrom) = FindGpu();
+    }
+
+    // ---- the GPU the labs plan for
+
+    /// <summary>The described cards, from content/gpus.</summary>
+    public GpuRegistry Gpus { get; } = GpuRegistry.Load(Path.Combine(Paths.Content, "gpus"));
+    /// <summary>Where the card comes from, highest priority first: picked by hand, then found by Setup.</summary>
+    public IReadOnlyList<IGpuProbe> GpuProbes { get; }
+    /// <summary>The card the labs plan for, or null when none is known yet.</summary>
+    public GpuProfile? Gpu { get; private set; }
+    /// <summary>The probe that found <see cref="Gpu"/>.</summary>
+    public IGpuProbe? GpuFrom { get; private set; }
+    public event Action? GpuChanged;
+
+    (GpuProfile?, IGpuProbe?) FindGpu()
+    {
+        foreach (var p in GpuProbes)
+            if (p.Find(Gpus) is { } g) return (g, p);
+        return (null, null);
+    }
+
+    /// <summary>Plan for a card picked by hand (its id), or null to use what Setup found.</summary>
+    public void PickGpu(string? id)
+    {
+        GpuPick.Save(id);
+        RefreshGpu();
+    }
+
+    void RefreshGpu()
+    {
+        var (g, from) = FindGpu();
+        bool changed = g != Gpu || from != GpuFrom;
+        (Gpu, GpuFrom) = (g, from);
+        if (changed) GpuChanged?.Invoke();
+    }
 
     public Glossary Glossary { get; }
     public string Distro => Paths.Distro;
@@ -74,15 +114,16 @@ public sealed class AppState
         ReadyChanged?.Invoke();
         try
         {
-            var localTask = Readiness.LocalAsync(Distro);
+            var localTask = Readiness.LocalAsync(Distro, Gpus);
             Task<List<ReadyCheck>>? onlineTask = null;
             if (online && Lab1Params != null)
             {
                 var (model, tokenizer, url) = Lab1Params();
                 onlineTask = Readiness.OnlineAsync(Distro, model, tokenizer, url);
             }
-            var local = await localTask;
-            var next = new ReadyReport { LocalAt = DateTime.UtcNow, OnlineAt = Ready.OnlineAt, Rows = local };
+            var (local, gpu) = await localTask;
+            // When Ubuntu didn't run, the last reading of the card still stands.
+            var next = new ReadyReport { LocalAt = DateTime.UtcNow, OnlineAt = Ready.OnlineAt, Rows = local, Gpu = gpu ?? Ready.Gpu };
             if (onlineTask != null)
             {
                 next.Rows.AddRange(await onlineTask);
@@ -98,6 +139,7 @@ public sealed class AppState
         finally
         {
             Checking = false;
+            RefreshGpu();
             ReadyChanged?.Invoke();
         }
         await RefreshKeysAsync();
@@ -132,6 +174,8 @@ public sealed class LabContext
         Notebook = Notebook.Load(lab.Id);
         Budget = new RateBudget(lab.RateLimitRpm);
         ParamDefs = lab.Params.ToDictionary(p => p.Id);
+        // Values that come from the card follow it, in the commands and the text, unless you've typed your own.
+        if (lab.Params.Any(p => p.Gpu != null)) app.GpuChanged += () => ParamsChanged?.Invoke();
         // Seed the budget with hosted runs from the last minute (e.g. after a restart).
         foreach (var r in Notebook.Runs.Where(r => r.Kind == "hosted" && (DateTime.UtcNow - r.StartedUtc).TotalSeconds < 60))
             Budget.Add(r.Requests, r.StartedUtc);
@@ -151,11 +195,20 @@ public sealed class LabContext
     public event Action? PredictionsChanged;
 
     public string Param(string id) =>
-        Notebook.Params.TryGetValue(id, out var v) && v.Length > 0 ? v : ParamDefs.TryGetValue(id, out var p) ? p.Default : "";
+        Notebook.Params.TryGetValue(id, out var v) && v.Length > 0 ? v : DefaultFor(id);
+
+    /// <summary>A parameter's value when you haven't typed one: the card's (bus width, bandwidth) when the lab takes
+    /// it from the card and the card knows it, else the lab's default.</summary>
+    public string DefaultFor(string id) =>
+        ParamDefs.TryGetValue(id, out var p) ? GpuText.Value(App.Gpu, p.Gpu) ?? p.Default : "";
+
+    /// <summary>True when a parameter's current value is the card's.</summary>
+    public bool FromCard(string id) =>
+        ParamDefs.TryGetValue(id, out var p) && GpuText.Value(App.Gpu, p.Gpu) is { } v && Param(id) == v;
 
     public void SetParam(string id, string value)
     {
-        if (ParamDefs.TryGetValue(id, out var p) && value == p.Default) Notebook.Params.Remove(id);
+        if (ParamDefs.ContainsKey(id) && value == DefaultFor(id)) Notebook.Params.Remove(id);
         else Notebook.Params[id] = value;
         Notebook.Save();
         ParamsChanged?.Invoke();

@@ -60,7 +60,7 @@ The techniques carry over to any serving engine. NVIDIA's stack is the toolbox a
 - Anyone moving into inference or performance engineering.
 - Students who want to see the numbers behind the papers.
 
-The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more works once you change two values: see [What you need](#what-you-need).
+The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more works too: Setup recognises 25 GeForce cards and fills in their numbers. See [What you need](#what-you-need).
 
 ## What's inside
 
@@ -92,7 +92,7 @@ The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more
 
 - Windows 10 or 11 with WSL 2 and Ubuntu 24.04
 - An NVIDIA GPU with 8 GB or more and a current Windows driver. **The labs are tested on an RTX 3070 (8 GB)** with driver 560.94; NIM in Lab 5 needs driver 580 or later and says so before downloading anything.
-  - **On another card,** change two values before you predict: the **memory bus width** in Labs 2 and 5 (on the card's spec sheet; nvidia-smi doesn't report it), and the **memory bandwidth** in Lab 2 (its step 1 works it out from your memory clock and that bus width). The help next to each value says where to look. The defaults are the 3070's: 256 bits and 448 GB/s.
+  - **On another card:** the labs need its **memory bus width** (Labs 2 and 5) and **memory bandwidth** (Lab 2), which nvidia-smi doesn't report. Setup recognises the card and Labs 2 and 5 take both values from it: 25 GeForce cards from the RTX 3060 to the 5090 are described in `content/gpus/`. For a card that isn't there, pick the closest one under *Your GPU* on the Setup page, or type both values into Lab 2; the help next to each says where to look. With no card found, the values are the 3070's: 256 bits and 448 GB/s.
 - The [.NET 10 SDK](https://dotnet.microsoft.com/download)
 - Docker Desktop with WSL integration, for Labs 5 and 9
 - A free API key from [build.nvidia.com](https://build.nvidia.com) (Lab 1, and NIM images in Lab 5)

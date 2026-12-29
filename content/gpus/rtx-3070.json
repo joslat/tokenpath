@@ -1,0 +1,17 @@
+{
+  "name": "RTX 3070",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ampere",
+  "computeCapability": "8.6",
+  "memoryGb": 8,
+  "memoryType": "GDDR6",
+  "busBits": 256,
+  "memoryGbps": 14,
+  "bandwidthGbs": 448,
+  "match": [
+    "RTX 3070"
+  ],
+  "source": "NVIDIA's published specifications for the card",
+  "notes": "The card the labs were written and tested on."
+}

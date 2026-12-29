@@ -1,0 +1,16 @@
+{
+  "name": "RTX 4080",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ada Lovelace",
+  "computeCapability": "8.9",
+  "memoryGb": 16,
+  "memoryType": "GDDR6X",
+  "busBits": 256,
+  "memoryGbps": 22.4,
+  "bandwidthGbs": 716.8,
+  "match": [
+    "RTX 4080"
+  ],
+  "source": "NVIDIA's published specifications for the card"
+}

@@ -1,0 +1,17 @@
+{
+  "name": "RTX 4060 Ti (16 GB)",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ada Lovelace",
+  "computeCapability": "8.9",
+  "memoryGb": 16,
+  "memoryType": "GDDR6",
+  "busBits": 128,
+  "memoryGbps": 18,
+  "bandwidthGbs": 288,
+  "match": [
+    "RTX 4060 Ti"
+  ],
+  "source": "NVIDIA's published specifications for the card",
+  "notes": "Twice the memory of the 8 GB version, with the same bandwidth."
+}

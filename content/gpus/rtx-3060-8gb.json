@@ -1,0 +1,17 @@
+{
+  "name": "RTX 3060 (8 GB)",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ampere",
+  "computeCapability": "8.6",
+  "memoryGb": 8,
+  "memoryType": "GDDR6",
+  "busBits": 128,
+  "memoryGbps": 15,
+  "bandwidthGbs": 240,
+  "match": [
+    "RTX 3060"
+  ],
+  "source": "NVIDIA's published specifications for the card",
+  "notes": "The 8 GB version has a narrower bus than the 12 GB one, so less bandwidth."
+}

@@ -1,0 +1,16 @@
+{
+  "name": "RTX 3090 Ti",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ampere",
+  "computeCapability": "8.6",
+  "memoryGb": 24,
+  "memoryType": "GDDR6X",
+  "busBits": 384,
+  "memoryGbps": 21,
+  "bandwidthGbs": 1008,
+  "match": [
+    "RTX 3090 Ti"
+  ],
+  "source": "NVIDIA's published specifications for the card"
+}

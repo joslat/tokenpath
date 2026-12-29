@@ -41,6 +41,8 @@ public sealed class ParamDef
     public string Label { get; set; } = "";
     public string Default { get; set; } = "";
     public string Help { get; set; } = "";
+    /// <summary>The card's value this parameter takes when you haven't typed one: "busBits", "bandwidthGbs" or "memoryGb".</summary>
+    public string? Gpu { get; set; }
 }
 
 public sealed class StepDef

@@ -311,14 +311,59 @@ public sealed class LabView : Grid
     Border ParamsCard(LabDef lab)
     {
         var wrap = new WrapPanel();
+        var fromCard = new List<Action>();
         foreach (var p in lab.Params)
         {
-            var box = new TextBox { Text = Ctx.Param(p.Id), FontFamily = Skin.Mono, FontSize = 13.5, Foreground = Skin.ParamInk, PlaceholderText = p.Default.Length > 0 ? p.Default : "(set before its step)" };
-            box.TextChanged += (_, _) => Ctx.SetParam(p.Id, box.Text ?? "");
+            var box = new TextBox { Text = Ctx.Param(p.Id), FontFamily = Skin.Mono, FontSize = 13.5, Foreground = Skin.ParamInk, PlaceholderText = Ctx.DefaultFor(p.Id) is { Length: > 0 } d ? d : "(set before its step)" };
+            // TextBox raises TextChanged later, on the dispatcher, even for the text it was built with: save only a
+            // real change, or a value that was the default when the box was built becomes "your own" later.
+            var last = box.Text;
+            box.TextChanged += (_, _) =>
+            {
+                if (box.Text == last) return;
+                last = box.Text;
+                Ctx.SetParam(p.Id, box.Text ?? "");
+            };
             var col = Ui.V(4, Ui.T(p.Label, 13, Skin.Soft, FontWeight.SemiBold), box, Ui.T(p.Help, 12, Skin.Dim));
+            if (p.Gpu != null)
+            {
+                // Where the value comes from, and the box follows the card unless you've typed your own.
+                var where = Ui.T("", 12, Skin.GoodText);
+                where.Name = $"ParamFrom_{p.Id}";
+                col.Children.Insert(2, where);
+                void Show(bool refill)
+                {
+                    var g = Ctx.App.Gpu;
+                    // A new card refills a box you haven't typed into; while you type, the box is yours.
+                    if (refill && !(Ctx.Notebook.Params.TryGetValue(p.Id, out var own) && own.Length > 0) && box.Text != Ctx.Param(p.Id))
+                    {
+                        last = Ctx.Param(p.Id);
+                        box.Text = last;
+                    }
+                    box.PlaceholderText = Ctx.DefaultFor(p.Id);
+                    where.Text = Ctx.FromCard(p.Id) && g != null
+                        ? $"From your {g.Name}, {Ctx.App.GpuFrom?.Describe}."
+                        : GpuText.Value(g, p.Gpu) is { } cv
+                            ? $"Your own value. The {g!.Name}'s is {cv}: clear the box to use it."
+                            : g != null
+                                ? $"Setup doesn't know the {g.Name}'s value: look it up for your card."
+                                : "Setup hasn't found your GPU yet: this is the RTX 3070's.";
+                    where.Foreground = Ctx.FromCard(p.Id) ? Skin.GoodText : Skin.Dim;
+                }
+                Show(false);
+                box.TextChanged += (_, _) => Show(false);
+                fromCard.Add(() => Show(true));
+            }
             col.Width = 360;
             col.Margin = new Thickness(0, 0, 18, 14);
             wrap.Children.Add(col);
+        }
+        if (fromCard.Count > 0)
+        {
+            void OnGpu() => Avalonia.Threading.Dispatcher.UIThread.Post(() => fromCard.ForEach(f => f()));
+            // Shown again (after picking a card on Setup, say): catch up, then follow the card while shown.
+            wrap.AttachedToVisualTree += (_, _) => { fromCard.ForEach(f => f()); Ctx.App.GpuChanged += OnGpu; };
+            wrap.DetachedFromVisualTree += (_, _) => Ctx.App.GpuChanged -= OnGpu;
         }
         return Ui.Tour(Ui.Card(Ui.V(10,
             Ui.H(10, Ui.T("Parameters", 16, Skin.Ink, FontWeight.SemiBold, wrap: false), Ui.T("filled into the commands below, in yellow · saved in your notebook", 13, Skin.Dim, wrap: false)),
