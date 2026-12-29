@@ -11,6 +11,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace InferenceLabs;
 
@@ -150,6 +151,8 @@ public sealed class MainWindow : Window
         _coach.CueHide += () => { if (_host.Content is ObservatoryView ov) ov.Narrate = false; };
         Content = new Panel { Children = { root, _coach } };
         AddHandler(KeyDownEvent, OnTourKey, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        // Home and End scroll the page, when nothing focused used them (a text box or a list keeps them).
+        AddHandler(KeyDownEvent, OnPageKey, Avalonia.Interactivity.RoutingStrategies.Bubble);
 
         // Start where it makes sense: the page asked for, else Setup while something blocks Lab 1, else Start here.
         // Setup's headline is about what blocks Lab 1, so once Lab 1 is done it no longer decides the first page.
@@ -458,14 +461,45 @@ public sealed class MainWindow : Window
         return true;
     }
 
+    /// <summary>A list whose items stack top to bottom: it moves with Up and Down only.</summary>
+    static bool IsVerticalList(Control? c)
+    {
+        var list = c as ListBox ?? c?.FindAncestorOfType<ListBox>();
+        return list?.ItemsPanelRoot switch
+        {
+            StackPanel sp => sp.Orientation == Orientation.Vertical,
+            VirtualizingStackPanel vp => vp.Orientation == Orientation.Vertical,
+            null => true, // not laid out yet: the default panel is vertical
+            _ => false,
+        };
+    }
+
+    void OnPageKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Home or Key.End)) return;
+        if (FocusManager?.GetFocusedElement() is TextBox) return;
+        if (PageScroller() is not { } sv) return;
+        e.Handled = true;
+        if (e.Key == Key.Home) sv.ScrollToHome(); else sv.ScrollToEnd();
+    }
+
+    /// <summary>The current page's main scroller: the tallest visible one that has something to scroll.</summary>
+    ScrollViewer? PageScroller() =>
+        (_host.Content as Visual)?.GetSelfAndVisualDescendants().OfType<ScrollViewer>()
+            .Where(v => v.IsEffectivelyVisible && v.Extent.Height > v.Viewport.Height + 1)
+            .OrderByDescending(v => v.Viewport.Height)
+            .FirstOrDefault();
+
     void OnTourKey(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.F1) { e.Handled = true; if (_coach.IsTourActive) _coach.Stop(); else StartTour(); return; }
         if (!_coach.IsTourActive) return;
         var focus = FocusManager?.GetFocusedElement();
         if (focus is TextBox) return; // typing: Esc and the arrows are the text box's
-        // Controls that use the arrows themselves keep them (a slider, a list, a drop-down, tabs).
-        bool typing = focus is Slider or ListBox or ListBoxItem or ComboBox or ComboBoxItem or NumericUpDown or TabItem or Avalonia.Controls.Primitives.ScrollBar;
+        // Controls that use the arrows themselves keep them (a slider, a list, a drop-down, tabs). A vertical list uses
+        // only Up and Down, so Left and Right still move the tour.
+        bool typing = focus is Slider or ComboBox or ComboBoxItem or NumericUpDown or TabItem or Avalonia.Controls.Primitives.ScrollBar
+            || (focus is ListBox or ListBoxItem && !IsVerticalList(focus as Control));
         switch (e.Key)
         {
             case Key.Escape: e.Handled = true; _coach.Stop(); break;
@@ -591,9 +625,10 @@ public sealed class MainWindow : Window
         if (spec.StartsWith("replay", StringComparison.Ordinal))
         {
             // "replay:4": the bundled session, held on its fourth pausing card (the earlier ones are continued).
-            if (System.Text.RegularExpressions.Regex.Match(spec, @"^replay(?::(\d+))?$") is not { Success: true } rm)
+            // Cards are counted from 1: "replay:0" would play the whole replay before failing.
+            if (System.Text.RegularExpressions.Regex.Match(spec, @"^replay(?::([1-9]\d*))?$") is not { Success: true } rm)
             {
-                Console.Error.WriteLine($"--observe {spec}: expected replay or replay:N");
+                Console.Error.WriteLine($"--observe {spec}: expected replay or replay:N, with N from 1");
                 return false;
             }
             int want = rm.Groups[1].Success ? int.Parse(rm.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 1, seen = 0;

@@ -157,6 +157,32 @@ public class TourBehaviourTests
     }
 
     [AvaloniaFact]
+    public void A_tour_stopped_and_restarted_mid_move_starts_clean()
+    {
+        // The card is still moving to stop 2 (a scroll and a fade) when the tour is stopped and started again:
+        // the new tour shows stop 1, once, and the old move doesn't land afterwards.
+        using var tmp = new TempRuns();
+        var w = Open(tmp, "setup");
+        Assert.True(w.StartTour(0));
+        Assert.True(PumpUntil(() => Card(w).IsVisible, 5000), "tour card never showed");
+        var coach = Coach(w);
+        coach.Next();
+        Dispatcher.UIThread.RunJobs();          // mid-move: no time for it to land
+        coach.Stop();
+        Assert.False(coach.IsTourActive);
+        Assert.True(w.StartTour(0));
+        Pump(1500);                             // long enough for the old move to have landed, had it survived
+        Assert.True(coach.IsTourActive);
+        Assert.Equal(0, coach.Index);
+        Assert.True(Card(w).IsVisible);
+        Assert.Contains("The verdict", string.Join(" | ", Card(w).GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text)));
+        // And moving on works as usual.
+        coach.Next();
+        Assert.True(PumpUntil(() => coach.Index == 1, 5000), "Next after the restart didn't move");
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void A_focused_text_box_keeps_Escape_during_a_tour()
     {
         using var tmp = new TempRuns();

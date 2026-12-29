@@ -118,7 +118,10 @@ def scrub_copy(src, dst, names):
     paths = [rf"/home\\?/{re.escape(n)}\b" for n in names] + [rf"Users(?:\\\\|[\\/])+{re.escape(n)}\b" for n in names]
     # A name with a space: its parts on their own are checked too ("Smith" left behind by a half-scrubbed path).
     words += [part for n in names if " " in n for part in n.split() if len(part) >= 3 and part.lower() not in COMMON_WORDS]
-    pattern = "|".join([rf"\b{re.escape(w)}\b" for w in words] + paths)
+    # A name glued to other letters ("alicia_dev", "aliciasmith") isn't replaced: a guess could mangle ordinary text.
+    # It stops the run instead, for names of 5 letters or more (shorter ones hide inside too many ordinary words).
+    glued = [rf"{re.escape(n)}" for n in bare if len(n) >= 5]
+    pattern = "|".join([rf"\b{re.escape(w)}\b" for w in words] + paths + glued)
     rx = re.compile(pattern.encode(), re.I) if pattern else None
     for p in Path(dst).rglob("*"):
         if rx and rx.search(p.name.encode("utf-8", "surrogateescape")):

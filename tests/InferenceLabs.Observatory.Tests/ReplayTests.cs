@@ -62,6 +62,10 @@ public class ReplayTests
                 (l.FinishedAt ?? double.NaN) - l.StartedAt, l.Answer)).ToArray();
     }
 
+    /// <summary>A session file stores times to the microsecond, so each end of a span is off by up to half of one and a
+    /// duration by up to 1 µs, plus floating-point noise. 2 µs is that bound with room; a real replay error is far larger.</summary>
+    internal const double FileRounding = 2e-6;
+
     internal static void AssertSameRun(LaneShape[] recorded, LaneShape[] replayed, double tolerance)
     {
         Assert.Equal(recorded.Length, replayed.Length);
@@ -73,7 +77,7 @@ public class ReplayTests
             Assert.Equal(a.Spans.Select(s => (s.Step, s.Kind, s.Tokens)), b.Spans.Select(s => (s.Step, s.Kind, s.Tokens)));
             for (int k = 0; k < a.Spans.Length; k++)
                 Assert.True(Math.Abs(a.Spans[k].Duration - b.Spans[k].Duration) <= tolerance,
-                    $"agent {i + 1} span {k} ({a.Spans[k].Kind}): recorded {a.Spans[k].Duration:0.0000} s, replayed {b.Spans[k].Duration:0.0000} s");
+                    $"agent {i + 1} span {k} ({a.Spans[k].Kind}): recorded {a.Spans[k].Duration:0.0000} s, replayed {b.Spans[k].Duration:0.0000} s (off by {Math.Abs(a.Spans[k].Duration - b.Spans[k].Duration):E3})");
             Assert.True(Math.Abs(a.Total - b.Total) <= tolerance, $"agent {i + 1}: done in {a.Total:0.000} s, replayed {b.Total:0.000} s");
             Assert.Equal(a.Answer, b.Answer);
         }
@@ -321,7 +325,7 @@ public class ReplayTests
         await r.Player!.Completion.WaitAsync(TimeSpan.FromSeconds(30), ct);
         Assert.False(r.IsReplaying);
         Assert.True(r.ReplayActive);                       // holding the last frame
-        AssertSameRun(recorded, Shape(r.Hub), tolerance: 1e-6);
+        AssertSameRun(recorded, Shape(r.Hub), tolerance: FileRounding);
         Assert.NotNull(r.Hub.Metrics);
         Assert.NotNull(r.Hub.Gpu);
 
@@ -388,7 +392,7 @@ public class ReplayTests
         using var player = new SessionPlayer(hub, session, speed: 4);
         player.Begin();
         await player.Completion.WaitAsync(TimeSpan.FromSeconds(30), ct);
-        AssertSameRun(recorded, Shape(hub), tolerance: 1e-6);
+        AssertSameRun(recorded, Shape(hub), tolerance: FileRounding);
         Assert.Equal(ObservatoryMode.Live, hub.Server.Source);
     }
 

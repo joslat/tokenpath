@@ -136,14 +136,12 @@ can stay in the repo.
 
 ## 5. Review leftovers
 
-From [guide-review.md](guide-review.md), all low severity:
+**Done:** the flaky replay test, the tour restarted mid-move, glued names in the scrub, arrow keys in a vertical list,
+Setup rows in a narrow window, Home and End, and `--observe replay:0`. See
+[guide-review.md](guide-review.md#leftovers-fixed-on-the-improvements-branch).
 
-- After a walkthrough stop that opens another page, Back can't return to the tour's own page (no shipped tour does this yet).
-- The screenshot scrub misses some rare path forms, such as a name glued to other letters. None occur in the bundled runs.
-- In a vertical list, the walkthrough gives up both arrow keys, not only Up and Down.
-- One replay test is occasionally flaky in a fully parallel run.
-- More tests for a walkthrough stopped and restarted mid-move.
-- Setup's Hugging Face row is cut off in a narrow window; Home and End don't scroll the pages; `--observe replay:0` plays the whole replay before failing.
+**Still open (low):** after a walkthrough stop that opens another page, Back can't return to the tour's own page. No
+shipped tour has such a stop yet.
 
 ## 6. Observe: simulated GPUs, scenarios and assist mode
 

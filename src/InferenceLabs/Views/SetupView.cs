@@ -184,8 +184,11 @@ public sealed class SetupView : ScrollViewer
         var ic = Ui.T(icon, 17, look.Mark, FontWeight.Bold, wrap: false);
         ic.VerticalAlignment = VerticalAlignment.Top;
         grid.Children.Add(ic);
-        var body = Ui.V(2,
-            Ui.H(10, Ui.T(c.Title, 15, Skin.Ink, FontWeight.SemiBold, wrap: false), Ui.T(c.Summary, 14.5, c.Level == Level.Info ? Skin.Soft : look.Text)));
+        // A wrap panel, not a row: in a narrow window a long summary moves under the title instead of being cut off.
+        var title = Ui.T(c.Title, 15, Skin.Ink, FontWeight.SemiBold, wrap: false);
+        title.Margin = new Thickness(0, 0, 10, 0);
+        var head = new WrapPanel { Orientation = Orientation.Horizontal, Children = { title, Ui.T(c.Summary, 14.5, c.Level == Level.Info ? Skin.Soft : look.Text) } };
+        var body = Ui.V(2, head);
         if (c.Detail.Length > 0) body.Children.Add(Ui.T(c.Detail, 13.5, Skin.Soft));
         Grid.SetColumn(body, 1);
         grid.Children.Add(body);

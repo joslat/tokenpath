@@ -189,11 +189,11 @@ public class AiperfDashboardTests
         var runs = AiperfDashboard.RunsFor(new[] { ("fixture", Fixture) });
         var start = dash.StartAsync("lab1", runs);
         var until = DateTime.UtcNow.AddSeconds(150);
-        while (dash.State != DashboardState.Running && !start.IsCompleted && DateTime.UtcNow < until) await Task.Delay(500);
+        while (dash.State != DashboardState.Running && !start.IsCompleted && DateTime.UtcNow < until) await Task.Delay(500, TestContext.Current.CancellationToken);
         Assert.True(dash.State == DashboardState.Running, $"state {dash.State}: {dash.Detail}\n{string.Join("\n", dash.RecentLines)}");
         Assert.Equal(dash.Url, opened);
         using (var http = new HttpClient())
-            Assert.Contains("AIPerf", await http.GetStringAsync(dash.Url + "/_dash-layout"));
+            Assert.Contains("AIPerf", await http.GetStringAsync(dash.Url + "/_dash-layout", TestContext.Current.CancellationToken));
         await dash.StopAsync();
         await Task.WhenAny(start, Task.Delay(15000));
         Assert.Equal(DashboardState.Off, dash.State);

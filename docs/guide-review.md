@@ -221,3 +221,22 @@ Found by using the app, after round 8: Observe with a live vLLM server, and the 
 | U-1 | high | Replay ▾ opened an empty menu, so no session could be replayed. The menu was filled in its Opening event, after it had already taken its (empty) list. | Each click builds a new menu with the sessions there are now, then opens it. Test added: a mouse click lists the sample and the recording, and picking one starts its replay. |
 | U-2 | high | With Narrate on in Live, narration cards were placed over the control row and covered ● Record, Replay ▾ and Narrate, so those buttons couldn't be clicked. In Simulated the row wraps differently, which is why earlier tests missed it. | Narration cards stay below the control row and the Road to Live strip, and jump out of that space at once when the row grows. Test added at four window sizes: no card covers a button of either. |
 | U-3 | high | The header's Tour button did nothing on Windows. The header is the window's title bar (it drags the window), and the button wasn't marked as a button inside it, so Windows took the click as the start of a drag. The status chips were marked; Tour, added later, wasn't. Headless test windows have no title bar, so click tests passed. | Tour is marked like the chips. Test added: every button in the title bar is marked clickable (it fails without the fix). |
+
+## Leftovers fixed on the improvements branch
+
+The low items left for later in rounds 5 to 7, from the [roadmap](roadmap.md#5-review-leftovers), and two bugs found while
+building GPU profiles.
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R6-7 | low | One replay test failed about 1 run in 5. The session file stores times to the microsecond, so a replayed duration can be off by up to 1 µs, and the test allowed exactly 1 µs: floating-point noise tipped it over. | The comparison allows 2 µs (`FileRounding`, with the reason). 25 runs of the replay tests passed. |
+| R6-8 | low | No test for a walkthrough stopped and restarted mid-move. | Test added: the restarted tour shows stop 1, the old move doesn't land, and Next works. |
+| R5-6 | low | The scrub missed a name glued to other letters ("alicia_dev"). | The re-check now stops the run on a known name of 5 letters or more inside a longer word, rather than guessing a replacement. Test added; the real runs still pass. |
+| R5-8 | low | During a tour, a focused vertical list (the sidebar, after a click) kept Left and Right too. | A vertical list keeps only Up and Down. Test added: with the sidebar focused, Right moves the tour. |
+| R7-3 | low | Setup rows were cut off in a narrow window. | Title and summary sit in a wrap panel: a long summary moves under the title. Test added at 900 px. |
+| R7-4 | low | Home and End didn't scroll the pages. | They scroll the page's own scroller when nothing focused uses them; a text box keeps them. Test added. |
+| R7-5 | low | `--observe replay:0` played the whole replay before failing. | Cards are counted from 1: `replay:0` is refused at once. Test added. |
+| G-1 | medium | A text box raises "text changed" later, on the dispatcher, even for the text it was built with. A card picked between building a lab page and showing it saved the old card's bus width as the user's own. | A box saves only a real change. Test added. |
+| G-2 | medium | A lab page detached from the window (you'd gone to Setup) missed the card change, and showed the old card's values when you came back. | The values card catches up each time the page is shown. Test added. |
+
+Still open: Back can't return to a tour's own page after a stop that opens another page (no shipped tour has one).
