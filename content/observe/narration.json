@@ -23,6 +23,8 @@
     "ttft_ms": "the latest call's time to first token, as the agent measured it (ms)",
     "itl_ms": "the server's mean inter-token latency in the last poll window (ms; else the last one seen)",
     "tool_ms": "the demo tool step's fixed pause (ms)",
+    "bandwidth_gbs": "the serving card's peak memory bandwidth in GB/s: the simulated card's, the one in this PC (Live), or the one a session was recorded on",
+    "floor_ms": "the decode floor in ms: the model's weights read once at that bandwidth",
     "batch_s": "seconds since this run started (its length once it ended)",
     "queue_pct": "share of the agents' time spent before a first token (queue + prefill), 0-100",
     "decode_pct": "share of the agents' time spent decoding, 0-100",
@@ -83,7 +85,7 @@
       "when": "kv >= 5",
       "target": "TourGpuMemory",
       "title": "Memory sets the pace",
-      "text": "Every decode step reads all the weights plus each sequence's KV cache from GPU memory. For example, Qwen3-0.6B's 1.2 GB of weights on an RTX 3070 (448 GB/s) take 2.7 ms per step: decode is bound by memory bandwidth, not by compute."
+      "text": "Every decode step reads all the weights plus each sequence's KV cache from GPU memory: Qwen3-0.6B's 1.2 GB of weights at this card's {bandwidth_gbs:#,0} GB/s take {floor_ms:0.00} ms per step. Decode is bound by memory bandwidth, not by compute."
     },
     {
       "id": "kv",
@@ -120,7 +122,7 @@
       "when": "agents == 1 && running == 1 && itl_ms > 0",
       "target": "TourEngineNumbers",
       "title": "One token every {itl_ms:0.0} ms",
-      "text": "Alone in the batch, each step still reads all the weights: for Qwen3-0.6B on an RTX 3070, 1.2 GB at 448 GB/s is 2.7 ms, plus about a millisecond of fixed cost (Lab 2 measures both). That floor is why one user can't go faster, and why more users cost little each."
+      "text": "Alone in the batch, each step still reads all the weights: 1.2 GB at {bandwidth_gbs:#,0} GB/s is {floor_ms:0.00} ms, plus about a millisecond of fixed cost (Lab 2 measures both). That floor is why one user can't go faster, and why more users cost little each."
     },
     {
       "id": "first-done",

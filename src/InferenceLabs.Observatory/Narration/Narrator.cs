@@ -94,6 +94,8 @@ public sealed class Narrator
         _values["itl_ms"] = (w?.ItlMean ?? hub.LastItlMean) is double itl ? itl * 1000 : double.NaN;
         _values["ttft_ms"] = hub.LastClientTtft is double ttft ? ttft * 1000 : double.NaN;
         _values["tool_ms"] = hub.ToolPause.TotalMilliseconds;
+        _values["bandwidth_gbs"] = hub.ServingBandwidth > 0 ? hub.ServingBandwidth / 1e9 : double.NaN;
+        _values["floor_ms"] = hub.ServingBandwidth > 0 ? hub.WeightsBytes / hub.ServingBandwidth * 1000 : double.NaN;
 
         int agents, done = 0, tool = 0, waiting = 0;
         double qp = 0, dec = 0, tl = 0, batchS = double.NaN;

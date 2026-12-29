@@ -28,6 +28,12 @@ public sealed record ObservatoryOptions
     /// <summary>Agents per run: 1, 4 or 16.</summary>
     public int Agents { get; init; } = 4;
     public SimSpec Simulation { get; init; } = new();
+    /// <summary>
+    /// The cards the GPU ▾ menu offers for Simulated mode, first the default. Empty: only <see cref="Simulation"/>.
+    /// </summary>
+    public IReadOnlyList<SimCard> SimulatedCards { get; init; } = [];
+    /// <summary>The bandwidth of the card in this PC, for Live (bytes/s). Null: the RTX 3070's 448 GB/s.</summary>
+    public double? LiveBandwidthBytesPerSecond { get; init; }
     public DemoAgentOptions Agent { get; init; } = new();
     /// <summary>Null = follow Windows' "Show animations" setting.</summary>
     public bool? ReducedMotion { get; init; }
@@ -92,6 +98,8 @@ public sealed class ObservatoryController : IDisposable
         Endpoint = OpenAiBackend.CheckEndpoint(e) is null ? e : OpenAiBackend.NormaliseEndpoint(new ObservatoryOptions().Endpoint);
         SessionsFolder = Options.SessionsFolder ?? (Options.TraceFolder is { Length: > 0 } t ? Path.Combine(t, "sessions") : null);
         ContentFolder = Options.ContentFolder ?? FindContentFolder();
+        _simCard = Options.SimulatedCards.FirstOrDefault();
+        Hub.WeightsBytes = Options.Simulation.WeightsBytes;
         _narrateLive = Options.Narrate;
         if (_narrateLive)
         {
@@ -104,6 +112,15 @@ public sealed class ObservatoryController : IDisposable
     public ObservatoryHub Hub { get; }
     public string Endpoint { get; private set; }
     public ObservatoryMode Mode => Hub.Server.Mode;
+
+    SimCard? _simCard;
+    /// <summary>The card Simulated mode models now: one of <see cref="ObservatoryOptions.SimulatedCards"/>, or null for the default.</summary>
+    public SimCard? SimulatedCard => _simCard;
+    /// <summary>The spec Simulated mode starts with.</summary>
+    public SimSpec SimulatedSpec => _simCard?.Spec ?? Options.Simulation;
+
+    /// <summary>The card the next Simulated start models. Connect in Simulated mode to start it.</summary>
+    public void SelectSimulatedCard(SimCard card) => _simCard = card;
     public bool AgentsRunning => _agentsTask is { IsCompleted: false };
     public SimulatedBackend? Simulator => _sim;
 
@@ -191,7 +208,7 @@ public sealed class ObservatoryController : IDisposable
                 Hub.ResetServerSeries();
                 if (mode == ObservatoryMode.Simulated)
                 {
-                    StartSimulated("Simulated by choice: a model of one RTX 3070 replica, no server needed.");
+                    StartSimulated($"Simulated by choice: a model of one {Short(SimulatedSpec.GpuName)} replica, no server needed.");
                     return;
                 }
                 Hub.Server = new ServerInfo
@@ -225,9 +242,13 @@ public sealed class ObservatoryController : IDisposable
         }
     }
 
+    /// <summary>"NVIDIA GeForce RTX 3070" → "RTX 3070".</summary>
+    static string Short(string gpu) => System.Text.RegularExpressions.Regex.Replace(gpu, @"^(NVIDIA\s+)?(GeForce\s+)?", "");
+
     void StartLive(ProbeResult probe)
     {
         _live = new OpenAiBackend(Endpoint, _http);
+        Hub.ServingBandwidth = Options.LiveBandwidthBytesPerSecond is > 0 and double b ? b : 448e9;
         _backend = _live;
         bool nim = Options.ServerIsNim ?? probe.IsNim;
         bool container = Options.ServerInContainer ?? nim;
@@ -255,9 +276,10 @@ public sealed class ObservatoryController : IDisposable
 
     void StartSimulated(string message)
     {
-        _sim = new SimulatedBackend(Options.Simulation, () => Hub.Now);
+        var spec = SimulatedSpec;
+        _sim = new SimulatedBackend(spec, () => Hub.Now);
         _backend = _sim;
-        var spec = Options.Simulation;
+        Hub.ServingBandwidth = spec.BandwidthBytesPerSecond;
         Hub.Server = new ServerInfo
         {
             Mode = ObservatoryMode.Simulated,
@@ -471,6 +493,8 @@ public sealed class ObservatoryController : IDisposable
                 if (_disposed) return;
                 SaveRecordingQuietly();
                 TearDown();
+                // Sessions recorded before the header carried it were all made on the RTX 3070.
+                Hub.ServingBandwidth = session.Header.BandwidthGbs is > 0 and double gbs ? gbs * 1e9 : 448e9;
                 var player = new SessionPlayer(Hub, session, speed);
                 player.AfterApply = NarrateTick;
                 player.Finished += () => ReplayEnded?.Invoke();

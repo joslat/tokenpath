@@ -16,7 +16,7 @@ public sealed class CliOptions
     public string Tab { get; set; } = "run";
     public string? ScrollTo { get; set; }
     public string? RunStep { get; set; }
-    /// <summary>Snapshot mode on the Observe page: "start" presses Start vLLM and waits for Live; "start+16" then runs 16 agents.</summary>
+    /// <summary>Snapshot mode on the Observe page: "start" presses Start vLLM and waits for Live; "start+16" then runs 16 agents; "sim@h100-sxm+16" simulates that card.</summary>
     public string? Observe { get; set; }
     /// <summary>Snapshot mode, for the docs: write where every named control sits, as JSON.</summary>
     public string? Layout { get; set; }

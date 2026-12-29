@@ -179,6 +179,14 @@ public sealed class ObservatoryHub
     public MetricsWindow? Window => _window;
     public GpuSample? Gpu => _gpu;
 
+    /// <summary>
+    /// The serving card's peak memory bandwidth in bytes/s: the simulated card's, the one the host says is in the PC
+    /// (Live), or the one a session was recorded on. Narration's decode floor is <see cref="WeightsBytes"/> ÷ this.
+    /// </summary>
+    public double ServingBandwidth { get; set; } = 448e9;
+    /// <summary>The sized model's weights (Qwen3-0.6B in BF16 by default).</summary>
+    public double WeightsBytes { get; set; } = 1.2e9;
+
     public string GpuStatus
     {
         get => _gpuStatus;

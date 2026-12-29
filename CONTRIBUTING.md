@@ -33,6 +33,9 @@ memory, memory type, bus width, data rate per pin (`memoryGbps`), bandwidth and 
 name `nvidia-smi --query-gpu=name --format=csv,noheader` prints, without "NVIDIA" and "GeForce". The tests check that
 the bandwidth equals data rate × bus width ÷ 8, and that no two cards share a name and memory size.
 
+Two numbers are optional: `powerW` (the board power limit) and `bf16Tflops` (dense BF16 tensor throughput, without
+sparsity). A card with both can be simulated in Observe: its **on … ▾** menu lists it.
+
 ## Writing
 
 The labs teach by predicting, measuring and explaining the gap. Keep text short and plain, explain a term where it

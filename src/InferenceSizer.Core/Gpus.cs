@@ -32,6 +32,10 @@ public sealed record GpuProfile
     public double BandwidthGbs { get; init; }
     /// <summary>nvidia-smi's name for the card without "NVIDIA" and "GeForce", e.g. "RTX 3070". Matched exactly.</summary>
     public string[] Match { get; init; } = [];
+    /// <summary>Board power limit in watts (0: not described). Observe's simulator draws its power from it.</summary>
+    public double PowerW { get; init; }
+    /// <summary>Dense BF16 tensor throughput in TFLOPS, without sparsity (0: not described). Prefill scales with it.</summary>
+    public double Bf16Tflops { get; init; }
     /// <summary>Where the numbers come from.</summary>
     public string Source { get; init; } = "";
     public string Notes { get; init; } = "";
@@ -151,6 +155,8 @@ public sealed class GpuRegistry
         if (g.Cc <= 0) return "computeCapability is missing (e.g. \"8.6\")";
         if (g.Match.Length == 0) return "needs at least one match string: nvidia-smi's name without NVIDIA and GeForce";
         if (string.IsNullOrWhiteSpace(g.Source)) return "needs a source for its numbers";
+        if (g.PowerW < 0) return "powerW can't be negative (leave it out when unknown)";
+        if (g.Bf16Tflops < 0) return "bf16Tflops can't be negative (leave it out when unknown)";
         if (g.MemoryGbps > 0)
         {
             double derived = g.MemoryGbps * g.BusBits / 8;

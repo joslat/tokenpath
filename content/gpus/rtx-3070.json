@@ -9,9 +9,11 @@
   "busBits": 256,
   "memoryGbps": 14,
   "bandwidthGbs": 448,
+  "powerW": 220,
+  "bf16Tflops": 40.6,
   "match": [
     "RTX 3070"
   ],
-  "source": "NVIDIA's published specifications for the card",
+  "source": "NVIDIA's published specifications for the card; BF16 is the dense tensor rate with FP32 accumulate, from NVIDIA's Ampere GA102 whitepaper",
   "notes": "The card the labs were written and tested on."
 }

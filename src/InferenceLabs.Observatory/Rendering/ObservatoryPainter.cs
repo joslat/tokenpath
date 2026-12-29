@@ -173,7 +173,7 @@ public sealed class ObservatoryPainter : IDisposable
         string line1 = connecting
             ? $"Looking for a server at {server.Endpoint} · nothing is known about it yet"
             : sim
-            ? $"No server: a model of one replica · {server.Model} on an RTX 3070 · tokens, metrics and GPU numbers all come from the model"
+            ? $"No server: a model of one replica · {server.Model} on the simulated {SimulatedGpu(hub)} · tokens, metrics and GPU numbers all come from the model"
             : $"{server.Kind}{(server.Version is null ? "" : " " + server.Version)} · {server.Model} · {server.Endpoint} · {server.MetricsStatus}";
         _t.DrawFit(c, line1, x, 18f, maxW, _fSmallBold, Palette.Ink);
         string line2 = connecting ? "Asking it for /v1/models: Live if it answers, otherwise the simulator." : server.Message;
@@ -1272,7 +1272,10 @@ public sealed class ObservatoryPainter : IDisposable
         if (ly + 16f <= bottom)
         {
             string src = g.Simulated ? "simulated card" : stale ? "nvidia-smi, stale" : "nvidia-smi";
-            DrawEither(c, string.Create(Inv, $"{Gb(used)} of {Gb(total)} used ({src}) · other = activations, CUDA graphs, the desktop"),
+            // A data-center card runs no desktop: its "other" is the CUDA context and activations only.
+            bool desktop = !g.Simulated || g.Name.Contains("RTX", StringComparison.Ordinal) || g.Name.Contains("GeForce", StringComparison.Ordinal);
+            string other = desktop ? "activations, CUDA graphs, the desktop" : "activations, CUDA graphs";
+            DrawEither(c, string.Create(Inv, $"{Gb(used)} of {Gb(total)} used ({src}) · other = {other}"),
                 string.Create(Inv, $"{Gb(used)} of {Gb(total)} used ({src})"), bar.Left, ly + 16f, bar.Width, _fTiny, Palette.Dim);
         }
     }
@@ -1643,6 +1646,10 @@ public sealed class ObservatoryPainter : IDisposable
         }
         return list;
     }
+
+    /// <summary>The simulated card's short name, from its latest GPU sample ("RTX 3070", "H100 SXM").</summary>
+    static string SimulatedGpu(ObservatoryHub hub) =>
+        hub.Gpu?.Name is { Length: > 0 } n ? System.Text.RegularExpressions.Regex.Replace(n, @"^(NVIDIA\s+)?(GeForce\s+)?", "") : "GPU";
 
     public void Dispose()
     {

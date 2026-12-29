@@ -60,7 +60,7 @@ The techniques carry over to any serving engine. NVIDIA's stack is the toolbox a
 - Anyone moving into inference or performance engineering.
 - Students who want to see the numbers behind the papers.
 
-The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more works too: Setup recognises 25 GeForce cards and fills in their numbers. See [What you need](#what-you-need).
+The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more works too: Setup recognises 25 GeForce cards and fills in their numbers; Observe can also simulate five data-center cards. See [What you need](#what-you-need).
 
 ## What's inside
 
@@ -70,7 +70,7 @@ The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more
 | **Setup** | Checks WSL, the GPU, your keys and the tools, with a fix for each | [tour](docs/tour/setup.md) |
 | **Labs** | Commands explained chip by chip, live output with bubbles, predictions, explain-it-back questions and a report | [tour](docs/tour/labs.md) |
 | **Calculator** | A customer's traffic turned into GPUs, servers and cost per million tokens, one formula at a time | [tour](docs/tour/calculator.md) |
-| **Observe** | An agent beside the server it calls: live from a vLLM or NIM server's `/metrics`, or simulated. Record a run and replay it slowly, with narration | [tour](docs/tour/observe.md) |
+| **Observe** | An agent beside the server it calls: live from a vLLM or NIM server's `/metrics`, or simulated on your card or a data-center one (L40S to B200). Record a run and replay it slowly, with narration | [tour](docs/tour/observe.md) |
 
 **Nine labs**, each with steps, predictions and a visual report:
 

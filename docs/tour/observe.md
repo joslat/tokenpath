@@ -5,6 +5,10 @@ An agent on the left, the server it calls on the right: requests go down, tokens
 <img src="img/observe.png" width="900" alt="Observe with 16 agents">
 
 1. **Live or simulated:** the endpoint, and 1, 4 or 16 agents. With no server it runs a model of one, and says SIMULATED.
+   **on RTX 3070 ▾** picks the card it models: the 3070 as the labs measured it, an L40S, A100, H100, H200 or B200 from
+   `content/gpus/`, or one imaginary card. Only the card changes. On an H100, a 0.6B model reads its weights in
+   0.36 ms, so the fixed ~1 ms per step becomes most of each token: a bigger card helps a small model less than its
+   bandwidth suggests.
 2. **Road to Live:** each step to a live server: WSL, start-up, GPU, uv, vLLM, model, server. The next one is lit, with its button.
 3. **The agent:** plan → tool → answer for each agent, and where its time went.
 4. **The server, layer by layer:** from AIPerf down to GPU memory. Watch the queue, the running batch and the KV cache.

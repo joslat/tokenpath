@@ -1,3 +1,4 @@
+using InferenceLabs.Observatory.Simulation;
 using System.Numerics;
 using Avalonia;
 using Avalonia.Controls;
@@ -36,9 +37,10 @@ public sealed class ObservatoryView : UserControl, IDisposable
     readonly SkiaSceneHost _host;
     readonly DispatcherTimer _timer;
     readonly TextBox _endpoint;
-    readonly Button _connect, _live, _sim, _run, _stop, _external, _record, _replay, _pause, _narrate;
+    readonly Button _connect, _live, _sim, _gpuPick, _run, _stop, _external, _record, _replay, _pause, _narrate;
     readonly Button[] _agentButtons, _speedButtons;
     MenuFlyout? _replayMenu;      // the Replay ▾ menu now open, if any
+    MenuFlyout? _gpuMenu;         // the card menu now open, if any
     readonly TextBlock _status;
     // The local server bar: shown when the host can install and start a server (Tokenpath can).
     readonly SetupStrip? _road;  // the road to a live server: WSL, the GPU, uv, vLLM, the model, the server
@@ -79,8 +81,12 @@ public sealed class ObservatoryView : UserControl, IDisposable
         _connect.Click += (_, _) => Connect(null);
         _live = Btn("Live", "ghost", "Talk to the real server at the endpoint.");
         _live.Click += (_, _) => Connect(ObservatoryMode.Live);
-        _sim = Btn("Simulated", "ghost", "No server: a model of one vLLM replica of Qwen3-0.6B on an RTX 3070 (1.2 GB weights, 448 GB/s, 20,000 KV tokens).");
+        _sim = Btn("Simulated", "ghost", SimulatedTip(Controller.SimulatedSpec));
         _sim.Click += (_, _) => Connect(ObservatoryMode.Simulated);
+        _gpuPick = Btn("on RTX 3070 ▾", "ghost",
+            "Which card the simulator models: your RTX 3070 as measured, or a data-center card. Only the card changes: the model, the scheduler and the fixed cost per step stay the 3070's. Picking one starts Simulated on it.");
+        _gpuPick.Name = "TourObserveGpu";
+        _gpuPick.Click += (_, _) => OpenGpuMenu();
         _agentButtons = AgentChoices.Select(n =>
         {
             var b = Btn(n.ToString(System.Globalization.CultureInfo.InvariantCulture), "ghost", n == 1 ? "One agent: the cleanest timeline." : $"{n} agents at once: they share the batch, then queue.");
@@ -133,6 +139,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
         row.Children.Add(Gap());
         row.Children.Add(_live);
         row.Children.Add(_sim);
+        row.Children.Add(_gpuPick);
         row.Children.Add(Gap());
         row.Children.Add(Label("agents", Palette.Soft, 12));
         foreach (var b in _agentButtons) row.Children.Add(b);
@@ -361,6 +368,45 @@ public sealed class ObservatoryView : UserControl, IDisposable
         menu.ShowAt(_replay);
     }
 
+    /// <summary>The cards Simulated can model, the one in use ticked. Picking one starts Simulated on it.</summary>
+    void OpenGpuMenu()
+    {
+        if (_gpuMenu is { IsOpen: true } open) { open.Hide(); return; }
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach (var item in GpuMenuItems()) menu.Items.Add(item);
+        menu.Closed += (_, _) => { if (ReferenceEquals(_gpuMenu, menu)) _gpuMenu = null; };
+        _gpuMenu = menu;
+        menu.ShowAt(_gpuPick);
+    }
+
+    /// <summary>What the card menu lists, for tests: "✓ " marks the card in use.</summary>
+    public IReadOnlyList<string> GpuChoices() => GpuMenuItems().Select(i => i.Header as string ?? "").ToList();
+
+    List<MenuItem> GpuMenuItems()
+    {
+        var current = Controller.SimulatedCard ?? Options.SimulatedCards.FirstOrDefault();
+        return Options.SimulatedCards.Select(card =>
+        {
+            var mi = new MenuItem { Header = (ReferenceEquals(card, current) ? "✓ " : "") + card.Label };
+            ToolTip.SetTip(mi, card.Note);
+            mi.Click += (_, _) => PickGpu(card);
+            return mi;
+        }).ToList();
+    }
+
+    /// <summary>Model <paramref name="card"/>: Simulated starts again on it (a replay ends; running agents stop).</summary>
+    public void PickGpu(SimCard card)
+    {
+        if (_connecting || Controller.AgentsRunning) return;
+        Controller.SelectSimulatedCard(card);
+        Connect(ObservatoryMode.Simulated);
+    }
+
+    static string ShortGpu(string name) => System.Text.RegularExpressions.Regex.Replace(name, @"^(NVIDIA\s+)?(GeForce\s+)?", "");
+
+    static string SimulatedTip(SimSpec s) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"No server: a model of one vLLM replica of {s.Model.Split('/')[^1]} on {(s.Imaginary ? "an imaginary card, " : "the ")}{ShortGpu(s.GpuName)} ({s.WeightsBytes / 1e9:0.0} GB weights, {s.BandwidthBytesPerSecond / 1e9:#,0} GB/s, {s.KvCapacityTokens:#,0} KV tokens).");
+
     /// <summary>What Replay ▾ lists: this session again (in a replay), the bundled sample, then the recordings, newest first.</summary>
     public IReadOnlyList<string> ReplayChoices() =>
         ReplayMenuItems().Select(i => i.Header as string ?? "").ToList();
@@ -546,6 +592,10 @@ public sealed class ObservatoryView : UserControl, IDisposable
         _connect.IsEnabled = !_connecting && !running;
         _live.IsEnabled = !_connecting && !running;
         _sim.IsEnabled = !_connecting && !running;
+        ToolTip.SetTip(_sim, SimulatedTip(Controller.SimulatedSpec));
+        _gpuPick.IsVisible = Options.SimulatedCards.Count > 1;
+        _gpuPick.IsEnabled = !_connecting && !running;
+        _gpuPick.Content = "on " + ShortGpu(Controller.SimulatedSpec.GpuName) + " ▾";
         _run.IsEnabled = _connected && !offline && !_connecting && !running && !replay;
         ToolTip.SetTip(_run, replay
             ? "A replay only plays back what was recorded: press Live or Simulated to run agents."

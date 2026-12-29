@@ -1,0 +1,19 @@
+{
+  "name": "L40S",
+  "vendor": "nvidia",
+  "kind": "datacenter",
+  "arch": "Ada Lovelace",
+  "computeCapability": "8.9",
+  "memoryGb": 48,
+  "memoryType": "GDDR6",
+  "busBits": 384,
+  "memoryGbps": 18,
+  "bandwidthGbs": 864,
+  "powerW": 350,
+  "bf16Tflops": 362,
+  "match": [
+    "L40S"
+  ],
+  "source": "NVIDIA's L40S datasheet: 48 GB GDDR6, 864 GB/s, 350 W; BF16 362 TFLOPS dense (733 with sparsity)",
+  "notes": "A data-center Ada card with GDDR6, not HBM: much more compute than bandwidth."
+}

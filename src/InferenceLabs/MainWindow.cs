@@ -397,6 +397,9 @@ public sealed class MainWindow : Window
                     ContentFolder = Path.Combine(Paths.Content, "observe"),
                     LocalServer = server,
                     Mode = _observeSimulated ? ObservatoryMode.Simulated : null,
+                    // Simulated can model a data-center card; Live's decode floor uses the card in this PC.
+                    SimulatedCards = SimulatedCards.From(_app.Gpus),
+                    LiveBandwidthBytesPerSecond = _app.Gpu is { BandwidthGbs: > 0 } g ? g.BandwidthGbs * 1e9 : null,
                 });
                 // Narration cards are drawn by the walkthrough overlay, next to the part they explain.
                 ov.CueInStatusLine = false;
@@ -648,13 +651,25 @@ public sealed class MainWindow : Window
             Console.Error.WriteLine($"--observe {spec}: the replay had only {seen} pausing cards");
             return false;
         }
-        // +record needs agents to record: [sim|start][+N[+record]].
-        if (spec.Length == 0 || !System.Text.RegularExpressions.Regex.IsMatch(spec, @"^(sim|start)?(\+\d+(\+record)?)?$"))
+        // +record needs agents to record: [sim[@card]|start][+N[+record]]; sim@h100-sxm simulates that card.
+        if (spec.Length == 0 || !System.Text.RegularExpressions.Regex.IsMatch(spec, @"^(sim(@[a-z0-9-]+)?|start)?(\+\d+(\+record)?)?$"))
         {
-            Console.Error.WriteLine($"--observe {spec}: expected [sim|start][+N agents[+record]], or replay:N");
+            Console.Error.WriteLine($"--observe {spec}: expected [sim[@card]|start][+N agents[+record]], or replay:N");
             return false;
         }
         await ls.CheckAsync();
+        if (System.Text.RegularExpressions.Regex.Match(spec, @"^sim@([a-z0-9-]+)") is { Success: true } cm)
+        {
+            if (ov.Options.SimulatedCards.FirstOrDefault(c => c.Id == cm.Groups[1].Value) is not { } card)
+            {
+                Console.Error.WriteLine($"--observe {spec}: no simulated card '{cm.Groups[1].Value}' (there are: {string.Join(", ", ov.Options.SimulatedCards.Select(c => c.Id))})");
+                return false;
+            }
+            var ready = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < ready && !ov.Hub.Server.Connected) await Task.Delay(100);
+            ov.PickGpu(card);
+            while (DateTime.UtcNow < ready && !(ov.Controller.Simulator?.Spec == card.Spec && ov.Hub.Server.Connected && ov.Hub.Gpu?.Name == card.Spec.GpuName)) await Task.Delay(100);
+        }
         bool startedHere = false, ok = true, record = spec.EndsWith("+record", StringComparison.Ordinal);
         if (spec.StartsWith("start", StringComparison.Ordinal))
         {

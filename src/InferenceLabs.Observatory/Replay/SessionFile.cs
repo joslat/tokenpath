@@ -25,6 +25,8 @@ public sealed record SessionHeader
     /// <summary>The server's kind and version ("vLLM 0.19.1", "simulated vLLM").</summary>
     public string Server { get; init; } = "";
     public string? Gpu { get; init; }
+    /// <summary>The serving card's peak bandwidth in GB/s, for narration's decode floor. Null in older sessions.</summary>
+    public double? BandwidthGbs { get; init; }
     /// <summary>Agents in the first recorded batch (0: no batch was recorded).</summary>
     public int Agents { get; init; }
     public int Batches { get; init; }
@@ -132,6 +134,7 @@ public static class SessionJson
         w.WriteString("model", Scrub.Model(h.Model));
         w.WriteString("server", h.Server);
         if (h.Gpu is not null) w.WriteString("gpu", h.Gpu);
+        if (h.BandwidthGbs is double bw) w.WriteNumber("bandwidth_gbs", Math.Round(bw, 1));
         w.WriteNumber("agents", h.Agents);
         w.WriteNumber("batches", h.Batches);
         w.WriteNumber("duration_s", Math.Round(h.DurationSeconds, 3));
@@ -356,6 +359,7 @@ public static class SessionJson
                 Model = Str(r, "model") ?? "",
                 Server = Str(r, "server") ?? "",
                 Gpu = Str(r, "gpu"),
+                BandwidthGbs = Num(r, "bandwidth_gbs"),
                 Agents = (int)(Num(r, "agents") ?? 0),
                 Batches = (int)(Num(r, "batches") ?? 0),
                 DurationSeconds = Num(r, "duration_s") ?? 0,

@@ -72,7 +72,7 @@ public class ReplayViewTests
             Assert.False(ButtonNamed(view, "Run agents").IsEnabled);
             // Narrated: the first card ("start") holds the replay until Continue.
             for (int i = 0; i < 400 && view.CurrentCue is null; i++) await ViewTests.Pump(w, 0.05);
-            Assert.Equal("start", view.CurrentCue?.Id);
+            Assert.True(view.CurrentCue?.Id == "start", $"the first card was {view.CurrentCue?.Id ?? "none"}, cues: {string.Join(", ", cues.Select(c => c?.Id ?? "-"))}");
             Assert.Contains(cues, c => c?.Id == "start");
             Assert.True(view.Hub.Clock.Paused);
             Assert.Equal("Continue ▸", ButtonNamed(view, "Continue").Content);

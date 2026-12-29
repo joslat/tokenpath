@@ -132,4 +132,44 @@ public class ObserveButtonTests
         Assert.Single(Directory.GetFiles(Path.Combine(tmp.Dir, "observe", "sessions"), "*.jsonl"));
         w.Close();
     }
+    [Fact]
+    public void Observe_can_simulate_the_3070_as_measured_the_data_center_cards_and_one_imaginary_card()
+    {
+        var cards = SimulatedCards.From(InferenceSizer.Core.GpuRegistry.Load(Path.Combine(Paths.Content, "gpus")));
+        Assert.Equal(["rtx-3070", "l40s", "a100-sxm-80gb", "h100-sxm", "h200-sxm", "b200", SimulatedCards.ImaginaryId], cards.Select(c => c.Id));
+        Assert.Equal(new InferenceLabs.Observatory.Simulation.SimSpec(), cards[0].Spec);      // the labs' measured numbers
+        var h200 = cards.Single(c => c.Id == "h200-sxm");
+        Assert.Equal("H200 SXM · 141 GB · 4,800 GB/s", h200.Label);
+        Assert.Equal(4800e9, h200.Spec.BandwidthBytesPerSecond);
+        Assert.Equal(700, h200.Spec.PowerLimitW);
+        // The imaginary card says so in its menu line and in the name the GPU layer shows.
+        var what = cards[^1];
+        Assert.True(what.Spec.Imaginary);
+        Assert.StartsWith("Imaginary", what.Label);
+        Assert.StartsWith("Imaginary", what.Spec.GpuName);
+        Assert.Equal(16000e9, what.Spec.BandwidthBytesPerSecond);
+        Assert.All(cards.Take(cards.Count - 1), c => Assert.False(c.Spec.Imaginary));
+    }
+
+    [AvaloniaFact]
+    public void The_GPU_menu_lists_the_cards_and_picking_one_simulates_it()
+    {
+        using var tmp = new TempRuns();
+        var (w, ov) = OpenObserve(1500, 1000);
+        var pick = ButtonNamed(ov, "on RTX 3070");
+        Assert.True(pick.IsVisible);
+        var choices = ov.GpuChoices();
+        Assert.StartsWith("✓ RTX 3070", choices[0]);
+        Assert.Contains(choices, c => c.StartsWith("H100 SXM", StringComparison.Ordinal));
+        Assert.Contains(choices, c => c.StartsWith("Imaginary", StringComparison.Ordinal));
+
+        Click(w, pick);
+        ov.PickGpu(ov.Options.SimulatedCards.Single(c => c.Id == "h100-sxm"));
+        Assert.True(PumpUntil(() => ov.Controller.Simulator?.Spec.GpuName == "H100 SXM" && ov.Hub.Server.Connected, 20000), "Simulated didn't start on the H100");
+        Assert.True(PumpUntil(() => ov.Hub.Gpu?.Name == "H100 SXM", 5000));
+        Assert.Equal(3350e9, ov.Hub.ServingBandwidth);
+        Assert.Equal("on H100 SXM ▾", ButtonNamed(ov, "on ").Content);
+        Assert.StartsWith("✓ H100 SXM", ov.GpuChoices().Single(c => c.Contains("H100", StringComparison.Ordinal)));
+        w.Close();
+    }
 }

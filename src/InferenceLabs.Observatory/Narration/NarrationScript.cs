@@ -32,6 +32,8 @@ public static class NarrationNames
         ["ttft_ms"] = "the latest call's time to first token, as the agent measured it (ms)",
         ["itl_ms"] = "the server's mean inter-token latency in the last poll window (ms; else the last one seen)",
         ["tool_ms"] = "the demo tool step's fixed pause (ms)",
+        ["bandwidth_gbs"] = "the serving card's peak memory bandwidth in GB/s: the simulated card's, the one in this PC (Live), or the one a session was recorded on",
+        ["floor_ms"] = "the decode floor in ms: the model's weights read once at that bandwidth",
         ["batch_s"] = "seconds since this run started (its length once it ended)",
         ["queue_pct"] = "share of the agents' time spent before a first token (queue + prefill), 0-100",
         ["decode_pct"] = "share of the agents' time spent decoding, 0-100",

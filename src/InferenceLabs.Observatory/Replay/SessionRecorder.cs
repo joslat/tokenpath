@@ -21,6 +21,7 @@ public sealed class SessionRecorder
     readonly double _t0;
     readonly ObservatoryHub _hub;
     string? _gpu;
+    double? _bandwidthGbs;
     string _model;
     int _agents, _batches;
     double _last;
@@ -37,6 +38,7 @@ public sealed class SessionRecorder
         _model = server.Model;
         Server = server.Kind + (server.Version is null ? "" : " " + server.Version);
         _gpu = hub.Gpu?.Name;
+        _bandwidthGbs = hub.ServingBandwidth > 0 ? hub.ServingBandwidth / 1e9 : null;
 
         // The state the replay starts from.
         Record(new ServerEvent(_t0, server));
@@ -96,6 +98,7 @@ public sealed class SessionRecorder
                 Model = _model,
                 Server = Server,
                 Gpu = _gpu,
+                BandwidthGbs = _bandwidthGbs,
                 Agents = _agents,
                 Batches = _batches,
                 DurationSeconds = Math.Max(_last, Duration),

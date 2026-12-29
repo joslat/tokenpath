@@ -1,0 +1,19 @@
+{
+  "name": "A100 SXM 80GB",
+  "vendor": "nvidia",
+  "kind": "datacenter",
+  "arch": "Ampere",
+  "computeCapability": "8.0",
+  "memoryGb": 80,
+  "memoryType": "HBM2e",
+  "busBits": 5120,
+  "memoryGbps": 3.186,
+  "bandwidthGbs": 2039,
+  "powerW": 400,
+  "bf16Tflops": 312,
+  "match": [
+    "A100-SXM4-80GB"
+  ],
+  "source": "NVIDIA's A100 datasheet: 80 GB HBM2e, 2,039 GB/s, 400 W; BF16 312 TFLOPS dense (624 with sparsity)",
+  "notes": "The PCIe card (A100 80GB PCIe) has 1,935 GB/s and 300 W: not this file."
+}

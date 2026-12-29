@@ -34,12 +34,61 @@ public sealed record SimSpec
     public double IdlePowerW { get; init; } = 22;
     public double PowerLimitW { get; init; } = 220;
 
+    /// <summary>A card with made-up numbers: labelled as imaginary wherever it appears.</summary>
+    public bool Imaginary { get; init; }
+
+    /// <summary>The 3070's dense BF16 tensor rate, which <see cref="PrefillTokensPerSecond"/> was measured at.</summary>
+    public const double BaselineBf16Tflops = 40.6;
+    /// <summary>vLLM's default share of GPU memory (--gpu-memory-utilization) on a server.</summary>
+    public const double ServerMemoryUtilization = 0.9;
+
+    /// <summary>
+    /// The same replica on another card. Only the card changes: the model, the scheduler's limits and the fixed cost
+    /// per step stay the ones measured on the RTX 3070 (a server outside WSL may pay less of the latter).
+    /// <list type="bullet">
+    /// <item>bandwidth, memory and power are the card's;</item>
+    /// <item>the KV cache gets what vLLM's default 90% of memory leaves after weights, activations and the CUDA
+    /// context (on a desktop card, the Windows desktop's share too);</item>
+    /// <item>prefill and the per-sequence compute scale with the dense BF16 rate (with bandwidth when it isn't known).</item>
+    /// </list>
+    /// </summary>
+    public static SimSpec ForCard(string gpuName, double bandwidthGbs, double memoryGb, double powerW = 0, double bf16Tflops = 0,
+        bool desktop = false, bool imaginary = false)
+    {
+        var b = new SimSpec();
+        double memory = memoryGb * 1024 * 1024 * 1024;
+        double other = desktop ? b.OtherMemoryBytes : 0.5e9;
+        double kvBytes = memory * ServerMemoryUtilization - other - b.WeightsBytes - b.ActivationBytes;
+        int kvTokens = Math.Max(b.BlockSize * 64, (int)Math.Min(int.MaxValue / 2, kvBytes / b.KvBytesPerToken) / b.BlockSize * b.BlockSize);
+        double compute = bf16Tflops > 0 ? bf16Tflops / BaselineBf16Tflops : bandwidthGbs * 1e9 / b.BandwidthBytesPerSecond;
+        double power = powerW > 0 ? powerW : b.PowerLimitW;
+        return b with
+        {
+            GpuName = gpuName,
+            BandwidthBytesPerSecond = bandwidthGbs * 1e9,
+            GpuMemoryBytes = memory,
+            OtherMemoryBytes = other,
+            KvCapacityTokens = kvTokens,
+            PrefillTokensPerSecond = b.PrefillTokensPerSecond * compute,
+            PerSequenceSeconds = b.PerSequenceSeconds / compute,
+            PowerLimitW = power,
+            IdlePowerW = Math.Round(power * b.IdlePowerW / b.PowerLimitW),
+            Imaginary = imaginary,
+        };
+    }
+
     public int KvBlocks => Math.Max(1, KvCapacityTokens / BlockSize);
     public double WeightsReadSeconds => WeightsBytes / BandwidthBytesPerSecond;
     public double KvReservedBytes => (double)KvBlocks * BlockSize * KvBytesPerToken;
     public string Describe() => string.Create(CultureInfo.InvariantCulture,
         $"{WeightsBytes / 1e9:0.0} GB weights ÷ {BandwidthBytesPerSecond / 1e9:0} GB/s = {WeightsReadSeconds * 1000:0.0} ms per step + {FixedStepSeconds * 1000:0.00} ms fixed; prefill {PrefillTokensPerSecond:#,0} tok/s; KV {KvBlocks * BlockSize:#,0} tokens");
 }
+
+/// <summary>A card Observe can simulate: what its GPU ▾ menu lists.</summary>
+/// <param name="Id">The card file's id (rtx-3070, h100-sxm…), or a made-up id for an imaginary card.</param>
+/// <param name="Label">The menu's line, e.g. "H100 SXM · 80 GB · 3,350 GB/s".</param>
+/// <param name="Note">Where its numbers come from, for the tooltip.</param>
+public sealed record SimCard(string Id, string Label, SimSpec Spec, string Note);
 
 /// <summary>Receives what the engine produces for one request.</summary>
 public interface ISimSink

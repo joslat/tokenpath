@@ -154,9 +154,15 @@ shipped tour has such a stop yet.
 
 ## 6. Observe: simulated GPUs, scenarios and assist mode
 
-- **Simulated GPUs:** pick an A100, H100, H200 or B200, from the same card files as item 1, and watch the simulator
-  serve the same agents with that card's bandwidth and memory. "What-if" cards with made-up numbers are labelled as
-  imaginary everywhere they appear.
+- **Simulated GPUs (built):** **on RTX 3070 ▾**, next to Simulated, picks the card the simulator models: the 3070
+  as the labs measured it, an L40S, A100, H100, H200 or B200 from `content/gpus/`, or one imaginary card.
+  - Only the card changes: its bandwidth, memory and power; a KV cache sized as vLLM's default 90% of memory would
+    leave; prefill scaled by BF16 throughput. The model, the scheduler's limits and the fixed cost per step stay the
+    3070's.
+  - Narration quotes the serving card's bandwidth and decode floor, in Live too (the card Setup found), and a
+    recording keeps them.
+  - The imaginary card (a B200 with twice the bandwidth) says "Imaginary" in the menu and on the GPU layer.
+  - Next: more imaginary cards from sliders, and the scheduler's limits per card (vLLM raises them on big cards).
 - **Scenarios:** recorded or scripted runs of classic situations:
   - KV cache pressure and preemption;
   - prefix-cache wins with a shared system prompt;
