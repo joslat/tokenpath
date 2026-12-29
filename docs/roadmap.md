@@ -101,8 +101,12 @@ numbers into Observe, next to the server's and the GPU's. In stages, the first t
   - A button on each lab report runs `aiperf plot <the lab's runs> --dashboard` in WSL and opens it in the browser.
   - Across a sweep it shows Pareto curves and TTFT against throughput. For a single run it shows timelines of each request.
   - The runs on your own GPU gain `--gpu-telemetry pynvml`. That fills the per-GPU plots and records power, which item 7 needs.
-- **A live dashboard while a step runs (P1, S).** Steps that run AIPerf get `--api-port`. AIPerf then serves its own
-  live page at `/dashboard`, and its numbers as JSON, as Prometheus text and over a WebSocket.
+- **A live dashboard while a step runs (P1, S): built.**
+  - Each AIPerf step has a *Watch live in AIPerf's dashboard* switch. With it on, the run gets `--api-port` and
+    `--stats-interval 5`, and the app opens AIPerf's live page once it answers (about 12 s in).
+  - The page closes with the run. AIPerf also serves its numbers as JSON, as Prometheus text and over a WebSocket,
+    which the next stage reads.
+  - It's opt-in because the stats interval prints a metrics block into the console every 5 s.
 - **Observe: AIPerf as a named client (P2, M).** Observe reads that live feed.
   - The anonymous "other client" becomes "AIPerf · concurrency 8 · 62 %".
   - A small panel puts the client's view beside the server's:

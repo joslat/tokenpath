@@ -50,6 +50,10 @@ over the lab's runs, each under its step's name, and opens it in your browser:
 *What it runs* shows the script. Stop, or closing the app, ends it. On your own GPU the benchmarks also record GPU
 readings (`--gpu-telemetry pynvml`), which fill its per-GPU charts.
 
+**Watch a run live.** Each AIPerf step has a *Watch live in AIPerf's dashboard* switch. With it on, the run serves
+AIPerf's own live page, which opens in your browser about 12 s in and closes when the run ends. The console then also
+shows a metrics block every 5 s.
+
 **Energy and cost per token.** With those readings, the report adds the GPU's power, energy per output token and
 tokens per joule for each run. It also shows what a million output tokens cost in electricity and on a cloud GPU, at
 prices you set.
