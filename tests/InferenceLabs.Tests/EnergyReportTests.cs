@@ -94,6 +94,40 @@ public class EnergyReportTests
     }
 
     [AvaloniaFact]
+    public void Each_run_can_be_priced_in_the_Calculator_with_its_lengths_and_energy()
+    {
+        using var tmp = new TempRuns();
+        var (view, ctx, w) = Open(tmp, 300, 60);
+        InferenceLabs.Calculator.Measurement? got = null;
+        ctx.App.PriceInCalculator = m => got = m;
+        // The section was built before the hand-off was set: rebuild it, as the app does when the page opens.
+        view.Refresh();
+        Dispatcher.UIThread.RunJobs();
+        var row = view.GetVisualDescendants().OfType<WrapPanel>().Single(p => p.Name == "EnergyToCalculator");
+        var buttons = row.GetVisualDescendants().OfType<Button>().ToList();
+        Assert.Equal(2, buttons.Count);
+        buttons[1].RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.NotNull(got);
+        var fixture = AiperfResult.Load(Path.Combine(tmp.Dir, "eight"))!;
+        Assert.Equal(fixture.Get("request_throughput"), got!.RequestsPerSecond);
+        Assert.Equal(fixture.Get("output_sequence_length"), got.OutputTokens);
+        Assert.Equal(fixture.Get("input_sequence_length"), got.InputTokens);
+        Assert.Equal(1, got.Gpus);
+        Assert.Equal(60, got.MjPerOutputToken);
+        Assert.Equal(ReportView.DefaultKwhPrice, got.KwhPrice);
+        Assert.StartsWith("Lab 3, 2. Eight users", got.Source);
+        w.Close();
+
+        // Without a request throughput there's nothing to hand over.
+        var dir = Run(tmp.Dir, "no-rps", 100);
+        var file = Path.Combine(dir, "profile_export_aiperf.json");
+        var json = JsonNode.Parse(File.ReadAllText(file))!.AsObject();
+        json.Remove("request_throughput");
+        File.WriteAllText(file, json.ToJsonString());
+        Assert.Null(ReportView.ForCalculator(AiperfResult.Load(dir)!, "x", null, 0.3));
+    }
+
+    [AvaloniaFact]
     public void Without_GPU_readings_there_is_no_energy_section()
     {
         using var tmp = new TempRuns();

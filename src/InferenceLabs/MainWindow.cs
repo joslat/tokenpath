@@ -98,6 +98,11 @@ public sealed class MainWindow : Window
             Navigate("calculator", null);
             if (_views.GetValueOrDefault("calculator") is CalculatorView cv) cv.SetMeasured(rps, source);
         };
+        _app.PriceInCalculator = run =>
+        {
+            Navigate("calculator", null);
+            if (_views.GetValueOrDefault("calculator") is CalculatorView cv) cv.SetMeasured(run);
+        };
 
         // Pages: Start here and Setup, then the tools that span every lab, then the labs by stage of the route.
         _pages.Add("start");

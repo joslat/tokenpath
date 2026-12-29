@@ -14,7 +14,7 @@ welcome: the items marked **good first contribution** need no deep knowledge of 
 | 4 | [A docs site](#4-a-docs-site) | P1 | S | A searchable home for the tour, the quickstart and the setup guide |
 | 5 | [Review leftovers](#5-review-leftovers) | P1 | S | Small known issues from the reviews |
 | 6 | [Observe: simulated GPUs, scenarios and assist mode](#6-observe-simulated-gpus-scenarios-and-assist-mode) | P2 | M | See an H100 or a B200 serve the same agents; replay classic situations slowly, explained |
-| 7 | [Energy and cost per token](#7-energy-and-cost-per-token) | P2 | S | Joules and money per million tokens, from your own measurements (in the reports now) |
+| 7 | [Energy and cost per token](#7-energy-and-cost-per-token) | P2 | S | Joules and money per million tokens, from your own measurements, in the reports and the Calculator |
 | 8 | [New labs](#8-new-labs) | P2 | M–L | Quantization, long context, engines compared, structured output, LoRA |
 | 9 | [Share a card's results](#9-share-a-cards-results) | P2 | S | A community table of decode floors and knees, card by card (built for Lab 2) |
 | 10 | [AMD, Intel and Apple](#10-amd-intel-and-apple) | P3 | L | The vendor-neutral half of the labs on other GPUs |
@@ -203,7 +203,13 @@ works out energy per output token and tokens per joule from them. Each report th
 section: the GPU's power, energy per output token, tokens per joule, and what a million output tokens cost in
 electricity and on a cloud GPU, at prices you set.
 
-**Still to do:** the same measured cost beside the Calculator's estimates.
+**Built beside the Calculator's estimates.** Under the table, **Price a run in the Calculator** has a button per run.
+It opens the Calculator's Cost step with the run's requests per second as one copy's load, its output and input
+tokens, one GPU and its energy per token. The Cost step then shows the run's own cost per million output tokens, on a
+rented GPU at the price and busy share set there and in electricity, and what share of the rented price the
+electricity is. **Use the measurement** puts the run's numbers into the formula.
+
+**Next:** price a whole sweep at once, and pick the level inside the latency targets.
 
 ## 8. New labs
 

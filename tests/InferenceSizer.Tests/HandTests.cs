@@ -278,4 +278,41 @@ public class HandTests
         Assert.Equal(3.2, vm.Workload.CopyLoad);
         Assert.Throws<ArgumentOutOfRangeException>(() => view.SetMeasured(0, "nothing"));
     }
+
+    [AvaloniaFact]
+    public void A_measured_run_with_its_lengths_and_energy_is_priced_on_the_Cost_step()
+    {
+        var (w, view) = Open();
+        var vm = view.ViewModel;
+        // Lab 2's sweep at 8 users on an RTX 3070: 2.47 req/s of 256 output tokens, 246 mJ per output token.
+        view.SetMeasured(new Measurement(2.47, "Lab 2, concurrency 8")
+        {
+            OutputTokens = 256, InputTokens = 128, Gpus = 1, Gpu = "RTX 3070", MjPerOutputToken = 246, KwhPrice = 0.30,
+        });
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(StepId.Cost, vm.Step?.Id);                    // the hand-off opens the Cost step
+        Assert.Equal("Measured: 2.47 req/s (Lab 2, concurrency 8) · 256 output tokens · 1 GPU (RTX 3070)", vm.MeasuredText);
+        Assert.True(vm.ShowMeasuredCost);
+        Assert.False(vm.MeasuredInUse);
+        // 2.47 × 256 = 632 tokens/s on one GPU. At the default $3 per GPU-hour and 60% busy:
+        // 3 ÷ (632.32 × 3600 × 0.6 ÷ 1e6) = $2.20 per million. Electricity: 246 ÷ 3600 × 0.30 = $0.0205 per million (just under, as a double).
+        Assert.Contains("632 output tokens/s per GPU, so $2.20 per million at $3.00 per GPU-hour and 60% busy", vm.MeasuredCostText);
+        Assert.Contains("246 mJ per output token, $0.020 per million at $0.30 per kWh, 0.9% of the rented price", vm.MeasuredCostText);
+        Assert.Contains("The price per GPU-hour is for the H100 picked here: set what an hour of your RTX 3070 costs", vm.MeasuredCostText);
+        Assert.Contains("Use the measurement", vm.MeasuredCostText);
+        Shoot(w, "measured-cost");
+
+        vm.UseMeasuredCommand.Execute(null);
+        Assert.Equal(2.47, vm.Workload.CopyLoad);
+        Assert.Equal(256, vm.Workload.OutputTokens);
+        Assert.Equal(128, vm.Workload.InputTokens);
+        Assert.Equal(1, vm.Workload.Tp);
+        Assert.True(vm.MeasuredInUse);
+        Assert.Equal("$2.20", vm.Result);                           // the formula now agrees with the run
+        Assert.DoesNotContain("Use the measurement", vm.MeasuredCostText);
+
+        // Changing a length the run fixed takes the measurement out of use again.
+        vm.Inputs.OfType<NumberInput>().First(i => i.Label == "Output tokens").Number = 400;
+        Assert.False(vm.MeasuredInUse);
+    }
 }

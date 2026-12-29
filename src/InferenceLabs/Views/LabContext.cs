@@ -133,6 +133,10 @@ public sealed class AppState
     /// where it came from) into the Calculator and opens it.</summary>
     public Action<double, string>? UseInCalculator { get; set; }
 
+    /// <summary>Set by the main window when the Calculator is there: hands it a measured run with its lengths, GPUs
+    /// and energy, so the Calculator's Cost step can price it beside its estimate, and opens it.</summary>
+    public Action<InferenceLabs.Calculator.Measurement>? PriceInCalculator { get; set; }
+
     /// <summary>Lab 1's current model, tokenizer and endpoint, for the online checks.</summary>
     public Func<(string model, string tokenizer, string url)>? Lab1Params { get; set; }
 

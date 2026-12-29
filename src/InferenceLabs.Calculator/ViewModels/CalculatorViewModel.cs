@@ -301,26 +301,83 @@ public partial class CalculatorViewModel : ObservableObject
     // ---------- a measured "one copy holds", handed in by the host ----------
     [ObservableProperty, NotifyPropertyChangedFor(nameof(MeasuredText))] double? _measured;
     [ObservableProperty, NotifyPropertyChangedFor(nameof(MeasuredText))] string _measuredSource = "";
-    public string MeasuredText => Measured is { } m ? $"Measured: {Fmt.N(m)} req/s ({MeasuredSource})" : "";
+    /// <summary>The whole measurement, with whatever lengths, GPUs and energy the host knew.</summary>
+    public Measurement? MeasuredRun { get; private set; }
+    public string MeasuredText => Measured is { } m
+        ? $"Measured: {Fmt.N(m)} req/s ({MeasuredSource})"
+          + (MeasuredRun?.OutputTokens is double o ? $" · {Fmt.N(o, 0)} output tokens" : "")
+          + (MeasuredRun?.Gpus is int g ? $" · {Fmt.Count(g, "GPU", "GPUs")}{(MeasuredRun.Gpu is { Length: > 0 } n ? $" ({n})" : "")}" : "")
+        : "";
     public bool ShowMeasured => Measured is not null && Step?.Id is (StepId.Copies or StepId.Cost) && ShowInputs;
-    public bool MeasuredInUse => Measured is { } m && Math.Abs(_workload.CopyLoad - Math.Clamp(m, CopyLoadMin, CopyLoadMax)) < 1e-9;
+
+    // What "Use the measurement" puts in: one copy holds, and the run's lengths and GPUs when the host gave them.
+    Workload WithMeasured(Workload w)
+    {
+        if (Measured is not { } m) return w;
+        w = w with { CopyLoad = Math.Clamp(m, CopyLoadMin, CopyLoadMax) };
+        if (MeasuredRun?.OutputTokens is double o) w = w with { OutputTokens = Math.Clamp(Math.Round(o), 10, 20_000) };
+        if (MeasuredRun?.InputTokens is double i) w = w with { InputTokens = Math.Clamp(Math.Round(i), 10, 200_000) };
+        if (MeasuredRun?.Gpus is int g and (1 or 2 or 4 or 8)) w = w with { Tp = g };
+        return w;
+    }
+    public bool MeasuredInUse => Measured is not null && WithMeasured(_workload) == _workload;
 
     /// <summary>Offers a benchmarked "one copy holds" (requests per second within the targets) on the Copies and Cost steps.</summary>
-    public void SetMeasured(double requestsPerSecond, string source)
+    public void SetMeasured(double requestsPerSecond, string source) => SetMeasured(new Measurement(requestsPerSecond, source));
+
+    /// <summary>
+    /// Offers a measurement on the Copies and Cost steps. With the run's lengths, GPUs and energy, the Cost step also
+    /// shows what the measured run costs per million output tokens, on a rented GPU and in electricity.
+    /// </summary>
+    public void SetMeasured(Measurement run)
     {
-        if (!double.IsFinite(requestsPerSecond) || requestsPerSecond <= 0) throw new ArgumentOutOfRangeException(nameof(requestsPerSecond), "Requests per second must be above zero.");
-        MeasuredSource = string.IsNullOrWhiteSpace(source) ? "measured" : source.Trim();
-        Measured = requestsPerSecond;
+        if (!double.IsFinite(run.RequestsPerSecond) || run.RequestsPerSecond <= 0) throw new ArgumentOutOfRangeException(nameof(run), "Requests per second must be above zero.");
+        MeasuredRun = run with { Source = string.IsNullOrWhiteSpace(run.Source) ? "measured" : run.Source.Trim() };
+        MeasuredSource = MeasuredRun.Source;
+        Measured = run.RequestsPerSecond;
         Recalculate();
     }
 
-    public void ClearMeasured() { Measured = null; Recalculate(); }
+    public void ClearMeasured() { Measured = null; MeasuredRun = null; Recalculate(); }
 
     [RelayCommand]
     void UseMeasured()
     {
-        if (Measured is { } m) Change(_workload with { CopyLoad = Math.Clamp(m, CopyLoadMin, CopyLoadMax) });
+        if (Measured is not null) Change(WithMeasured(_workload));
     }
+
+    /// <summary>
+    /// On the Cost step: the measured run's own cost per million output tokens, at the price and busy share set here,
+    /// and its electricity when the host gave the energy. Empty without a measurement.
+    /// </summary>
+    public string MeasuredCostText
+    {
+        get
+        {
+            if (MeasuredRun is not { } r || Step?.Id != StepId.Cost) return "";
+            var w = _workload;
+            double output = r.OutputTokens ?? w.OutputTokens;
+            int gpus = r.Gpus is int g and > 0 ? g : w.Tp;
+            double perGpu = r.RequestsPerSecond * output / gpus;
+            double cloud = w.PricePerGpuHour / (perGpu * 3600 * w.BusyPercent / 100 / 1e6);
+            var sb = new StringBuilder();
+            sb.Append($"Your run: {Fmt.N(perGpu, 0)} output tokens/s per GPU, so {Fmt.SmallMoney(cloud)} per million at {Fmt.Money(w.PricePerGpuHour)} per GPU-hour and {Fmt.N(w.BusyPercent, 0)}% busy.");
+            if (r.MjPerOutputToken is double mj && mj > 0)
+            {
+                double kwh = r.KwhPrice ?? 0.30;
+                // A million tokens at mj millijoules each is mj·1000 J, and a kWh is 3.6 MJ. Electricity pays only
+                // for the busy hours' tokens, so the busy share doesn't change it.
+                double power = mj / 3600 * kwh;
+                sb.Append($" Its electricity: {Fmt.N(mj, mj >= 100 ? 0 : 1)} mJ per output token, {Fmt.SmallMoney(power)} per million at {Fmt.Money(kwh)} per kWh");
+                sb.Append(cloud > 0 ? $", {Fmt.N(power / cloud * 100, power / cloud >= .1 ? 0 : 1)}% of the rented price: renting pays mostly for the GPU, not its power." : ".");
+            }
+            if (r.Gpu is { Length: > 0 } card && !string.Equals(card, w.Gpu.Name, StringComparison.OrdinalIgnoreCase))
+                sb.Append($" The price per GPU-hour is for the {w.Gpu.Name} picked here: set what an hour of your {card} costs to price your run.");
+            if (!MeasuredInUse) sb.Append(" Use the measurement to see the formula with these numbers.");
+            return sb.ToString();
+        }
+    }
+    public bool ShowMeasuredCost => ShowMeasured && MeasuredCostText.Length > 0;
 
     // ---------- navigation ----------
     [RelayCommand]
@@ -394,7 +451,7 @@ public partial class CalculatorViewModel : ObservableObject
         Scenario = $"{s.W.Model.Name}, {s.W.Weights.Name}, TP{s.W.Tp} on {s.W.Gpu.Name}";
         HandState = BuildHand(s);
         HandSay = [.. Hand.Say(s).Select(x => new FingerSentence(x.Finger, x.Text))];
-        foreach (var p in new[] { nameof(RememberedCount), nameof(ShowMeasured), nameof(MeasuredInUse), nameof(RecallActive), nameof(IsRebuilding), nameof(ShowInputs), nameof(GuessArea) })
+        foreach (var p in new[] { nameof(RememberedCount), nameof(ShowMeasured), nameof(MeasuredInUse), nameof(MeasuredText), nameof(MeasuredCostText), nameof(ShowMeasuredCost), nameof(RecallActive), nameof(IsRebuilding), nameof(ShowInputs), nameof(GuessArea) })
             OnPropertyChanged(p);
         if (Task is null) { OnPropertyChanged(nameof(Hidden)); OnPropertyChanged(nameof(CanGuess)); return; }
 

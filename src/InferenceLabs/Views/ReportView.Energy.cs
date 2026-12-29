@@ -45,6 +45,47 @@ public sealed partial class ReportView
         return d.ToString("F" + decimals, CultureInfo.InvariantCulture);
     }
 
+    /// <summary>
+    /// What a run hands the Calculator: its request throughput as "one copy holds", its mean lengths, one GPU, and its
+    /// energy and electricity price. Null without a request throughput.
+    /// </summary>
+    public static InferenceLabs.Calculator.Measurement? ForCalculator(AiperfResult r, string source, string? gpu, double kwhPrice) =>
+        r.Get("request_throughput") is double rps && rps > 0
+            ? new(rps, source)
+            {
+                OutputTokens = r.Get("output_sequence_length") is double o && o > 0 ? o : null,
+                InputTokens = r.Get("input_sequence_length") is double i && i > 0 ? i : null,
+                Gpus = 1,
+                Gpu = gpu,
+                MjPerOutputToken = r.Get("nvidia_energy_per_output_token") is double mj && mj > 0 ? mj : null,
+                KwhPrice = kwhPrice,
+            }
+            : null;
+
+    // A button per run that sends it to the Calculator's Cost step.
+    Control? CalculatorButtons(List<(string Label, AiperfResult R)> runs)
+    {
+        if (_ctx.App.PriceInCalculator is not { } price) return null;
+        var row = new WrapPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(new TextBlock { Text = "Price a run in the Calculator:", FontSize = 13.5, Foreground = Skin.Soft, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 10, 6) });
+        foreach (var (label, r) in runs)
+        {
+            var b = Ui.Btn(label + " →", () =>
+            {
+                string model = r.Model is { Length: > 0 } md && !label.Contains(md, StringComparison.OrdinalIgnoreCase) ? $", {md}" : "";
+                if (ForCalculator(r, $"Lab {_ctx.Lab.Number}, {label}{model}", _ctx.App.Gpu?.Name, Price(KwhParam, DefaultKwhPrice)) is { } m) price(m);
+            });
+            b.IsEnabled = r.Get("request_throughput") is > 0;
+            ToolTip.SetTip(b, "Opens the Calculator's Cost step with this run's requests per second as one copy's load, and its output and " +
+                "input tokens, one GPU and its energy per token: its cost per million beside the Calculator's estimate. " +
+                "Its throughput is what one copy held at this load, inside your targets or not.");
+            b.Margin = new Thickness(0, 0, 8, 6);
+            row.Children.Add(b);
+        }
+        row.Name = "EnergyToCalculator";
+        return row;
+    }
+
     double Price(string key, double fallback) =>
         _ctx.Notebook.Params.TryGetValue(key, out var s) && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= 0 ? v : fallback;
 
@@ -130,9 +171,11 @@ public sealed partial class ReportView
             "short answers) mostly pays for idle power. The cloud column divides an hour's price by the tokens this throughput " +
             "would make in that hour. No currency is assumed: the prices are yours.", 13.5, Skin.Dim);
         var t = H("Energy and cost per token");
+        var body = Ui.V(12, prices, Ui.Card(Ui.V(10, best, tableHost), 14), note);
+        if (CalculatorButtons(withEnergy) is { } calc) body.Children.Add(calc);
         _root.Children.Add(Section(t,
             "From the GPU readings AIPerf recorded during each run (--gpu-telemetry pynvml).",
-            Ui.V(12, prices, Ui.Card(Ui.V(10, best, tableHost), 14), note)));
+            body));
 
         _energyMd = () =>
         {
