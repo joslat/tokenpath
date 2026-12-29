@@ -554,6 +554,7 @@ public sealed class MainWindow : Window
         foreach (var v in _views.Values.OfType<LabView>()) v.StopAll();
         foreach (var c in _views.Values.OfType<CalculatorView>()) c.Save();
         foreach (var o in _views.Values.OfType<ObservatoryView>()) o.Dispose();
+        AiperfDashboard.Shared.StopBlocking();
         base.OnClosing(e);
     }
 

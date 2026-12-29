@@ -34,7 +34,7 @@ SWEEP = (SNAP +
          "aiperf profile --model {{model}} --url http://127.0.0.1:{{port}} --endpoint-type chat --streaming --tokenizer $M "
          "--isl {{isl}} --osl {{osl}} --extra-inputs ignore_eos:true --concurrency {{levels}} --benchmark-duration 20 --benchmark-grace-period 60 "
          "--warmup-request-count 16 --warmup-concurrency 8 --goodput \"time_to_first_token:{{ttft}} inter_token_latency:{{tpot}}\" "
-         "--no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}")
+         "--gpu-telemetry pynvml --ui simple --artifact-dir {{run_dir}}")
 
 ANN = {
     "timeout": "Stop the command if it runs longer than the limit after it: AIConfigurator first fetches config.json from Hugging Face, and WSL's connection there sometimes hangs without an error.",

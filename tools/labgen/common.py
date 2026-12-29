@@ -139,14 +139,14 @@ CHECK_ANN = {
 
 def bench(model, rest):
     return (f"HF_HUB_OFFLINE=1 aiperf profile --model {model} --url http://127.0.0.1:{{{{port}}}} --endpoint-type chat --streaming --tokenizer {model} "
-            + rest + " --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}")
+            + rest + " --gpu-telemetry pynvml --ui simple --artifact-dir {{run_dir}}")
 
 
 BENCH_ANN = {
     "HF_HUB_OFFLINE=1": "For this command only: load the tokenizer from your Hugging Face cache without asking the Hub. This lab's first step downloaded it. In testing, Ubuntu's connection to huggingface.co sometimes hung, and AIPerf gave up after 5 minutes of waiting for it.",
     "--url http://127.0.0.1:{{port}}": "The server in WSL: no network between AIPerf and the GPU.",
     "--extra-inputs ignore_eos:true": "Every answer runs to exactly the requested length, so runs compare fairly.",
-    "--no-gpu-telemetry": "Don't look for NVIDIA's DCGM exporter, which a desktop doesn't run.",
+    "--gpu-telemetry pynvml": "Read your GPU's utilisation, memory, power and energy through NVIDIA's driver library while the run goes. AIPerf saves them beside the results, and its dashboard charts them (per-GPU throughput, tokens per joule).",
     "--ui simple": "Plain progress lines instead of a full-screen dashboard, so the output reads well here.",
     "--artifact-dir {{run_dir}}": "Write AIPerf's results into this run's folder, where the report finds them.",
 }

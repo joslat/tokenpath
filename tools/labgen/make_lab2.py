@@ -83,7 +83,7 @@ SELF_ANN = {
 def bench_c1(model):
     return (f"HF_HUB_OFFLINE=1 aiperf profile --model {model} --url http://127.0.0.1:{{{{port}}}} --endpoint-type chat --streaming "
             f"--tokenizer {model} --isl 128 --osl 256 --extra-inputs ignore_eos:true --concurrency 1 --request-count 16 "
-            "--warmup-request-count 2 --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}")
+            "--warmup-request-count 2 --gpu-telemetry pynvml --ui simple --artifact-dir {{run_dir}}")
 
 
 SERVER_BUBBLES = [
@@ -301,7 +301,7 @@ lab = {
                     "after": "The Report tab draws the curve. Your number is the highest load that still meets the targets: that's the per-instance capacity you'd divide a customer's peak load by.",
                     "command": ("HF_HUB_OFFLINE=1 aiperf profile --model {{model_small}} --url http://127.0.0.1:{{port}} --endpoint-type chat --streaming --tokenizer {{model_small}} "
                                 "--isl 512 --osl 256 --extra-inputs ignore_eos:true --concurrency 1,4,16,32,64 --benchmark-duration 20 --benchmark-grace-period 60 "
-                                "--warmup-request-count 32 --warmup-concurrency 16 --goodput \"time_to_first_token:{{ttft_slo}} inter_token_latency:{{itl_slo}}\" --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}"),
+                                "--warmup-request-count 32 --warmup-concurrency 16 --goodput \"time_to_first_token:{{ttft_slo}} inter_token_latency:{{itl_slo}}\" --gpu-telemetry pynvml --ui simple --artifact-dir {{run_dir}}"),
                     "annotations": {
                         "--concurrency 1,4,16,32,64": "A list makes AIPerf run one benchmark per value, each in its own folder (concurrency_1, concurrency_4, ...).",
                         "--benchmark-duration 20": "Each level sends requests for 20 seconds rather than a fixed count, so 1 user and 64 users get equal time.",

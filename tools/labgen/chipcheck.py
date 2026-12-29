@@ -52,6 +52,11 @@ for sec in lab["sections"]:
         bad = [a for a in st.get("annotations", {}) if a not in keys]
         unexplained = sorted({raw for k, raw, val in cs if k in ("cmd", "word") and raw not in st.get("annotations", {}) and raw not in glossary["words"] and "{{" not in raw and raw not in glossary["flags"]})
         uflags = sorted({raw for k, raw, val in cs if k == "flag" and raw not in glossary["flags"] and raw not in st.get("annotations", {}) and not (val and f"{raw} {val}" in st.get("annotations", {}))})
+        # aiperf plot (the report's "AIPerf's dashboard" button) only finds runs saved under AIPerf's default names.
+        renamed = [f for f in ("--profile-export-prefix", "--profile-export-file") if f in st.get("command", "")]
+        if renamed:
+            print(f"[{st['id']}]")
+            print("   AIPerf's dashboard can't find runs saved with:", renamed)
         if bad or unexplained or uflags:
             print(f"[{st['id']}]")
             if bad: print("   keys matching no chip:", bad)

@@ -16,7 +16,9 @@ def bench9():
             "awk " + AWK_SPLIT + " {{run_dir}}/before.txt {{run_dir}}/after.txt | tee {{run_dir}}/pods.txt")
 
 
-BENCH9_ANN = {**BENCH_ANN,
+# The mock answers without a GPU, so this benchmark keeps --no-gpu-telemetry (no GPU readings to record).
+BENCH9_ANN = {**{k: v for k, v in BENCH_ANN.items() if k != "--gpu-telemetry pynvml"},
+    "--no-gpu-telemetry": "Record no GPU readings: the mock server answers without a GPU.",
     "bash": "Run a shell script.",
     "tools/pod_requests.sh": "A five-line script in the repo: for every pod of the Deployment, kubectl exec runs a one-line Python inside the container that reads the mock server's /metrics, and prints the pod's name and its request counter. Open it to read it.",
     "{{run_dir}}/before.txt": "Each pod's request count before the benchmark.",

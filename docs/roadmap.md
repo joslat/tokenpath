@@ -87,7 +87,7 @@ public interface ILabPlanner
 AIPerf already draws a lot of charts. This item puts them one click from each lab report, and brings AIPerf's live
 numbers into Observe, next to the server's and the GPU's. In stages, the first two first:
 
-- **Reports open AIPerf's dashboard (P1, S).**
+- **Reports open AIPerf's dashboard (P1, S): built.**
   - A button on each lab report runs `aiperf plot <the lab's runs> --dashboard` in WSL and opens it in the browser.
   - Across a sweep it shows Pareto curves and TTFT against throughput. For a single run it shows timelines of each request.
   - The runs on your own GPU gain `--gpu-telemetry pynvml`. That fills the per-GPU plots and records power, which item 7 needs.

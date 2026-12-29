@@ -42,4 +42,12 @@ Below the bubbles: the results, and checks for errors, output length, tokenizer 
 
 Further down: your guesses beside the measurements, a one-sentence summary, and what the run can't tell you.
 
+**AIPerf's own dashboard.** Under the title, *Open in AIPerf's dashboard* starts `aiperf plot --dashboard` in WSL
+over the lab's runs, each under its step's name, and opens it in your browser:
+- the runs compared, each step or sweep level a point;
+- every request of one run over time.
+
+*What it runs* shows the script. Stop, or closing the app, ends it. On your own GPU the benchmarks also record GPU
+readings (`--gpu-telemetry pynvml`), which fill its per-GPU charts.
+
 [← Setup](setup.md) · [Calculator →](calculator.md)

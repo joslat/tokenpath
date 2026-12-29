@@ -1,0 +1,22 @@
+{
+  "about": "Which of plot_config.yaml's charts AIPerf's dashboard shows first, per lab. 'gpu' lists the charts that need GPU readings: they are left out when none of the runs has them.",
+  "gpu": [
+    "pareto_curve_throughput_per_gpu_vs_latency",
+    "pareto_curve_throughput_per_gpu_vs_interactivity",
+    "gpu_utilization_and_throughput_over_time"
+  ],
+  "default": {
+    "multi": ["interactivity_vs_throughput", "itl_vs_throughput", "ttft_vs_throughput", "pareto_curve_throughput_per_gpu_vs_latency"],
+    "single": ["ttft_over_time", "itl_over_time", "ttft_timeline", "gpu_utilization_and_throughput_over_time"]
+  },
+  "labs": {
+    "lab1": {
+      "multi": ["ttft_vs_input_length", "ttft_vs_throughput", "latency_vs_throughput"],
+      "single": ["ttft_over_time", "ttft_timeline", "latency_over_time"]
+    },
+    "lab2": {
+      "multi": ["itl_vs_throughput", "interactivity_vs_throughput", "pareto_curve_throughput_per_gpu_vs_interactivity", "ttft_vs_throughput"],
+      "single": ["itl_over_time", "ttft_timeline", "gpu_utilization_and_throughput_over_time"]
+    }
+  }
+}

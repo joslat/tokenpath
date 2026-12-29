@@ -102,11 +102,16 @@ public sealed partial class ReportView : ScrollViewer
         var refresh = Ui.Btn("Refresh", Refresh);
         var head = new DockPanel();
         var tools = Ui.H(8, refresh, copy, save);
+        tools.VerticalAlignment = VerticalAlignment.Top; // stays by the title when the dashboard bar shows what it runs
         DockPanel.SetDock(tools, Dock.Right);
         head.Children.Add(tools);
-        head.Children.Add(Ui.V(4,
+        var intro = Ui.V(4,
             Ui.T("Your lab report", 26, Skin.Ink, FontWeight.SemiBold),
-            Ui.T("Built from the latest successful run of each step. Runs with failed requests are shown but left out of the fits.", 14, Skin.Soft)));
+            Ui.T("Built from the latest successful run of each step. Runs with failed requests are shown but left out of the fits.", 14, Skin.Soft));
+        // AIPerf's own web dashboard over the same runs, for labs that benchmark with it.
+        if (lab.AllSteps.Any(s => s.Aiperf))
+            intro.Children.Add(Ui.Tour(new AiperfDashboardBar(lab.Id, () => AiperfDashboard.RunsFor(_ctx.Lab, _ctx.Notebook)), "TourAiperfDashboard"));
+        head.Children.Add(intro);
         _root.Children.Insert(0, head);
         if (Lead != null && !_root.Children.Contains(Lead)) _root.Children.Insert(1, Lead);
         _mdLeadAt = _md.Length;

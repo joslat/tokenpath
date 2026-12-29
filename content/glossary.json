@@ -421,6 +421,7 @@
     "--network-latency-automatic": "During the run AIPerf opens fresh TCP connections to the endpoint, times the handshake (one RTT) and reports network-adjusted TTFT with that RTT subtracted. Handshakes aren't requests, so they don't touch the rate limit.",
     "--no-server-metrics": "Skip scraping <url>/metrics (Prometheus). A hosted endpoint doesn't expose it; on your own vLLM or NIM it gives the server's view of queues and KV cache.",
     "--no-gpu-telemetry": "Skip GPU telemetry (DCGM). There is no GPU of yours in the path when you call a hosted endpoint.",
+    "--gpu-telemetry": "Record GPU readings while the run goes: pynvml reads them from NVIDIA's driver library on this machine (amdsmi does the same for AMD); without a value, AIPerf looks for NVIDIA's DCGM exporter.",
     "--goodput": "SLO thresholds, for example \"time_to_first_token:300 inter_token_latency:20\". AIPerf then reports goodput: the requests that met all of them.",
     "--warmup-request-count": "Requests to send before measuring, to absorb one-off costs. They still count against a rate limit.",
     "--show-trace-timing": "Print a DNS / connect / TLS / waiting / receiving breakdown at the end of the run.",
