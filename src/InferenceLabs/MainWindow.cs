@@ -185,6 +185,9 @@ public sealed class MainWindow : Window
         tour.Classes.Add("ghost");
         ToolTip.SetTip(tour, "A guided tour of this page (F1)");
         tour.Click += (_, _) => StartTour();
+        // The bar is the window's title bar (it drags the window): a button in it must say it's a button, or
+        // Windows takes the click as the start of a drag and the button never gets it.
+        WindowDecorationProperties.SetElementRole(tour, WindowDecorationsElementRole.User);
         Grid.SetColumn(tour, 2);
         grid.Children.Add(tour);
         Grid.SetColumn(_chips, 3);
@@ -209,7 +212,7 @@ public sealed class MainWindow : Window
             BorderThickness = new Thickness(0, 0, 0, 1),
             Child = grid,
         };
-        // The whole bar drags the window; the chips stay clickable.
+        // The whole bar drags the window; Tour and the chips stay clickable (their role is User).
         WindowDecorationProperties.SetElementRole(bar, WindowDecorationsElementRole.TitleBar);
         bar.DoubleTapped += (_, _) => WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
 
