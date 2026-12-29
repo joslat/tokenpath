@@ -68,6 +68,7 @@ public sealed class AiperfDashboardBar : Border
 
     void OnOpen()
     {
+        if (_dash.Switching) return;
         var runs = _runs();
         // Running over the same runs: just show it. A run finished since it started: start it again over all of them.
         if (_dash.IsRunningFor(_labId) && !_dash.IsStale(runs)) { _dash.OpenBrowser(_dash.Url); return; }
@@ -80,8 +81,8 @@ public sealed class AiperfDashboardBar : Border
         var state = mine ? _dash.State : DashboardState.Off;
         int n = _runs().Count;
         _stop.IsVisible = state is DashboardState.Starting or DashboardState.Running;
-        _open.IsEnabled = state != DashboardState.Starting && n > 0;
-        _open.Content = state switch
+        _open.IsEnabled = state != DashboardState.Starting && !_dash.Switching && n > 0;
+        _open.Content = _dash.Switching ? "Restarting AIPerf's dashboard…" : state switch
         {
             DashboardState.Starting => "Starting AIPerf's dashboard…",
             DashboardState.Running => "Open AIPerf's dashboard ▸",

@@ -588,7 +588,9 @@ public sealed class StepView : Border
     /// <summary>A live run's output: the port marker is taken out of the console, and AIPerf's page opens once it answers.</summary>
     void OnLiveOutput(string chunk, bool isErr)
     {
-        if (_liveReader is not { } reader) { _console.Enqueue(chunk, isErr); return; }
+        // The marker comes on stdout, which one thread reads: stderr goes straight to the console, so the reader
+        // is never fed from two threads at once.
+        if (isErr || _liveReader is not { } reader) { _console.Enqueue(chunk, isErr); return; }
         bool had = reader.Port != null;
         var rest = reader.Feed(chunk);
         if (rest.Length > 0) _console.Enqueue(rest, isErr);

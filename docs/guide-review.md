@@ -258,3 +258,12 @@ specs, and found them right.
 | I-7 | low | A running dashboard didn't include runs finished after it started. | The bar says so, and Open starts it again over all the runs. Test added. |
 | I-8 | low | Docs and Setup told users with an unknown card to set both values in Lab 2, but Lab 5 has its own bus width. | They name Lab 5's bus width too. |
 
+Round 2 checked those fixes: all eight hold, with no medium or high left. It found four lows, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| I-9 | low | stdout and stderr were both fed to one marker reader, from two threads. | Only stdout, where the marker is printed, goes through the reader. |
+| I-10 | low | A second click on a stale dashboard while the old one stopped could start an `aiperf plot` nobody tracked. | One start at a time: the button is disabled, and reads "Restarting…", until the old one has stopped. |
+| I-11 | low | Setup and the README suggested picking "a GDDR6 RTX 4070", which no card file describes. | The pick is for a card nvidia-smi can't see or found wrongly; a version the files don't describe needs its values typed. |
+| I-12 | low | A link to "4 · The report" used GitHub's anchor, which MkDocs spells differently. | The heading has an explicit anchor that both use. |
+

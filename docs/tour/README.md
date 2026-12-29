@@ -15,6 +15,6 @@ One window, five kinds of page. Press **? Tour** (or F1) on any page and it walk
 | | | |
 |:-:|:-:|:-:|
 | [<img src="img/start-hero.png" width="260" alt="Start here">](start-here.md)<br>**[Start here](start-here.md)**<br>the route and your next lab | [<img src="img/setup.png" width="260" alt="Setup">](setup.md)<br>**[Setup](setup.md)**<br>is your PC ready? | [<img src="img/lab-step.png" width="260" alt="A lab step">](labs.md)<br>**[Labs](labs.md)**<br>predict, run, explain |
-| [<img src="img/calc-home.png" width="260" alt="Calculator">](calculator.md)<br>**[Calculator](calculator.md)**<br>traffic in, GPUs out | [<img src="img/observe.png" width="260" alt="Observe">](observe.md)<br>**[Observe](observe.md)**<br>an agent and its server, side by side | [<img src="img/lab-report.png" width="260" alt="A lab report">](labs.md#4--the-report)<br>**[Reports](labs.md#4--the-report)**<br>your numbers, explained |
+| [<img src="img/calc-home.png" width="260" alt="Calculator">](calculator.md)<br>**[Calculator](calculator.md)**<br>traffic in, GPUs out | [<img src="img/observe.png" width="260" alt="Observe">](observe.md)<br>**[Observe](observe.md)**<br>an agent and its server, side by side | [<img src="img/lab-report.png" width="260" alt="A lab report">](labs.md#the-report)<br>**[Reports](labs.md#the-report)**<br>your numbers, explained |
 
 New here? Start with the [quickstart](../quickstart.md).

@@ -31,6 +31,8 @@ Below the bubbles: the results, and checks for errors, output length, tokenizer 
 1. **A question:** answer in your own words, as if explaining it to a colleague.
 2. **Then the report:** compare with what a good answer covers, or skip.
 
+<a id="the-report"></a>
+
 ## 4 · The report
 
 <img src="img/lab-report.png" width="900" alt="Lab 2's report">

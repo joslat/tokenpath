@@ -44,6 +44,8 @@ public sealed class AiperfDashboard
     public string? LabId { get; private set; }
     public int? Port { get; private set; }
     public int RunCount { get; private set; }
+    /// <summary>True while a start waits for the dashboard before it to stop.</summary>
+    public bool Switching { get; private set; }
     /// <summary>The runs the dashboard was started over: a later run makes it stale.</summary>
     public IReadOnlyList<DashboardRun> Runs { get; private set; } = Array.Empty<DashboardRun>();
 
@@ -202,7 +204,12 @@ public sealed class AiperfDashboard
     /// <summary>Starts the dashboard over these runs (stopping one already open) and opens it once it answers.</summary>
     public async Task StartAsync(string labId, IReadOnlyList<DashboardRun> runs)
     {
-        await StopAsync();
+        // One start at a time: a second click while the old dashboard stops would start a runner nobody tracks.
+        if (Switching) return;
+        Switching = true;
+        Changed?.Invoke();
+        try { await StopAsync(); }
+        finally { Switching = false; }
         int gen;
         lock (_gate)
         {
