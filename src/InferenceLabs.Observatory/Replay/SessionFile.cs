@@ -41,8 +41,15 @@ public sealed record SessionHeader
         string mode = Mode == ObservatoryMode.Simulated ? "simulated" : "live";
         string agents = Agents > 0 ? string.Create(inv, $"{Agents} agent{(Agents == 1 ? "" : "s")}") : "no run";
         string model = ShortModel(Model);
-        return string.Create(inv, $"{when} · {mode} · {agents}{(model.Length > 0 ? " · " + model : "")} · {DurationSeconds:0} s");
+        // A simulated session names its card: the same agents on an H100 or a made-up card aren't the 3070's run.
+        string card = Mode == ObservatoryMode.Simulated && Gpu is { Length: > 0 } g ? " on " + ShortGpuName(g) : "";
+        return string.Create(inv, $"{when} · {mode}{card} · {agents}{(model.Length > 0 ? " · " + model : "")} · {DurationSeconds:0} s");
     }
+
+    /// <summary>"NVIDIA GeForce RTX 3070" reads as "RTX 3070", an imaginary card as "an imaginary card".</summary>
+    public static string ShortGpuName(string gpu) =>
+        gpu.StartsWith("Imaginary", StringComparison.Ordinal) ? "an imaginary card"
+        : System.Text.RegularExpressions.Regex.Replace(gpu, @"^(NVIDIA\s+)?(GeForce\s+)?", "");
 
     /// <summary>"Qwen/Qwen3-0.6B" reads as "Qwen3-0.6B".</summary>
     public static string ShortModel(string model) => model.Contains('/') ? model[(model.LastIndexOf('/') + 1)..] : model;

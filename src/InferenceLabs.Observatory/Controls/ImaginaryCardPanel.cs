@@ -18,6 +18,7 @@ public sealed class ImaginaryCardPanel : Border
     readonly Slider _bw, _mem, _tf;
     readonly TextBlock _bwText = Text("", Palette.Ink, 13), _memText = Text("", Palette.Ink, 13), _tfText = Text("", Palette.Ink, 13);
     readonly StackPanel _explain = new() { Spacing = 4 };
+    readonly TextBlock _note = Text("", Palette.Amb, 12.5);
     readonly SimSpec _baseline;
     readonly double _powerW;
 
@@ -56,6 +57,7 @@ public sealed class ImaginaryCardPanel : Border
                 Row("Dense BF16 compute", _tf, _tfText, "Tensor throughput: it sets how fast prompts are read (prefill), so TTFT."),
                 new Border { Background = Brush(Palette.Card), CornerRadius = new CornerRadius(6), Padding = new Thickness(10, 8), Child = _explain },
                 new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { go, cancel } },
+                _note,
             },
         };
         Background = Brush(Palette.Panel);
@@ -63,8 +65,12 @@ public sealed class ImaginaryCardPanel : Border
         BorderThickness = new Thickness(1);
         CornerRadius = new CornerRadius(8);
         Padding = new Thickness(12);
+        KeyDown += (_, e) => { if (e.Key == Avalonia.Input.Key.Escape) { e.Handled = true; Cancelled?.Invoke(); } };
         Update();
     }
+
+    /// <summary>A line under the buttons, e.g. why the card couldn't be picked.</summary>
+    public void ShowNote(string text) => _note.Text = text;
 
     /// <summary>The card the sliders describe now.</summary>
     public SimCard Card => ImaginaryCard.Make(Value(_bw), Value(_mem), Value(_tf), _powerW);
@@ -90,9 +96,11 @@ public sealed class ImaginaryCardPanel : Border
 
     static double Value(Slider s) => Math.Exp(s.Value);
 
+    // Log scale: an arrow key moves a fiftieth of the range (×1.11 for bandwidth), Page Up/Down a tenth.
     static Slider LogSlider(double min, double max, double value) => new()
     {
         Minimum = Math.Log(min), Maximum = Math.Log(max), Value = Math.Log(Math.Clamp(value, min, max)), Width = 150,
+        SmallChange = (Math.Log(max) - Math.Log(min)) / 50, LargeChange = (Math.Log(max) - Math.Log(min)) / 10,
         VerticalAlignment = VerticalAlignment.Center,
     };
 

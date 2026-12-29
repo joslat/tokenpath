@@ -86,6 +86,15 @@ public sealed record SimSpec
     }
 
     public int KvBlocks => Math.Max(1, KvCapacityTokens / BlockSize);
+
+    /// <summary>One decode step with the given sequences' context lengths: the fixed cost, the weights read once, and
+    /// each sequence's KV cache read plus its small compute cost.</summary>
+    public double StepSeconds(IEnumerable<int> contexts)
+    {
+        double t = FixedStepSeconds + WeightsReadSeconds;
+        foreach (int c in contexts) t += c * KvBytesPerToken / BandwidthBytesPerSecond + PerSequenceSeconds;
+        return t;
+    }
     public double WeightsReadSeconds => WeightsBytes / BandwidthBytesPerSecond;
     public double KvReservedBytes => (double)KvBlocks * BlockSize * KvBytesPerToken;
     /// <summary>The share of a one-user decode step spent reading the weights (the rest is the fixed cost).</summary>
@@ -210,12 +219,7 @@ public sealed class SimEngine
     public IReadOnlyList<SimRequest> WaitingRequests => _waiting;
 
     /// <summary>The time one decode step takes with the given sequences' context lengths (no prefill).</summary>
-    public double DecodeStepSeconds(IEnumerable<int> contexts)
-    {
-        double t = Spec.FixedStepSeconds + Spec.WeightsReadSeconds;
-        foreach (int c in contexts) t += c * Spec.KvBytesPerToken / Spec.BandwidthBytesPerSecond + Spec.PerSequenceSeconds;
-        return t;
-    }
+    public double DecodeStepSeconds(IEnumerable<int> contexts) => Spec.StepSeconds(contexts);
 
     // ---- requests ------------------------------------------------------------------------------
 

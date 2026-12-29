@@ -199,9 +199,24 @@ public class ObserveButtonTests
         Click(w, go);
         Assert.True(PumpUntil(() => ov.Controller.Simulator?.Spec.Imaginary == true && ov.Hub.Server.Connected, 20000), "Simulated didn't start on the imaginary card");
         Assert.Equal(4_480, ov.Controller.Simulator!.Spec.BandwidthBytesPerSecond / 1e9, 3);
-        // The menu now lists it, ticked, before the designer.
+        // The menu now lists it, ticked, before the designer; the button names it briefly.
         var choices = ov.GpuChoices();
         Assert.StartsWith("✓ Imaginary: 4,480 GB/s · 48 GB · 400 TFLOPS", choices[^2]);
+        Assert.True(PumpUntil(() => (ButtonNamed(ov, "on ").Content as string) == "on Imaginary (4.5 TB/s) ▾", 3000));
+
+        // The keyboard moves a slider by a fiftieth of its range: from 448 GB/s, one arrow press is about ×1.11.
+        var again = ov.OpenCardDesigner()!;
+        Dispatcher.UIThread.RunJobs();
+        var bw = again.GetVisualDescendants().OfType<Slider>().Single(x => x.Name == "ImaginaryBandwidth");
+        Assert.Equal(Math.Log(20_000.0 / 100) / 50, bw.SmallChange, 6);
+
+        // While agents run, the pick waits and the panel says why.
+        _ = ov.Controller.RunAgentsAsync(1);
+        Assert.True(PumpUntil(() => ov.Controller.AgentsRunning, 5000));
+        var go2 = again.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ImaginarySimulate");
+        go2.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.Contains(again.GetVisualDescendants().OfType<TextBlock>(), t => t.Text?.StartsWith("Stop the agents first", StringComparison.Ordinal) == true);
+        ov.Controller.StopAgents();
         w.Close();
     }
 }

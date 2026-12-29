@@ -394,6 +394,22 @@ aligned at both levels. Nothing medium or high. The four lows were fixed anyway:
 | R8-3 | low | Sessions recorded before the progress' age was renamed lost it. | "age" is read when "page" is missing. |
 | R8-4 | low | Joining a run mid-way paired AIPerf's numbers of unknown age with the server as it was. | A start taken from counts Observe hasn't seen change is taken again at the first change. |
 
+### Review round 9: the imaginary-card designer
+
+The reviewer ran designed cards in Simulated and the designer at 1280×800 and 1920×1080. One user's step matched the
+prediction within 3.5 %, the starting values matched each card, and the flyout fit. 1 medium and 7 low, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R9-1 | medium | An arrow key moved a log slider by ×2.7, so an H100's 3,350 GB/s couldn't be set from the keyboard; Esc didn't close the panel. | Arrow keys move a fiftieth of the range (×1.11 for bandwidth), Page keys a tenth; Esc closes it. |
+| R9-2 | low | The one-user prediction left out the user's own KV read (+29 % at 4,000 tokens on a 3070-like card). | It uses the simulator's own step formula at an agent's average 2,400-token context, and counts KV in the share of the step spent reading memory. |
+| R9-3 | low | The TTFT line ignored that a long prompt is prefilled in chunks, each paying the fixed cost and a weight read (about 2× low at 5,000 TFLOPS). | It counts the chunks. |
+| R9-4 | low | The KV line ignored vLLM's 256-sequence limit. | It says when the batch limit binds first. |
+| R9-5 | low | A card designed from the 3070's numbers got twice the measured 3070's KV cache, unexplained. | The line says the cache is sized as on a server, beside the measured 3070's 20,000. |
+| R9-6 | low | Power was inherited from the starting card without saying so. | A line says so, and that energy per token on a made-up card is a guess. |
+| R9-7 | low | The card button's label wrapped the header at 1280×800. | An imaginary card shows as "Imaginary (4.5 TB/s)". |
+| R9-8 | low | A pick while agents ran was dropped silently; the session list didn't name the simulated card. | The panel stays open and says to stop the agents first; simulated sessions name their card. |
+
 The FP8 KV cache experiment for the next lab also turned up two vLLM 0.19.1 limits on an RTX 3070: FP8 weights
 quantized at load time (`--quantization fp8`) load and run but produce garbage text, and an FP8 KV cache doesn't start
 (FlashInfer needs the CUDA compiler; Triton accepts only E4M3, which Ampere can't run).

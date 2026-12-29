@@ -525,7 +525,11 @@ public sealed class ObservatoryView : UserControl, IDisposable
         var start = (Controller.SimulatedCard ?? Options.SimulatedCards.FirstOrDefault())?.Spec ?? new SimSpec();
         var panel = new ImaginaryCardPanel(start, Options.SimulatedCards.FirstOrDefault()?.Spec ?? new SimSpec());
         var flyout = new Flyout { Content = panel, Placement = PlacementMode.BottomEdgeAlignedLeft };
-        panel.Chosen += card => { flyout.Hide(); PickGpu(card); };
+        panel.Chosen += card =>
+        {
+            if (PickGpu(card)) flyout.Hide();
+            else panel.ShowNote("Stop the agents first: the card changes only while nothing runs.");
+        };
         panel.Cancelled += () => flyout.Hide();
         flyout.Closed += (_, _) => { if (ReferenceEquals(_designer, flyout)) _designer = null; };
         _designer = flyout;
@@ -546,6 +550,11 @@ public sealed class ObservatoryView : UserControl, IDisposable
     }
 
     static string ShortGpu(string name) => System.Text.RegularExpressions.Regex.Replace(name, @"^(NVIDIA\s+)?(GeForce\s+)?", "");
+
+    /// <summary>The card button's name for a card: an imaginary one by its bandwidth, so the header stays one row.</summary>
+    static string ButtonGpu(SimSpec s) => s.Imaginary
+        ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"Imaginary ({s.BandwidthBytesPerSecond / 1e12:0.#} TB/s)")
+        : ShortGpu(s.GpuName);
 
     static string SimulatedTip(SimSpec s) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
         $"No server: a model of one vLLM replica of {s.Model.Split('/')[^1]} on {(s.Imaginary ? "" : "the ")}{ShortGpu(s.GpuName)} ({s.WeightsBytes / 1e9:0.0} GB weights, {s.BandwidthBytesPerSecond / 1e9:#,0} GB/s, {s.KvCapacityTokens:#,0} KV tokens).");
@@ -738,7 +747,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
         ToolTip.SetTip(_sim, SimulatedTip(Controller.SimulatedSpec));
         _gpuPick.IsVisible = Options.SimulatedCards.Count > 1;
         _gpuPick.IsEnabled = !_connecting && !running;
-        _gpuPick.Content = "on " + ShortGpu(Controller.SimulatedSpec.GpuName) + " ▾";
+        _gpuPick.Content = "on " + ButtonGpu(Controller.SimulatedSpec) + " ▾";
         _run.IsEnabled = _connected && !offline && !_connecting && !running && !replay && !_scenarioPending;
         ToolTip.SetTip(_run, replay
             ? "A replay only plays back what was recorded: press Live or Simulated to run agents."
