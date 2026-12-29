@@ -38,6 +38,33 @@ public class ReplayViewTests
     }
 
     [Fact]
+    public async Task While_a_scenarios_card_is_read_Run_and_Other_client_wait_and_then_its_traffic_starts()
+    {
+        await ViewTests.Session.Value.Dispatch(async () =>
+        {
+            var opts = ReplayTests.Sim(ReplayTests.TempFolder(), content: NarrationTests.ContentFolder()) with { ScenarioLead = TimeSpan.FromSeconds(1.5) };
+            var view = new ObservatoryView(opts);
+            var w = new Window { Width = 1400, Height = 900, Content = view };
+            w.Show();
+            for (int i = 0; i < 400 && !view.Hub.Server.Connected; i++) await ViewTests.Pump(w, 0.05);
+            var burst = view.Controller.Scenarios.Single(s => s.Id == "burst");
+            view.RunScenario(burst);
+            for (int i = 0; i < 100 && view.Controller.ActiveScenario is null; i++) await ViewTests.Pump(w, 0.02);
+            await ViewTests.Pump(w, 0.2);
+            Assert.False(ButtonNamed(view, "Run agents").IsEnabled);          // the lead: the card is being read
+            Assert.False(ButtonNamed(view, "Other client").IsEnabled);
+            for (int i = 0; i < 150 && !view.Controller.AgentsRunning; i++) await ViewTests.Pump(w, 0.02);
+            Assert.True(view.Controller.AgentsRunning);                       // the scenario's own 16 agents
+            Assert.Equal(16, view.AgentCount);
+            Assert.Equal(48, view.Controller.Simulator!.ExternalSubmitted);
+            view.Controller.StopAgents();
+            w.Close();
+            view.Dispose();
+            return true;
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task RecordWithTheButtonThenReplayFromThePage()
     {
         string png = Path.Combine(ShotRig.ShotFolder, "8-replay-in-window.png");

@@ -85,14 +85,14 @@
     },
     {
       "id": "memory",
-      "when": "running >= 1 && tokps > 0 && floor_share >= 50",
+      "when": "tokps > 0 && floor_share >= 50",
       "target": "TourGpuMemory",
       "title": "Memory sets the pace",
       "text": "Every decode step reads all the weights plus each sequence's KV cache from GPU memory: Qwen3-0.6B's 1.2 GB of weights at {bandwidth_gbs:#,0} GB/s take {floor_ms:0.00} ms per step, more than the step's fixed cost. Decode is bound by memory bandwidth, not by compute."
     },
     {
       "id": "overhead",
-      "when": "running >= 1 && tokps > 0 && floor_share < 50",
+      "when": "tokps > 0 && floor_share < 50",
       "target": "TourGpuMemory",
       "title": "The fixed cost sets the pace",
       "text": "On this card, Qwen3-0.6B's 1.2 GB of weights take only {floor_ms:0.00} ms to read at {bandwidth_gbs:#,0} GB/s, less than each step's fixed {fixed_ms:0.0} ms (kernel launches, sampling, scheduling). A small model can't use a big card's bandwidth: more users per step, or a bigger model, would."

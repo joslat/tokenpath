@@ -283,3 +283,23 @@ the 3070's power and BF16), and found 2 medium and 6 low, all fixed:
 | S-7 | low | The imaginary card's tooltip said "imaginary" twice and its label hard-coded 16 TB/s. | Once, and derived from b200.json. |
 | S-8 | low | `PickGpu`'s comment said running agents stop; it returns instead. | The comment says what it does. |
 
+### Review of scenarios and assist mode (round 2)
+
+The same reviewer verified the card fixes on a clean copy (344 tests passed) and reviewed the scenarios and assist
+mode, with probe runs in the simulator. It confirmed the scenarios' claims (the long prompt takes the whole budget of
+each step; 16 agents need 3.6 times the 6,000-token cache; caching off means 0% hits) and that slow time keeps every
+duration in simulated seconds. 3 medium, 6 low and 1 nit, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| A-1 | medium | The pace cards needed a running request at the moment of the poll, which a fast card rarely has: a 16-agent B200 run showed no pace card at all. | They fire when the last window decoded tokens. A test feeds windows with nothing running at the poll. |
+| A-2 | medium | Assist blamed the token budget for most queues in the KV pressure scenario, even when nothing was prefilling: a 1,200-token prompt can't start in a cache only 75% full. | The budget is named only while prompts are being prefilled; otherwise the line says a request needs free blocks for its whole prompt. |
+| A-3 | medium | The burst scenario kept 48 requests in flight for the whole run (a closed loop), so a faster card got more traffic, not a shorter burst. | `burstRequests`: 48 one-shot requests, sent once. A test counts them. |
+| A-4 | low | Run agents and Other client stayed enabled while the scenario's card was read; clicking Run then skipped the scenario's traffic, and its end turned off the user's own other client. | Both wait during the lead; the scenario restores the other client it found; the traffic call says whether it started. |
+| A-5 | low | A preemption stayed "now" for 3 simulated seconds: most of a burst run's lines. | 0.75 s (the 2.5 s hold still lets it be read). |
+| A-6 | low | The prefill rate counted prompt tokens found in the cache. | It counts the computed ones only (× (1 − hit rate)). |
+| A-7 | low | Assist's decode lines left out the fixed cost, contradicting the fixed-cost card on big cards. | They name it. |
+| A-8 | low | The long prompt's delay is a small-card effect (842 ms on the 3070, 41 ms on an H100). | The scenario's card says so and suggests comparing. |
+| A-9 | low | The Other client button said "off" while a scenario's other client ran. | It names the scenario's. |
+| A-10 | nit | A desktop card under 8 GB got the 3070's whole cache. | It loses the difference. |
+

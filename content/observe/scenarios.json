@@ -29,7 +29,7 @@
       "id": "long-prompt",
       "title": "One long prompt holds up everyone's first token",
       "setup": "another client sends one 12,000-token prompt just before your 4 agents start.",
-      "watch": "With chunked prefill, the long prompt is prefilled 2,048 tokens per step, and it uses the whole budget of each step until it's done. Your agents' prompts wait behind it: their first tokens come late, though their decode is fast once they start.",
+      "watch": "With chunked prefill, the long prompt is prefilled 2,048 tokens per step, and it uses the whole budget of each step until it's done. Your agents' prompts wait behind it: their first tokens come late, though their decode is fast once they start. On a big card the long prompt takes only tens of milliseconds, so the delay nearly vanishes: compare the 3070 with an H100 under on … ▾.",
       "target": "TourQueue",
       "agents": 4,
       "longPromptTokens": 12000
@@ -37,11 +37,11 @@
     {
       "id": "burst",
       "title": "A burst of 64 requests",
-      "setup": "your 16 agents and 48 requests from another client, all at once.",
+      "setup": "your 16 agents and 48 one-shot requests from another client, all at once.",
       "watch": "The step's 2,048-token budget can prefill only a few prompts at a time, so a queue forms and the later requests wait seconds for a first token. On the 3070 the KV cache fills too. Pick a bigger card under on … ▾ and run it again: the same burst clears far sooner.",
       "target": "TourQueue",
       "agents": 16,
-      "otherClient": 48
+      "burstRequests": 48
     }
   ]
 }

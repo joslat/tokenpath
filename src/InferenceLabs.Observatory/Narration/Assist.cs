@@ -11,6 +11,8 @@ public sealed class AssistNarrator
 {
     /// <summary>Wall seconds a line stays before it is refreshed with new numbers (the situation changing replaces it at once).</summary>
     public const double HoldSeconds = 2.5;
+    /// <summary>Hub seconds a preemption is "now": a preemption is an instant, so the line moves on quickly (the hold still applies).</summary>
+    public const double PreemptionSeconds = 0.75;
 
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -30,7 +32,7 @@ public sealed class AssistNarrator
         double pre = V("preemptions");
         if (!double.IsNaN(_preemptions) && pre > _preemptions) _preemptedAt = hubNow;
         _preemptions = pre;
-        var (kind, text) = Situation(V, hubNow - _preemptedAt < 3);
+        var (kind, text) = Situation(V, hubNow - _preemptedAt < PreemptionSeconds);
         if (kind != _kind || wall - _shownAt >= HoldSeconds)
         {
             _kind = kind;
@@ -43,22 +45,30 @@ public sealed class AssistNarrator
     static (string Kind, string Text) Situation(Func<string, double> v, bool preemptedJustNow)
     {
         double running = v("running"), waiting = v("waiting"), kv = v("kv"), itl = v("itl_ms"), floor = v("floor_ms"),
-               bandwidth = v("bandwidth_gbs"), prefill = v("prefill_tokps"), tokps = v("tokps"), tool = v("lanes_tool"),
+               bandwidth = v("bandwidth_gbs"), tokps = v("tokps"), tool = v("lanes_tool"), fixedMs = v("fixed_ms"),
                agents = v("agents"), done = v("lanes_done");
+        // Prompt tokens counted per second include the ones found in the prefix cache: only the rest are computed.
+        double prefill = v("prefill_tokps") * (1 - Math.Clamp(v("hit"), 0, 100) / 100);
+        bool prefilling = prefill > Math.Max(200, 2 * tokps);
+        string cost = fixedMs > 0
+            ? $"all the weights ({N(floor, "0.00")} ms at {N(bandwidth, "#,0")} GB/s) plus about {N(fixedMs, "0.0")} ms of fixed cost per step"
+            : $"all the weights ({N(floor, "0.00")} ms at {N(bandwidth, "#,0")} GB/s)";
         string N(double x, string f = "0") => x.ToString(f, Inv);
         string Req(double n) => n == 1 ? "1 request" : N(n) + " requests";
         if (preemptedJustNow)
             return ("preempt", $"Preemption: the KV cache ran out of blocks, so vLLM paused a running request, freed its cache and will recompute it when there's room. {Req(waiting)} waiting, KV cache {N(kv)}% full.");
         if (waiting > 0 && kv >= 90)
             return ("wait-kv", $"{Req(waiting)} waiting for room in the KV cache ({N(kv)}% full): a new request can only start when a running one finishes and frees its blocks.");
+        if (waiting > 0 && prefilling)
+            return ("wait-budget", $"{Req(waiting)} waiting while prompts are prefilled (about {N(prefill, "#,0")} new tokens/s): each step's token budget goes to prompts already admitted, so new requests queue for a turn.");
         if (waiting > 0)
-            return ("wait-budget", $"{Req(waiting)} waiting with the KV cache only {N(kv)}% full: each step's token budget is taken by other prompts' prefill, so new requests queue for a turn.");
-        if (running > 0 && prefill > Math.Max(200, 2 * tokps))
-            return ("prefill", $"Prefill: the engine is reading prompts at {N(prefill, "#,0")} tokens/s, a chunk per step. A request gets its first token once its whole prompt is read.");
+            return ("wait-room", $"{Req(waiting)} waiting, the KV cache {N(kv)}% full at the last reading: a request starts only when there are free blocks for its whole prompt, so a long prompt can wait with room still left.");
+        if (running > 0 && prefilling)
+            return ("prefill", $"Prefill: the engine computes about {N(prefill, "#,0")} new prompt tokens/s (cached ones are skipped), a chunk per step. A request gets its first token once its whole prompt is in.");
         if (running >= 2)
-            return ("decode", $"Decode: {N(running)} sequences share each step. A step reads all the weights once ({N(floor, "0.00")} ms at {N(bandwidth, "#,0")} GB/s) plus each sequence's KV cache, so every one of them gets a token every {N(itl, "0.0")} ms.");
+            return ("decode", $"Decode: {N(running)} sequences share each step. A step reads {cost}, plus each sequence's KV cache, so every one of them gets a token every {N(itl, "0.0")} ms.");
         if (running == 1)
-            return ("alone", $"One sequence decoding: each step reads all the weights for a single token, {N(itl, "0.0")} ms per token against a {N(floor, "0.00")} ms floor. More users would share that cost.");
+            return ("alone", $"One sequence decoding: each step reads {cost} for a single token: {N(itl, "0.0")} ms per token. More users would share that cost.");
         if (tool > 0)
             return ("tool", $"{(tool == 1 ? "1 agent is" : N(tool) + " agents are")} running a tool: they have nothing in flight, so the GPU waits for their next request.");
         if (agents > 0 && done >= agents)

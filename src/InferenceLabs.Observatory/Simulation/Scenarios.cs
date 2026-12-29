@@ -21,6 +21,8 @@ public sealed record ObserveScenario
     public int Agents { get; init; } = 4;
     /// <summary>Requests another client keeps in flight while the agents run (closed loop, no shared prefix).</summary>
     public int OtherClient { get; init; }
+    /// <summary>One-shot requests another client sends all at once as the agents start (a burst: they don't come back).</summary>
+    public int BurstRequests { get; init; }
     /// <summary>One request of this many prompt tokens from another client, sent just before the agents (0: none).</summary>
     public int LongPromptTokens { get; init; }
     public int LongPromptOutputTokens { get; init; } = 32;
@@ -47,7 +49,7 @@ public static class ScenarioFile
     static readonly JsonDocumentOptions Options = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
     static readonly HashSet<string> Keys =
     [
-        "id", "title", "setup", "watch", "target", "agents", "otherClient", "longPromptTokens", "longPromptOutputTokens",
+        "id", "title", "setup", "watch", "target", "agents", "otherClient", "burstRequests", "longPromptTokens", "longPromptOutputTokens",
         "kvCapacityTokens", "prefixCaching", "maxBatchedTokens", "maxNumSeqs",
     ];
 
@@ -108,6 +110,7 @@ public static class ScenarioFile
                     Target = Str("target", required: false) is { Length: > 0 } t ? t : "TourEngine",
                     Agents = Int("agents", 1, 64) ?? 4,
                     OtherClient = Int("otherClient", 0, 256) ?? 0,
+                    BurstRequests = Int("burstRequests", 0, 1024) ?? 0,
                     LongPromptTokens = Int("longPromptTokens", 0, 1_000_000) ?? 0,
                     LongPromptOutputTokens = Int("longPromptOutputTokens", 1, 4096) ?? 32,
                     KvCapacityTokens = Int("kvCapacityTokens", 256, 50_000_000),

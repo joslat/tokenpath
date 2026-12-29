@@ -60,7 +60,7 @@ public sealed record SimSpec
         double memory = memoryGb * 1024 * 1024 * 1024;
         double other = desktop ? b.OtherMemoryBytes : 0.5e9;
         double kvBytes = desktop
-            ? b.KvReservedBytes + Math.Max(0, memory - b.GpuMemoryBytes) * ServerMemoryUtilization
+            ? b.KvReservedBytes + (memory >= b.GpuMemoryBytes ? (memory - b.GpuMemoryBytes) * ServerMemoryUtilization : memory - b.GpuMemoryBytes)
             : memory * ServerMemoryUtilization - other - b.WeightsBytes - b.ActivationBytes;
         int kvTokens = Math.Max(b.BlockSize * 64, (int)Math.Min(int.MaxValue / 2, kvBytes / b.KvBytesPerToken) / b.BlockSize * b.BlockSize);
         double compute = bf16Tflops > 0 ? bf16Tflops / BaselineBf16Tflops : bandwidthGbs * 1e9 / b.BandwidthBytesPerSecond;

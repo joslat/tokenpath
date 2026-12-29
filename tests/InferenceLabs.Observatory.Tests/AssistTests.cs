@@ -19,13 +19,18 @@ public class AssistTests
         a.Reset();
         Assert.Contains("waiting for room in the KV cache (96% full)", a.Describe(V(("waiting", 3), ("kv", 96), ("running", 8)), 1, 10));
         a.Reset();
-        Assert.Contains("token budget", a.Describe(V(("waiting", 5), ("kv", 40), ("running", 4)), 1, 20));
+        Assert.Contains("token budget", a.Describe(V(("waiting", 5), ("kv", 40), ("running", 4), ("prefill_tokps", 9000), ("tokps", 300)), 1, 20));
+        a.Reset();   // waiting, the cache not full, nothing prefilling: room for a whole prompt is what's missing
+        Assert.Contains("free blocks for its whole prompt", a.Describe(V(("waiting", 5), ("kv", 75), ("running", 4), ("tokps", 300)), 1, 25));
         a.Reset();
-        Assert.StartsWith("Prefill", a.Describe(V(("running", 4), ("prefill_tokps", 12000), ("tokps", 300)), 1, 30));
+        string prefill = a.Describe(V(("running", 4), ("prefill_tokps", 12000), ("hit", 75), ("tokps", 300)), 1, 30);
+        Assert.StartsWith("Prefill", prefill);
+        Assert.Contains("3,000 new prompt tokens/s", prefill);   // the cached three quarters aren't computed
         a.Reset();
-        string decode = a.Describe(V(("running", 4), ("tokps", 900), ("itl_ms", 4.4), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1, 40);
+        string decode = a.Describe(V(("running", 4), ("tokps", 900), ("itl_ms", 4.4), ("floor_ms", 2.68), ("bandwidth_gbs", 448), ("fixed_ms", 1.05)), 1, 40);
         Assert.Contains("4 sequences share each step", decode);
         Assert.Contains("2.68 ms at 448 GB/s", decode);
+        Assert.Contains("1.1 ms of fixed cost", decode);
         a.Reset();
         Assert.Contains("3 agents are running a tool", a.Describe(V(("lanes_tool", 3), ("agents", 4)), 1, 50));
         a.Reset();
@@ -37,9 +42,9 @@ public class AssistTests
     {
         var a = new AssistNarrator();
         a.Describe(V(("preemptions", 0), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 10, wall: 0);
-        Assert.StartsWith("Preemption", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 10.5, wall: 0.5));
-        Assert.StartsWith("Preemption", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 12, wall: 3.5));
-        Assert.Contains("waiting for room", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 14, wall: 7));
+        Assert.StartsWith("Preemption", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 10.1, wall: 0.5));
+        Assert.StartsWith("Preemption", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 10.5, wall: 1.5));   // held to be read
+        Assert.Contains("waiting for room", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 11, wall: 4));
     }
 
     [Fact]

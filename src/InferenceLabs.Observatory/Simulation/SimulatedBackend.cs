@@ -68,6 +68,9 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
 
     public int ExternalUsers { get { lock (_lock) return _externalUsers; } }
 
+    /// <summary>Requests another client has sent so far: closed-loop, one-shot and bursts alike.</summary>
+    public long ExternalSubmitted { get { lock (_lock) return _externalSeed - 1; } }
+
     /// <summary>One request from another client, now: <paramref name="inputTokens"/> random prompt tokens (no prefix hits).</summary>
     public void SubmitExternalOnce(int inputTokens, int outputTokens)
     {
@@ -78,6 +81,17 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
             for (int i = 0; i < hashes.Length; i++) hashes[i] = ((ulong)Engine.MathUtil.Hash((uint)(seed * 7919 + i)) << 32) | (uint)seed | 0x8000_0000_0000_0000UL;
             _engine.Submit(inputTokens, hashes, outputTokens, i => i < outputTokens ? Filler[(int)((seed + i) % Filler.Length)] : null, NullSink.Instance, _clock(), external: true);
         }
+    }
+
+    /// <summary>
+    /// A burst from another client: <paramref name="count"/> one-shot requests at once, sized like the other client's
+    /// (about 600 tokens in, 150 out, no shared prefix). They don't come back when they finish.
+    /// </summary>
+    public void SubmitExternalBurst(int count)
+    {
+        lock (_lock)                                  // re-entered by SubmitExternalOnce: the burst arrives in one go
+            for (int n = 0; n < count; n++)
+                SubmitExternalOnce((int)(600 * (0.9 + 0.2 * Engine.MathUtil.Hash01((uint)_externalSeed))), 150);
     }
 
     void TopUpExternal()

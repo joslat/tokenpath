@@ -48,7 +48,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
     readonly SetupStrip? _road;  // the road to a live server: WSL, the GPU, uv, vLLM, the model, the server
     LocalServerState? _lastServer;
     int _agents;
-    bool _connecting, _connected, _disposed, _externalOn, _attached;
+    bool _connecting, _connected, _disposed, _externalOn, _attached, _scenarioPending;
     // The mode last asked for (null = probe): attaching again after a failed connect uses it, not the options' default.
     ObservatoryMode? _mode;
     string _note = "";
@@ -465,13 +465,17 @@ public sealed class ObservatoryView : UserControl, IDisposable
             if (!_disposed) Refresh();
         }
         if (!ready) return;
-        await Task.Delay(Options.ScenarioLead);
-        if (_disposed || !ReferenceEquals(Controller.ActiveScenario, scenario)) return;
+        // Its card is being read: Run and Other client wait, so the scenario's own traffic starts as written.
+        _scenarioPending = true;
+        Refresh();
+        try { await Task.Delay(Options.ScenarioLead); }
+        finally { _scenarioPending = false; }
+        if (_disposed || !ReferenceEquals(Controller.ActiveScenario, scenario)) { if (!_disposed) Refresh(); return; }
         _agents = scenario.Agents;
         _note = $"Scenario: {scenario.Title}.";
         var run = Controller.StartScenarioTrafficAsync(scenario);
         Refresh();
-        try { await run; }
+        try { if (!await run) _note = ""; }
         catch (Exception ex) when (ex is not OutOfMemoryException) { _note = "The scenario stopped: " + ex.Message; }
         if (!_disposed) Refresh();
     }
@@ -708,7 +712,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
         _gpuPick.IsVisible = Options.SimulatedCards.Count > 1;
         _gpuPick.IsEnabled = !_connecting && !running;
         _gpuPick.Content = "on " + ShortGpu(Controller.SimulatedSpec.GpuName) + " ▾";
-        _run.IsEnabled = _connected && !offline && !_connecting && !running && !replay;
+        _run.IsEnabled = _connected && !offline && !_connecting && !running && !replay && !_scenarioPending;
         ToolTip.SetTip(_run, replay
             ? "A replay only plays back what was recorded: press Live or Simulated to run agents."
             : offline
@@ -716,10 +720,12 @@ public sealed class ObservatoryView : UserControl, IDisposable
             : "Start the scripted agents: plan → tool → answer, every call with the same long system prompt.");
         _stop.IsEnabled = running;
         _scenario.IsVisible = Controller.Scenarios.Count > 0;
-        _scenario.IsEnabled = !_connecting && !running;
+        _scenario.IsEnabled = !_connecting && !running && !_scenarioPending;
         SetAccent(_scenario, sim && Controller.ActiveScenario is not null);
         _external.IsVisible = sim;
-        _external.Content = _externalOn ? "Other client: 8 in flight" : "Other client: off";
+        _external.IsEnabled = !_scenarioPending && !(Controller.ActiveScenario is { OtherClient: > 0 } && running);
+        _external.Content = Controller.ActiveScenario is { OtherClient: > 0 } sc && running ? $"Other client: {sc.OtherClient} (scenario)"
+            : _externalOn ? "Other client: 8 in flight" : "Other client: off";
         SetAccent(_external, _externalOn);
 
         // Record: in Live or Simulated, once connected; it saves when pressed again, or by itself after the run.

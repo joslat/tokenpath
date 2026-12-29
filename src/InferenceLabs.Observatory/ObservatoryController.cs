@@ -194,22 +194,26 @@ public sealed class ObservatoryController : IDisposable
     }
 
     /// <summary>
-    /// The scenario's traffic: its long prompt first, the other client, then its agents. The other client stops when
-    /// the agents are done. Does nothing when the scenario is no longer the one running.
+    /// The scenario's traffic: its long prompt first, the other client or its burst, then its agents. The other client
+    /// stops when the agents are done. False, doing nothing, when the scenario is no longer the one running or agents
+    /// already run.
     /// </summary>
-    public async Task StartScenarioTrafficAsync(ObserveScenario scenario)
+    public async Task<bool> StartScenarioTrafficAsync(ObserveScenario scenario)
     {
-        if (!ReferenceEquals(_scenario, scenario) || _sim is not { } sim || AgentsRunning) return;
+        if (!ReferenceEquals(_scenario, scenario) || _sim is not { } sim || AgentsRunning) return false;
         if (scenario.LongPromptTokens > 0)
         {
             sim.SubmitExternalOnce(scenario.LongPromptTokens, scenario.LongPromptOutputTokens);
             await Task.Delay(50).ConfigureAwait(false);         // it reaches the queue first
-            if (!ReferenceEquals(_sim, sim)) return;
+            if (!ReferenceEquals(_sim, sim)) return false;
         }
+        int before = sim.ExternalUsers;
         if (scenario.OtherClient > 0) sim.SetExternalLoad(scenario.OtherClient);
+        if (scenario.BurstRequests > 0) sim.SubmitExternalBurst(scenario.BurstRequests);
         var run = RunAgentsAsync(scenario.Agents);
         try { await run.ConfigureAwait(false); }
-        finally { sim.SetExternalLoad(0); }
+        finally { if (scenario.OtherClient > 0) sim.SetExternalLoad(before); }
+        return true;
     }
 
     /// <summary>The card the next Simulated start models. Connect in Simulated mode to start it.</summary>

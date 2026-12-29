@@ -114,14 +114,29 @@ public class ScenarioTests
     }
 
     [Fact]
-    public async Task A_burst_queues_requests_and_the_other_client_stops_after_it()
+    public async Task A_burst_is_48_one_shot_requests_that_queue_and_do_not_come_back()
     {
         var (c, waiting, _, _, _) = await Run("burst");
         using (c)
         {
             Assert.True(waiting >= 10, $"peak waiting {waiting}");
             Assert.Equal(0, c.Simulator!.ExternalUsers);
+            Assert.Equal(48, c.Simulator.ExternalSubmitted);   // a burst, not a closed loop that keeps sending
         }
+    }
+
+    [Fact]
+    public async Task A_scenario_leaves_the_users_own_other_client_as_it_was()
+    {
+        using var c = new ObservatoryController(Options());
+        var ct = TestContext.Current.CancellationToken;
+        await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
+        var s = c.Scenarios.Single(x => x.Id == "long-prompt");
+        Assert.True(await c.PrepareScenarioAsync(s, ct));
+        c.Simulator!.SetExternalLoad(8);                     // the user's "8 in flight"
+        Assert.True(await c.StartScenarioTrafficAsync(s));
+        Assert.Equal(8, c.Simulator.ExternalUsers);
+        Assert.False(await c.StartScenarioTrafficAsync(c.Scenarios.Single(x => x.Id == "burst")));   // not the one running
     }
 
     [Fact]

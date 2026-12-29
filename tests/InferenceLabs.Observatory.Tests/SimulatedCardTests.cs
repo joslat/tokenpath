@@ -136,11 +136,12 @@ public class SimulatedCardTests
         var n = new Narrator(script);
         n.Reset(hub);
         hub.BeginBatch(4);
-        // Two snapshots a second apart: 500 tokens decoded, 2 running, the KV cache nearly empty (as on a big card).
-        hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 2, Waiting = 0, KvUsage = 0.01, GenerationTokens = 0 });
+        // Two snapshots a second apart: 500 tokens decoded, the KV cache nearly empty. On a fast card nothing is
+        // running at the moment of a poll, though the window decoded plenty: the card must fire all the same.
+        hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 0, Waiting = 0, KvUsage = 0.01, GenerationTokens = 0 });
         var ids = n.Evaluate(hub).Select(cue => cue.Id).ToList();
         t = 1;
-        hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 2, Waiting = 0, KvUsage = 0.01, GenerationTokens = 500 });
+        hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 0, Waiting = 0, KvUsage = 0.0, GenerationTokens = 500 });
         ids.AddRange(n.Evaluate(hub).Select(cue => cue.Id));
         Assert.Contains(expected, ids);
         Assert.DoesNotContain(expected == "memory" ? "overhead" : "memory", ids);
