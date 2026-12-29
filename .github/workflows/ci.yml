@@ -13,6 +13,7 @@ on:
       - "tests/**"
       - "content/**"
       - "tools/**"
+      - "community/**"
       - ".github/workflows/ci.yml"
 
 # A newer run of the same pull request cancels the one still going.

@@ -49,6 +49,11 @@ Below the bubbles: the results, and checks for errors, output length, tokenizer 
 
 Further down: your guesses beside the measurements, a one-sentence summary, and what the run can't tell you.
 
+**Share your card's result (Lab 2).** Once both BF16 models are measured, the report offers a small JSON: the card,
+driver and vLLM version, the fixed cost per token, the effective bandwidth, each model's ITL and the sweep's peak. No
+names, paths or keys. *Save for a pull request* writes it to `community/results/`, where it joins the
+[community table](https://github.com/joslat/tokenpath/blob/main/community/README.md) of decode floors, card by card.
+
 **AIPerf's own dashboard.** Under the title, *Open in AIPerf's dashboard* starts `aiperf plot --dashboard` in WSL
 over the lab's runs, each under its step's name, and opens it in your browser:
 - the runs compared, each step or sweep level a point;

@@ -16,7 +16,7 @@ welcome: the items marked **good first contribution** need no deep knowledge of 
 | 6 | [Observe: simulated GPUs, scenarios and assist mode](#6-observe-simulated-gpus-scenarios-and-assist-mode) | P2 | M | See an H100 or a B200 serve the same agents; replay classic situations slowly, explained |
 | 7 | [Energy and cost per token](#7-energy-and-cost-per-token) | P2 | S | Joules and money per million tokens, from your own measurements (in the reports now) |
 | 8 | [New labs](#8-new-labs) | P2 | M–L | Quantization, long context, engines compared, structured output, LoRA |
-| 9 | [Share a card's results](#9-share-a-cards-results) | P2 | S | A community table of decode floors and knees, card by card |
+| 9 | [Share a card's results](#9-share-a-cards-results) | P2 | S | A community table of decode floors and knees, card by card (built for Lab 2) |
 | 10 | [AMD, Intel and Apple](#10-amd-intel-and-apple) | P3 | L | The vendor-neutral half of the labs on other GPUs |
 | 11 | [Native Linux and macOS, and releases](#11-native-linux-and-macos-and-releases) | P3 | M | No WSL on Linux; a download instead of a build |
 | 12 | [Learning features](#12-learning-features) | P3 | S–M | Spaced repetition, progress export |
@@ -215,9 +215,13 @@ Each follows the same pattern: predict, measure on one GPU, explain the gap.
 
 ## 9. Share a card's results
 
-A lab report can already be saved as Markdown. A small "card result" JSON (card, driver, engine version, decode floor,
-fixed cost, effective bandwidth, the knee) could be sent as a pull request to a community table: decode floors card by
-card, all measured the same way.
+**Built:** Lab 2's report offers a small "card result" JSON once both BF16 models are measured: the card, driver,
+engine version, fixed cost per token, effective bandwidth, each model's ITL, the sweep's peak and the users within the
+targets. *Save for a pull request* writes it to `community/results/`; `tools/community/make_table.py` turns those files
+into the table in [community/README.md](https://github.com/joslat/tokenpath/blob/main/community/README.md), and the content checks keep it valid and up to date.
+
+**Still to do:** the same for Labs 3 and 5 (prefix-cache hit rates, the NIM knee), and a first result from each card
+family.
 
 ## 10. AMD, Intel and Apple
 

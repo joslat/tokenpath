@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input.Platform;
 using Avalonia.Media;
 
 namespace InferenceLabs;
@@ -264,15 +265,84 @@ public sealed partial class ReportView
                 sweepRows.Count == 0 ? Ui.T(empty, 14.5, Skin.Soft) : Table(sweepHead, sweepRows, "0.7*,1*,1*,1*,1*,1.1*,1.1*,1*"))));
         MdTable(MdH(ts), sweepHead, sweepRows);
 
+        // ------------------------------------------------ share the card's result
+        double memGb = gpu.TryGetValue("memory.total [MiB]", out var memTxt) && double.TryParse(memTxt.Split(' ')[0], System.Globalization.NumberStyles.Float, Inv, out var mib)
+            ? Math.Round(mib / 1024, 1) : _ctx.App.Gpu?.MemoryGb ?? 0;
+        var result = new CardResult
+        {
+            Card = gpu.GetValueOrDefault("name", _ctx.App.Gpu?.Name ?? ""),
+            CardId = _ctx.App.Gpu?.Id is { Length: > 0 } cid && _ctx.App.Gpu.MemoryGb > 0 && Math.Abs(_ctx.App.Gpu.MemoryGb - memGb) <= 1 ? cid : null,
+            MemoryGb = memGb,
+            SpecBandwidthGbs = bw,
+            Driver = gpu.GetValueOrDefault("driver_version", ""),
+            Engine = _ctx.Param("vllm_spec"),
+            Date = DateTime.Now.ToString("yyyy-MM-dd", Inv),
+            FixedCostMs = fit is { } fr0 ? Math.Round(fr0.a, 3) : 0,
+            EffectiveBandwidthGbs = fit is { b: > 0 } fr1 ? Math.Round(1000 / fr1.b, 1) : 0,
+            Models = rows.Where(r => r.WeightsGb is > 0 && r.Itl is > 0)
+                .Select(r => new CardModelResult(Log(r.ServeStep)?.Model is { Length: > 0 } lm ? lm : R(r.Step)?.Model ?? r.Label,
+                    Math.Round(r.WeightsGb!.Value, 3), Math.Round(r.Itl!.Value, 3), r.Eager ? "bf16-eager" : r.Quant ? "awq-int4" : "bf16"))
+                .ToList(),
+            PeakThroughputTokS = peak?.Get("output_token_throughput") is double pt ? Math.Round(pt, 1) : null,
+            PeakUsers = peak?.Concurrency,
+            UsersWithinTargets = inSlo?.Concurrency,
+            ItlTargetMs = good.Count > 0 ? itlSlo : null,
+            TtftTargetMs = good.Count > 0 ? ttftSlo : null,
+        };
+        _root.Children.Add(ShareSection(result));
+
         // ------------------------------------------------ say it
         string N(double? v, string fmt = "0") => v is double d ? d.ToString(fmt, Inv) : "X";
         var big = rows[1];
-        return $"\"On my RTX 3070, {bw:0} GB/s, I served {small.Label} with vLLM and measured {N(small.Itl, "0.0")} ms per token at one user, " +
+        string cardName = InferenceSizer.Core.GpuProfile.ShortName(gpu.GetValueOrDefault("name", _ctx.App.Gpu?.Name ?? "GPU"));
+        return $"\"On my {cardName}, {bw:0} GB/s, I served {small.Label} with vLLM and measured {N(small.Itl, "0.0")} ms per token at one user, " +
                $"against a {N(small.WeightsGb is double sw ? sw / bw * 1000 : null, "0.0")} ms floor for reading its {N(small.WeightsGb, "0.0")} GB of weights. " +
                $"The {big.Label} took {N(big.Itl, "0.0")} ms. A line through the two says each token costs about {N(fit?.a, "0.0")} ms fixed plus the bytes at {N(fit is { b: > 0 } q ? 1000 / q.b : null)} GB/s. " +
                $"Turning off CUDA graphs added {N(graphSave, "0.0")} ms{(graphSave is double gsv && small.WeightsGb is double swb && gsv > swb / bw * 1000 ? ", more than the whole bandwidth floor: at this size, launching kernels costs more than reading the weights" : "")}. " +
                $"Batching is where the throughput is: {N(peak?.Get("output_token_throughput"), "#,0")} tokens a second at {N(peak?.Concurrency)} users against {N(pts.FirstOrDefault()?.Get("output_token_throughput"), "#,0")} at one, " +
                $"and both p95 targets, TTFT and ITL, held up to {N(inSlo?.Concurrency)} user{(inSlo?.Concurrency == 1 ? "" : "s")}. On an H100 the floor drops by its 3.35 TB/s, but the method is the same.\"";
+    }
+
+    /// <summary>
+    /// Lab 2's result as a small JSON for community/results: save it into this clone for a pull request, or copy it.
+    /// Offered once the fit has its two BF16 models; it holds the card and the numbers, nothing personal.
+    /// </summary>
+    Control ShareSection(CardResult r)
+    {
+        var h = H("Share your card's result");
+        string? problem = r.Problem();
+        var status = Ui.T("", 13, Skin.Soft);
+        status.Name = "CardResultStatus";
+        Control body;
+        if (problem is not null)
+            body = Ui.T($"Not yet: {problem}.", 14, Skin.Soft);
+        else
+        {
+            string json = r.ToJson();
+            string folder = Path.Combine(Paths.Root, "community", "results");
+            var save = Ui.Btn("Save for a pull request", () =>
+            {
+                try
+                {
+                    Directory.CreateDirectory(folder);
+                    File.WriteAllText(Path.Combine(folder, r.FileName()), json);
+                    status.Text = $"Saved community/results/{r.FileName()}. Commit it on a branch and open a pull request: community/README.md says how.";
+                }
+                catch (Exception e) when (e is IOException or UnauthorizedAccessException) { status.Text = "Couldn't save it: " + e.Message; }
+            }, "primary");
+            save.Name = "CardResultSave";
+            save.IsEnabled = !Notebook.ReadOnly;
+            var copy = Ui.Btn("Copy the JSON", () => { _ = TopLevel.GetTopLevel(this)?.Clipboard?.SetTextAsync(json); status.Text = "Copied."; });
+            var code = new SelectableTextBlock { Text = json, FontFamily = Skin.Mono, FontSize = 12.5, Foreground = Skin.CodeInk, TextWrapping = TextWrapping.Wrap };
+            body = Ui.V(10,
+                Ui.T($"Your {InferenceSizer.Core.GpuProfile.ShortName(r.Card)}: {r.FixedCostMs:0.00} ms fixed per token, {r.EffectiveBandwidthGbs:0} GB/s effective ({r.EffectiveBandwidthGbs / r.SpecBandwidthGbs * 100:0}% of {r.SpecBandwidthGbs:0}). Added to community/results, it joins a table of decode floors card by card, all measured the same way.", 14, Skin.Ink),
+                Ui.H(10, save, copy),
+                status,
+                new Border { Child = code, Background = Skin.Code, Padding = new Thickness(12, 10), CornerRadius = new CornerRadius(8) });
+        }
+        _md.AppendLine($"## {MdH(h)}").AppendLine();
+        _md.AppendLine(problem is null ? "```json\n" + r.ToJson() + "```" : $"Not yet: {problem}.").AppendLine();
+        return Section(h, "The card, its driver and engine, and the numbers above. No names, paths or keys.", body);
     }
 
     double ParamNum(string id, double def) =>

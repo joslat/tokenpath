@@ -38,6 +38,12 @@ sparsity). A card with both can be simulated in Observe: its **on … ▾** menu
 listed in the Calculator, with `fp8Tflops` and `fp4Tflops` when you give them (dense, 0 or left out when the card has no
 such format). A card the Calculator's own catalog already has, with the same memory and bandwidth, isn't listed twice.
 
+## Sharing your card's result
+
+Lab 2's report saves a card result to `community/results/` (**Share your card's result**, then **Save for a pull
+request**). Run `python tools/community/make_table.py` to add it to the table in `community/README.md`, and send both in
+a pull request. The content checks validate every result file and that the table is up to date.
+
 ## Planning a lab for more memory
 
 `content/plans/tiers.json` says what the labs run on bigger cards. A card gets the plan of the largest memory tier it

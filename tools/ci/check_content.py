@@ -5,6 +5,7 @@
 1. Every lab generator reproduces the committed content/labs/labN.json exactly (edit the generator, not the JSON).
 2. chipcheck: every chip of every command has an explanation, and no AIPerf command renames its exports.
 3. guidecheck: the guide pages and docs links.
+4. Community results: every file in community/results is valid and community/README.md's table is up to date.
 
 Exits 1 on any problem, printing what failed.
 """
@@ -54,6 +55,11 @@ def main() -> int:
     r = run([str(LABGEN / "guidecheck.py")])
     if r.returncode != 0:
         problems.append(f"guidecheck:\n{(r.stdout + r.stderr).strip()[-1500:]}")
+
+    # 4. Community results: every file is valid and the table in community/README.md is up to date.
+    r = run([str(ROOT / "tools" / "community" / "make_table.py"), "--check"])
+    if r.returncode != 0:
+        problems.append(f"community results:\n{(r.stdout + r.stderr).strip()[-1500:]}")
 
     for p in problems:
         print("✕", p, end="\n\n")
