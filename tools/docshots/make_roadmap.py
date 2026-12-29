@@ -24,6 +24,7 @@ LIME, BLUE, ORANGE = "#9be01c", "#3d98f5", "#f07a2a"   # the logo's GPU, token a
 PHASES = [  # (label, colour, items: (title, effort))
     ("NOW · P1", LIME, [
         ("GPU profiles for any card", "M"),
+        ("AIPerf dashboards", "S–M"),
         ("CI and a second-PC test", "S"),
         ("A docs site", "S"),
         ("Review leftovers", "S"),
@@ -126,8 +127,8 @@ def phase_at(d):
 
 def item_layout():
     out = []
-    xs = [[238, 532, 826, 1094], [1046, 760, 474, 220], [222, 447, 672, 897, 1110]]
-    widths = [252, 252, 206]
+    xs = [[222, 447, 672, 897, 1110], [1046, 760, 474, 220], [222, 447, 672, 897, 1110]]
+    widths = [206, 252, 206]
     for p, (label, colour, items) in enumerate(PHASES):
         for (title, effort), x in zip(items, xs[p]):
             y = ROWS[p]

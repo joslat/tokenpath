@@ -1,6 +1,6 @@
 # Roadmap
 
-<img src="img/roadmap-timeline.gif" width="880" alt="The roadmap as a token path: Now (GPU profiles, CI, a docs site, review leftovers), Next (Observe's simulated GPUs and scenarios, energy and cost per token, new labs, shared card results) and Later (AMD, Intel and Apple, native Linux and macOS, learning features, Observe extras, accessibility)">
+<img src="img/roadmap-timeline.gif" width="880" alt="The roadmap as a token path: Now (GPU profiles, AIPerf dashboards, CI, a docs site, review leftovers), Next (Observe's simulated GPUs and scenarios, energy and cost per token, new labs, shared card results) and Later (AMD, Intel and Apple, native Linux and macOS, learning features, Observe extras, accessibility)">
 
 What could come next, in priority order. Priorities weigh what a learner gains against the effort, and favour work
 that opens Tokenpath to more people's hardware. None of this is promised or scheduled. Ideas and pull requests are
@@ -9,18 +9,19 @@ welcome: the items marked **good first contribution** need no deep knowledge of 
 | # | Item | Priority | Effort | Why |
 |---|---|---|---|---|
 | 1 | [GPU profiles and lab planners](#1-gpu-profiles-and-lab-planners) | P1 | M | Every NVIDIA card gets the right numbers and models, not only the RTX 3070 |
-| 2 | [CI and a second-machine test](#2-ci-and-a-second-machine-test) | P1 | S | Keeps the 250+ tests and the content checks green on every change |
-| 3 | [A docs site](#3-a-docs-site) | P1 | S | A searchable home for the tour, the quickstart and the setup guide |
-| 4 | [Review leftovers](#4-review-leftovers) | P1 | S | Small known issues from the reviews |
-| 5 | [Observe: simulated GPUs, scenarios and assist mode](#5-observe-simulated-gpus-scenarios-and-assist-mode) | P2 | M | See an H100 or a B200 serve the same agents; replay classic situations slowly, explained |
-| 6 | [Energy and cost per token](#6-energy-and-cost-per-token) | P2 | S | Joules and money per million tokens, from your own measurements |
-| 7 | [New labs](#7-new-labs) | P2 | M–L | Quantization, long context, engines compared, structured output, LoRA |
-| 8 | [Share a card's results](#8-share-a-cards-results) | P2 | S | A community table of decode floors and knees, card by card |
-| 9 | [AMD, Intel and Apple](#9-amd-intel-and-apple) | P3 | L | The vendor-neutral half of the labs on other GPUs |
-| 10 | [Native Linux and macOS, and releases](#10-native-linux-and-macos-and-releases) | P3 | M | No WSL on Linux; a download instead of a build |
-| 11 | [Learning features](#11-learning-features) | P3 | S–M | Spaced repetition, progress export |
-| 12 | [Observe extras](#12-observe-extras) | P3 | M | Two runs side by side, a replay as a GIF, a router with two replicas |
-| 13 | [Accessibility and polish](#13-accessibility-and-polish) | P3 | M | Keyboard-only use, screen readers, a light theme |
+| 2 | [AIPerf dashboards](#2-aiperf-dashboards) | P1 | S–M | AIPerf's own dashboards one click from each report, and its live numbers beside the server's in Observe |
+| 3 | [CI and a second-machine test](#3-ci-and-a-second-machine-test) | P1 | S | Keeps the 250+ tests and the content checks green on every change |
+| 4 | [A docs site](#4-a-docs-site) | P1 | S | A searchable home for the tour, the quickstart and the setup guide |
+| 5 | [Review leftovers](#5-review-leftovers) | P1 | S | Small known issues from the reviews |
+| 6 | [Observe: simulated GPUs, scenarios and assist mode](#6-observe-simulated-gpus-scenarios-and-assist-mode) | P2 | M | See an H100 or a B200 serve the same agents; replay classic situations slowly, explained |
+| 7 | [Energy and cost per token](#7-energy-and-cost-per-token) | P2 | S | Joules and money per million tokens, from your own measurements |
+| 8 | [New labs](#8-new-labs) | P2 | M–L | Quantization, long context, engines compared, structured output, LoRA |
+| 9 | [Share a card's results](#9-share-a-cards-results) | P2 | S | A community table of decode floors and knees, card by card |
+| 10 | [AMD, Intel and Apple](#10-amd-intel-and-apple) | P3 | L | The vendor-neutral half of the labs on other GPUs |
+| 11 | [Native Linux and macOS, and releases](#11-native-linux-and-macos-and-releases) | P3 | M | No WSL on Linux; a download instead of a build |
+| 12 | [Learning features](#12-learning-features) | P3 | S–M | Spaced repetition, progress export |
+| 13 | [Observe extras](#13-observe-extras) | P3 | M | Two runs side by side, a replay as a GIF, a router with two replicas |
+| 14 | [Accessibility and polish](#14-accessibility-and-polish) | P3 | M | Keyboard-only use, screen readers, a light theme |
 
 Effort: **S** is hours to a day, **M** a few days, **L** a week or more.
 
@@ -52,7 +53,7 @@ width (Labs 2 and 5) and the bandwidth (Lab 2). The models, the length limits an
   ```
 
 - **`IGpuProbe`** finds the card: `nvidia-smi` inside WSL today, a card picked by hand, and later `amd-smi` or
-  `xpu-smi` (see [item 9](#9-amd-intel-and-apple)). Whole-word matching on the name, and the memory size to tell
+  `xpu-smi` (see [item 10](#10-amd-intel-and-apple)). Whole-word matching on the name, and the memory size to tell
   apart variants such as an 8 GB and a 16 GB version of the same model.
 - **`ILabPlanner`** decides what each lab runs on that card: which models fit, the context length, the sweep levels,
   whether the 4-bit step runs. The first planner works in memory tiers (`content/gpus/tiers.json`), for example:
@@ -81,19 +82,46 @@ public interface ILabPlanner
 
 **Good first contribution:** add your card's JSON file, and the Lab 2 report from running it.
 
-## 2. CI and a second-machine test
+## 2. AIPerf dashboards
+
+AIPerf already draws a lot of charts. This item puts them one click from each lab report, and brings AIPerf's live
+numbers into Observe, next to the server's and the GPU's. In stages, the first two first:
+
+- **Reports open AIPerf's dashboard (P1, S).**
+  - A button on each lab report runs `aiperf plot <the lab's runs> --dashboard` in WSL and opens it in the browser.
+  - Across a sweep it shows Pareto curves and TTFT against throughput. For a single run it shows timelines of each request.
+  - The runs on your own GPU gain `--gpu-telemetry pynvml`. That fills the per-GPU plots and records power, which item 7 needs.
+- **A live dashboard while a step runs (P1, S).** Steps that run AIPerf get `--api-port`. AIPerf then serves its own
+  live page at `/dashboard`, and its numbers as JSON, as Prometheus text and over a WebSocket.
+- **Observe: AIPerf as a named client (P2, M).** Observe reads that live feed.
+  - The anonymous "other client" becomes "AIPerf · concurrency 8 · 62 %".
+  - A small panel puts the client's view beside the server's:
+    - TTFT and ITL from AIPerf against vLLM's own histograms;
+    - AIPerf's throughput against `generation_tokens_total`;
+    - AIPerf's token counts against the server's.
+
+    The gaps are network, queueing, streaming and tokenizer differences.
+  - It's recorded in sessions, so a replay shows it, and Simulated mode fakes it for offline use.
+- **A Grafana station (P2, M).**
+  - One `docker compose` starts Prometheus, which scrapes vLLM's and AIPerf's `/metrics`.
+  - It also starts Grafana, with vLLM's official dashboard and a "client against server" dashboard.
+  - An optional OpenTelemetry collector shows the production path (`aiperf profile --otel-url`).
+
+**Good first contribution:** a plot config for one lab: which of AIPerf's plots matter there, and how its runs are named.
+
+## 3. CI and a second-machine test
 
 - GitHub Actions on `windows-latest`: build, the three test projects, `guidecheck.py`, `chipcheck.py` on every lab and
   the screenshot scrub tests. The real-GPU parts stay manual.
 - Someone other than the author runs the [quickstart](quickstart.md) on a fresh PC and notes every place it stumbles.
 
-## 3. A docs site
+## 4. A docs site
 
 The pages in `docs/` already read well on GitHub. A site (MkDocs Material, published to GitHub Pages by an Action) adds
 search, a sidebar and a short address. The tour pages, the quickstart and the setup guide come first; the review logs
 can stay in the repo.
 
-## 4. Review leftovers
+## 5. Review leftovers
 
 From [guide-review.md](guide-review.md), all low severity:
 
@@ -104,7 +132,7 @@ From [guide-review.md](guide-review.md), all low severity:
 - More tests for a walkthrough stopped and restarted mid-move.
 - Setup's Hugging Face row is cut off in a narrow window; Home and End don't scroll the pages; `--observe replay:0` plays the whole replay before failing.
 
-## 5. Observe: simulated GPUs, scenarios and assist mode
+## 6. Observe: simulated GPUs, scenarios and assist mode
 
 - **Simulated GPUs:** pick an A100, H100, H200 or B200, from the same card files as item 1, and watch the simulator
   serve the same agents with that card's bandwidth and memory. "What-if" cards with made-up numbers are labelled as
@@ -118,13 +146,13 @@ From [guide-review.md](guide-review.md), all low severity:
   narration engine. The narration cards already pause a replay; assist mode adds explanations of the moment, not only
   first occurrences.
 
-## 6. Energy and cost per token
+## 7. Energy and cost per token
 
 `nvidia-smi` already reports power. Dividing energy by tokens gives joules per token for each run. With an electricity
 price, or a cloud GPU's hourly price, the report and the Calculator can show cost per million tokens from measured
 throughput, beside the Calculator's estimates.
 
-## 7. New labs
+## 8. New labs
 
 Each follows the same pattern: predict, measure on one GPU, explain the gap.
 
@@ -137,13 +165,13 @@ Each follows the same pattern: predict, measure on one GPU, explain the gap.
 - **Structured output:** the cost of guided decoding (JSON schemas, grammars).
 - **LoRA:** many adapters on one base model, and what switching between them costs.
 
-## 8. Share a card's results
+## 9. Share a card's results
 
 A lab report can already be saved as Markdown. A small "card result" JSON (card, driver, engine version, decode floor,
 fixed cost, effective bandwidth, the knee) could be sent as a pull request to a community table: decode floors card by
 card, all measured the same way.
 
-## 9. AMD, Intel and Apple
+## 10. AMD, Intel and Apple
 
 **Should Tokenpath support them?** Yes, for the half of the labs that is about inference itself, designed in now and
 built after item 1.
@@ -159,31 +187,32 @@ built after item 1.
 What each vendor needs:
 
 - **AMD:** vLLM has a ROCm build for recent AMD Instinct and Radeon cards. ROCm inside WSL covers only some Radeon
-  cards, so native Linux (item 10) matters more here. A probe on `amd-smi`, card files, and a planner.
+  cards, so native Linux (item 11) matters more here. A probe on `amd-smi` (AIPerf's `--gpu-telemetry amdsmi` reads
+  the same), card files, and a planner.
 - **Intel:** vLLM's XPU backend for Intel GPUs, a probe on `xpu-smi`, card files.
 - **Apple Silicon:** vLLM doesn't use Apple's GPU; llama.cpp or MLX instead. Labs 2–4 would need versions written for those engines.
 
 The order follows demand and testers: whoever has the card and runs the labs makes it real.
 
-## 10. Native Linux and macOS, and releases
+## 11. Native Linux and macOS, and releases
 
 - The app is Avalonia, so it runs on Linux and macOS; only the lab runner assumes `wsl.exe`. A runner that calls
   `bash` directly would make Linux a first-class platform, and macOS possible for the parts that don't need a GPU.
 - Releases: a self-contained build attached to each GitHub release, so trying Tokenpath doesn't need the .NET SDK.
 
-## 11. Learning features
+## 12. Learning features
 
 - Spaced repetition of the explain-it-back questions across labs.
 - Export your progress and answers, to continue on another machine.
 - More Recall-mode cards in the Calculator.
 
-## 12. Observe extras
+## 13. Observe extras
 
 - Two recordings side by side, such as one user against sixteen, or prefix caching off and on.
 - A replay exported as a GIF or video, for sharing.
 - A router with two replicas, drawn as two engines, for Lab 7's KV-aware routing.
 
-## 13. Accessibility and polish
+## 14. Accessibility and polish
 
 - Every action reachable from the keyboard, and names for screen readers on the custom-drawn parts.
 - A light theme.

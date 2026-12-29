@@ -188,7 +188,7 @@ This round reviewed the whole app again after round 5. It found 1 high, 1 medium
 | R6-4 | low | The screenshot scrub missed some path forms (WSL and Git Bash paths, names with a space). | Covered, with 10 tests. |
 | R6-5 | low | Malformed `--observe` values were accepted. | Rejected with exit 2. |
 | R6-6 | low | The Setup tour's second stop could frame nothing before the first checks. | The first group shown is always the one it frames. |
-| R6-7, R6-8 | low | One replay test is occasionally flaky in a fully parallel run; more tests for a tour restarted mid-move. | Left for later: on the [roadmap](roadmap.md#4-review-leftovers). |
+| R6-7, R6-8 | low | One replay test is occasionally flaky in a fully parallel run; more tests for a tour restarted mid-move. | Left for later: on the [roadmap](roadmap.md#5-review-leftovers). |
 
 ## Round 7
 
