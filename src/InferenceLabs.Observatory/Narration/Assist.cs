@@ -68,13 +68,15 @@ public sealed class AssistNarrator
                 2 => ("wait-kv", $"{Req(waiting)} waiting for room in the KV cache ({N(kv)}% full): the next request's prompt doesn't fit in the free blocks, so it starts when a running request finishes and frees its blocks."),
                 3 => ("wait-seqs", $"{Req(waiting)} waiting: the batch already runs its maximum number of sequences, so the next request takes the slot of one that finishes."),
                 4 => ("preempt", $"Preemption: the KV cache ran out of blocks, so vLLM paused a running request, freed its cache and will recompute it when there's room. {Req(waiting)} waiting, KV cache {N(kv)}% full."),
+                5 => ("wait-arrived", $"{Req(waiting)} just arrived, during a step already under way: the scheduler looks at the queue when the step ends, and admits it then if there's room."),
                 _ => ("wait", $"{Req(waiting)} waiting."),
             };
         if (waiting > 0 && kv >= 90)
             return ("wait-kv", $"{Req(waiting)} waiting for room in the KV cache ({N(kv)}% full): a new request can only start when a running one finishes and frees its blocks.");
         if (waiting > 0)
             // A real server's metrics don't say which limit holds a request back: name both.
-            return ("wait-either", $"{Req(waiting)} waiting, the KV cache {N(kv)}% full at the last reading: either each step's token budget is taken by prompts being prefilled, or the cache lacks free blocks for the next request. The server's metrics don't say which.");
+            return ("wait-either", $"{Req(waiting)} waiting, the KV cache {N(kv)}% full at the last reading: either each step's token budget is taken by prompts being prefilled, or the cache lacks free blocks for the next request. "
+                + (values("simulated") == 1 ? "This recording didn't keep which." : "The server's metrics don't say which."));
         if (running > 0 && prefilling)
             return ("prefill", prefill > 0
                 ? $"Prefill: the engine computes about {N(prefill, "#,0")} new prompt tokens/s (cached ones are skipped), a chunk per step. A request gets its first token once its whole prompt is in."

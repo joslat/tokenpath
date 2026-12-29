@@ -220,6 +220,29 @@ public class LabPlannerTests
         w.Close();
     }
 
+    [AvaloniaFact]
+    public void An_idea_for_the_cards_own_tier_is_not_flagged()
+    {
+        using var tmp = new TempRuns();
+        SetupSaw(tmp, "NVIDIA GeForce RTX 3070, 8192 MiB, 566.36, 8.6");
+        var app = new AppState(new Glossary());
+        foreach (var (card, model) in new[] { ("rtx-4090", "Qwen/Qwen3-8B"), ("rtx-4060-ti-16gb", "Qwen/Qwen3-4B") })
+        {
+            app.PickGpu(card);
+            var lab = new LabView(Lab("lab2"), app);
+            var w = new Window { Width = 1300, Height = 900, Content = lab };
+            w.Show();
+            Dispatcher.UIThread.RunJobs();
+            lab.Ctx.ApplyIdea(lab.Ctx.Plan.Ideas.First(i => i.Values["model_big"] == model));
+            for (int i = 0; i < 3; i++) Dispatcher.UIThread.RunJobs();
+            Assert.Null(lab.Ctx.IdeaFromBiggerCard("model_big"));
+            var from = lab.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ParamFrom_model_big");
+            Assert.DoesNotContain("may not fit", from.Text ?? "");
+            w.Close();
+            lab.Ctx.Notebook.Params.Remove("model_big");
+        }
+    }
+
     [Fact]
     public void Lab_5s_station_prompt_follows_the_sweep_levels()
     {

@@ -48,8 +48,11 @@ public record Catalog(ModelSpec[] Models, GpuSpec[] Gpus)
         foreach (var g in more)
         {
             if (string.IsNullOrWhiteSpace(g.Name) || g.MemoryGb <= 0 || g.BandwidthGbs <= 0 || g.Bf16Tflops <= 0) continue;
-            if (all.Any(x => Math.Abs(x.MemoryGb - g.MemoryGb) <= 1 && Math.Abs(x.BandwidthGbs - g.BandwidthGbs) <= 0.015 * x.BandwidthGbs)) continue;
             if (all.Any(x => string.Equals(x.Name, g.Name, StringComparison.OrdinalIgnoreCase))) continue;
+            // The same card under another name in the catalog: same memory, bandwidth and compute. Other card files are
+            // never compared with each other (an RTX 4070 and a 4070 Super share memory and bandwidth, not compute).
+            if (Gpus.Any(x => Math.Abs(x.MemoryGb - g.MemoryGb) <= 1 && Math.Abs(x.BandwidthGbs - g.BandwidthGbs) <= 0.015 * x.BandwidthGbs
+                              && Math.Abs(x.Bf16Tflops - g.Bf16Tflops) <= 0.1 * x.Bf16Tflops)) continue;
             all.Add(g);
         }
         return this with { Gpus = [.. all] };

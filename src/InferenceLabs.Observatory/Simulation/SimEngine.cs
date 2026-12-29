@@ -5,7 +5,8 @@ namespace InferenceLabs.Observatory.Simulation;
 
 /// <summary>Why the head of the waiting queue can't start: the step's token budget is used up, the KV cache lacks free
 /// blocks for it, the batch has its maximum of sequences, or a preemption this step admits nobody.</summary>
-public enum WaitReason { None = 0, Budget = 1, Blocks = 2, Sequences = 3, Preempted = 4 }
+/// <c>Arrived</c>: it came in during the step under way, so the scheduler hasn't looked at it yet.
+public enum WaitReason { None = 0, Budget = 1, Blocks = 2, Sequences = 3, Preempted = 4, Arrived = 5 }
 
 /// <summary>
 /// The model of one replica. Defaults: Qwen3-0.6B on an RTX 3070 in WSL, as measured in Lab 2

@@ -275,10 +275,12 @@ public sealed class LabContext
     public MemoryTier? IdeaFromBiggerCard(string id)
     {
         if (!Notebook.Params.TryGetValue(id, out var own) || own.Length == 0 || App.Gpu is not { MemoryGb: > 0 } g) return null;
-        foreach (var t in App.Planners.OfType<TierPlanner>().SelectMany(tp => tp.Tiers))
-            if (t.MinMemoryGb > g.MemoryGb && t.Labs.TryGetValue(Lab.Id, out var lp) && lp.Ideas.Any(i => i.Values.TryGetValue(id, out var v) && v == own))
-                return t;
-        return null;
+        var offering = App.Planners.OfType<TierPlanner>().SelectMany(tp => tp.Tiers)
+            .Where(t => t.Labs.TryGetValue(Lab.Id, out var lp) && lp.Ideas.Any(i => i.Values.TryGetValue(id, out var v) && v == own))
+            .ToList();
+        // A tier this card belongs to (or a smaller one) offers it too: it's meant for this card.
+        if (offering.Any(t => t.MinMemoryGb <= g.MemoryGb)) return null;
+        return offering.OrderBy(t => t.MinMemoryGb).FirstOrDefault();
     }
 
     /// <summary>True when every value of the idea is in use.</summary>

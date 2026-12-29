@@ -40,6 +40,20 @@ public class CardCatalogTests
         var catalog = Catalog.Parse(File.ReadAllText(Path.Combine(root, "content", "calculator", "catalog.json")));
         var merged = catalog.WithGpus(cards.All.Select(g => g.ToGpuSpec()).OfType<GpuSpec>());
         foreach (var g in cards.All.Where(g => g.Bf16Tflops > 0))
-            Assert.Single(merged.Gpus, x => Math.Abs(x.MemoryGb - g.MemoryGb) <= 1 && Math.Abs(x.BandwidthGbs - g.BandwidthGbs) <= 0.015 * x.BandwidthGbs);
+            Assert.Single(merged.Gpus, x => Math.Abs(x.MemoryGb - g.MemoryGb) <= 1 && Math.Abs(x.BandwidthGbs - g.BandwidthGbs) <= 0.015 * x.BandwidthGbs
+                                            && Math.Abs(x.Bf16Tflops - g.Bf16Tflops) <= 0.1 * x.Bf16Tflops);
+    }
+
+    [Fact]
+    public void Card_files_with_the_same_memory_and_bandwidth_are_all_listed()
+    {
+        // An RTX 4070, 4070 Super and 4070 Ti: 12 GB at 504 GB/s each, but not the same compute.
+        var c = Base.WithGpus([
+            new GpuSpec("RTX 4070", 12, 504, 29.1, 0, 0),
+            new GpuSpec("RTX 4070 Super", 12, 504, 35.5, 0, 0),
+            new GpuSpec("RTX 4070 Ti", 12, 504, 40.1, 0, 0),
+            new GpuSpec("RTX 4070", 12, 504, 29.1, 0, 0),          // the same file twice: once
+        ]);
+        Assert.Equal(["H100", "RTX 3070", "RTX 4070", "RTX 4070 Super", "RTX 4070 Ti"], c.Gpus.Select(g => g.Name));
     }
 }

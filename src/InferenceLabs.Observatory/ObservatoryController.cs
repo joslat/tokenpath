@@ -807,7 +807,9 @@ public sealed class ObservatoryController : IDisposable
             // Only the simulator knows why a request waits; a real server's metrics don't say.
             if (p is null && _sim is { } simNow)
             {
-                var (why, pre) = simNow.Inspect(e => (e.HeadWaitReason, e.PrefilledLastStep));
+                var (why, pre, waiting) = simNow.Inspect(e => (e.HeadWaitReason, e.PrefilledLastStep, e.WaitingCount));
+                // A request that came in during the current step hasn't been looked at yet: the reason is from before it.
+                if (why == WaitReason.None && waiting > 0) why = WaitReason.Arrived;
                 Hub.SimWaitReason = (double)why;
                 Hub.SimPrefilling = pre;
             }

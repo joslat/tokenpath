@@ -320,3 +320,22 @@ never being saved as the user's own. 1 medium (A-2 again) and 6 low, all fixed:
 | R3-6 | low | A bigger model kept after switching to a smaller card had no warning. | The value's line says it came from an idea for bigger cards and may not fit. |
 | R3-7 | nit | Overlapping tier labels, a stale path in a comment, "the knee lies past 64" stated as fact. | "16 GB-class" labels, the path fixed, "can lie". |
 
+### Review round 4: the round-3 fixes, the Calculator's card list, sharing a card's result
+
+The reviewer confirmed the round-3 fixes in real runs at ¼× speed: the long prompt showed the token-budget line, and
+KV pressure showed the free-blocks line every time. 4 medium and 7 low, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R4-1 | medium | The "idea for bigger cards" warning fired on the card's own idea (the 8B on a 24 GB card). | No warning when a tier the card belongs to offers the value too. |
+| R4-2 | medium | A card result could carry a path (a model served from `~/models/...`) or a free-form engine (a wheel path, a URL with a token). | Models must be `org/name` ids and the engine a pinned `vllm==X.Y.Z`, read from what the install printed. The table script checks the same. |
+| R4-3 | medium | A card picked by hand put its name and bandwidth on another card's numbers. | The result names the card step 1 read, and is refused when the bandwidth used isn't that card's (unless typed by hand). |
+| R4-4 | medium | The Calculator dropped card files that shared memory and bandwidth with each other (4070, 4070 Super, 4070 Ti). | Card files are compared only with the catalog's own entries, and compute counts too. |
+| R4-5 | low | A request that arrived mid-step had no wait reason. | "It just arrived: the scheduler looks at the queue when the step ends." |
+| R4-6 | low | A replay of a simulated session said "the server's metrics don't say which". | "This recording didn't keep which." |
+| R4-7 | low | The result's date and engine were read when saving, not when the runs happened. | The first run's date; the engine its install printed. |
+| R4-8 | low | The app and the table script checked different things; a text number crashed the script. | The same rules in both, as messages. |
+| R4-9 | low | Two messages blamed the wrong cause (a negative intercept, a missing step 1). | They name the cause. |
+| R4-10 | low | Saving the same card on the same day replaced the file silently. | The status says it replaced it. |
+| R4-11 | low | The script rewrote the README with LF on a Windows checkout; a test wrote into the repo's own `community/results`. | Line endings kept; the test saves into a temp folder. |
+

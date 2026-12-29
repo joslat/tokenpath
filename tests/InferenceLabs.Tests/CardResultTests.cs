@@ -74,17 +74,71 @@ public class CardResultTests
         Assert.DoesNotContain(tmp.Dir, json);                         // nothing personal: no paths
         Assert.DoesNotContain(Environment.UserName, json, StringComparison.OrdinalIgnoreCase);
 
-        string target = Path.Combine(Paths.Root, "community", "results", r.FileName());
-        Assert.False(File.Exists(target), "a result for today's date already exists in community/results");
+        // Saved into a folder of the test's own, never the repo's community/results.
+        var before = CardResult.Folder;
+        string folder = Path.Combine(tmp.Dir, "community-results");
+        CardResult.Folder = () => folder;
         try
         {
-            view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CardResultSave")
-                .RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            var view2 = new ReportView(ctx);
+            w.Content = view2;
+            Dispatcher.UIThread.RunJobs();
+            var save = view2.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "CardResultSave");
+            save.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            string target = Path.Combine(folder, r.FileName());
             Assert.True(File.Exists(target));
             Assert.Equal(json, File.ReadAllText(target));
-            Assert.StartsWith("Saved community/results/", view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "CardResultStatus").Text);
+            var status = view2.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "CardResultStatus");
+            Assert.StartsWith("Saved community/results/", status.Text);
+            save.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            Assert.StartsWith("Replaced the earlier result from the same day", status.Text);
         }
-        finally { File.Delete(target); }
+        finally { CardResult.Folder = before; }
+        w.Close();
+    }
+
+    static CardResult Good => new()
+    {
+        Card = "NVIDIA GeForce RTX 3070", CardId = "rtx-3070", MemoryGb = 8, SpecBandwidthGbs = 448, Driver = "566.36",
+        Engine = "vllm==0.19.1", Date = "2026-12-29", FixedCostMs = 1.05, EffectiveBandwidthGbs = 440,
+        Models = [new("Qwen/Qwen3-0.6B", 1.2, 3.75, "bf16"), new("Qwen/Qwen3-1.7B", 3.44, 8.85, "bf16")],
+    };
+
+    [Fact]
+    public void A_result_never_carries_a_path_or_an_unpinned_engine()
+    {
+        Assert.Null(Good.Problem());
+        Assert.Contains("local path", Good with { Models = [new("/home/someone/models/Qwen3-0.6B", 1.2, 3.75, "bf16"), Good.Models[1]] } is var p1 ? p1.Problem() : "");
+        Assert.Contains("local path", (Good with { Models = [new("~/models/Qwen3-0.6B", 1.2, 3.75, "bf16"), Good.Models[1]] }).Problem());
+        Assert.Contains("pinned vLLM release", (Good with { Engine = "git+https://token@github.com/vllm-project/vllm" }).Problem());
+        Assert.Contains("pinned vLLM release", (Good with { Engine = "/mnt/c/wheels/vllm-0.19.1.whl" }).Problem());
+        Assert.Contains("pinned vLLM release", (Good with { Engine = "vllm" }).Problem());
+        Assert.Contains("platform", (Good with { Platform = "macos" }).Problem());
+        Assert.Contains("unexpected characters", (Good with { Card = "RTX | 3070" }).Problem());
+        Assert.Equal("vllm==0.19.1", CardResult.EngineFrom("0.19.1", "vllm"));
+        Assert.Equal("vllm==0.20.0", CardResult.EngineFrom(null, "vllm==0.20.0"));
+        Assert.Equal("", CardResult.EngineFrom(null, "vllm"));
+    }
+
+    [AvaloniaFact]
+    public void A_card_picked_by_hand_isnt_put_on_another_cards_numbers()
+    {
+        using var tmp = new TempRuns();
+        var ctx = Measured(tmp, both: true);
+        ctx.App.PickGpu("rtx-4060-ti-8gb");                     // 8 GB like the 3070 step 1 read, at 288 GB/s
+        var view = new ReportView(ctx);
+        var w = new Window { Width = 1400, Height = 1000, Content = view };
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains("Not yet: step 1 read RTX 3070 (448 GB/s), but the lab used 288 GB/s from the RTX 4060 Ti", Texts(view));
+        Assert.DoesNotContain(view.GetVisualDescendants().OfType<Button>(), b => b.Name == "CardResultSave");
+        // Typing the card's own bandwidth makes it the user's number: the result is offered, as the card step 1 read.
+        ctx.SetParam("bandwidth", "448");
+        var view2 = new ReportView(ctx);
+        w.Content = view2;
+        Dispatcher.UIThread.RunJobs();
+        var json = view2.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text?.Contains("\"schema\": 1") == true).Text!;
+        Assert.Equal("rtx-3070", CardResult.Parse(json).CardId);
         w.Close();
     }
 

@@ -20,6 +20,17 @@ REQUIRED = {"schema": int, "card": str, "memoryGb": (int, float), "specBandwidth
             "effectiveBandwidthGbs": (int, float), "models": list}
 OPTIONAL = {"cardId": str, "peakThroughputTokS": (int, float), "peakUsers": int, "usersWithinTargets": int,
             "itlTargetMs": (int, float), "ttftTargetMs": (int, float)}
+# The same rules as the app's CardResult.Problem(): nothing that could carry a name, a path or a key.
+PLAIN = re.compile(r"[A-Za-z0-9 ._()-]+")
+MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*")
+PINNED_ENGINE = re.compile(r"vllm==\d+\.\d+\.\d+([.+-][A-Za-z0-9.]+)?")
+CARD_ID = re.compile(r"[a-z0-9-]+")
+PLATFORMS = {"wsl2", "linux"}
+VARIANTS = {"bf16", "bf16-eager", "awq-int4"}
+
+
+def is_num(v) -> bool:
+    return isinstance(v, (int, float)) and not isinstance(v, bool)
 
 
 def problems(name: str, r: dict) -> list[str]:
@@ -37,17 +48,36 @@ def problems(name: str, r: dict) -> list[str]:
         return out
     if r["schema"] != 1:
         out.append(f"{name}: schema {r['schema']} is not 1")
+    if not PLAIN.fullmatch(r["card"]):
+        out.append(f"{name}: the card's name is empty or has unexpected characters")
+    if not PLAIN.fullmatch(r["driver"]):
+        out.append(f"{name}: the driver is empty or has unexpected characters")
+    if not PINNED_ENGINE.fullmatch(r["engine"]):
+        out.append(f"{name}: the engine must be a pinned release such as vllm==0.19.1")
+    if r["platform"] not in PLATFORMS:
+        out.append(f"{name}: the platform must be one of {', '.join(sorted(PLATFORMS))}")
+    if "cardId" in r and not CARD_ID.fullmatch(r["cardId"]):
+        out.append(f"{name}: cardId must be a card file's id (lower case, digits and hyphens)")
+    if r["memoryGb"] <= 0:
+        out.append(f"{name}: memoryGb must be positive")
     if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["date"]):
         out.append(f"{name}: date must be yyyy-MM-dd")
     if r["fixedCostMs"] <= 0 or r["effectiveBandwidthGbs"] <= 0 or r["specBandwidthGbs"] <= 0:
         out.append(f"{name}: the fit's numbers must be positive")
-    bf16 = [m for m in r["models"] if isinstance(m, dict) and m.get("variant") == "bf16"]
-    if len(bf16) < 2:
-        out.append(f"{name}: needs two BF16 models")
     for m in r["models"]:
         if not isinstance(m, dict) or set(m) != {"model", "weightsGb", "itlP50Ms", "variant"}:
             out.append(f"{name}: each model needs model, weightsGb, itlP50Ms and variant")
-            break
+            return out
+        if not isinstance(m["model"], str) or not MODEL_ID.fullmatch(m["model"]):
+            out.append(f"{name}: models must be Hugging Face ids (org/name), not paths")
+        if not is_num(m["weightsGb"]) or not is_num(m["itlP50Ms"]) or m["weightsGb"] <= 0 or m["itlP50Ms"] <= 0:
+            out.append(f"{name}: a model's weightsGb and itlP50Ms must be positive numbers")
+        if m["variant"] not in VARIANTS:
+            out.append(f"{name}: a model's variant must be one of {', '.join(sorted(VARIANTS))}")
+    if out:
+        return out
+    if len([m for m in r["models"] if m["variant"] == "bf16"]) < 2:
+        out.append(f"{name}: needs two BF16 models")
     return out
 
 
@@ -94,7 +124,9 @@ def main() -> int:
         errors += p
         if not p:
             results.append((f.name, r))
-    text = README.read_text(encoding="utf-8")
+    raw = README.read_bytes().decode("utf-8")
+    eol = "\r\n" if "\r\n" in raw else "\n"           # a Windows checkout keeps its line endings
+    text = raw.replace("\r\n", "\n")
     if START not in text or END not in text:
         errors.append("community/README.md: the results markers are missing")
     if errors:
@@ -106,7 +138,7 @@ def main() -> int:
             print("community/README.md: the results table is out of date: run python tools/community/make_table.py")
             return 1
         return 0
-    README.write_text(new, encoding="utf-8", newline="\n")
+    README.write_bytes(new.replace("\n", eol).encode("utf-8"))
     print(f"{len(results)} result(s) in the table")
     return 0
 

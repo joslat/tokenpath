@@ -99,6 +99,7 @@ public sealed class Narrator
         _values["floor_ms"] = hub.ServingBandwidth > 0 ? hub.WeightsBytes / hub.ServingBandwidth * 1000 : double.NaN;
         _values["fixed_ms"] = hub.FixedStepSeconds * 1000;
         _values["wait_reason"] = hub.SimWaitReason ?? double.NaN;
+        _values["simulated"] = hub.Server.Source == ObservatoryMode.Simulated ? 1 : 0;
         _values["prefill_now"] = hub.SimPrefilling is bool pf ? (pf ? 1 : 0) : double.NaN;
         // AIPerf beside the server: both over the same seconds, from when Observe found the run.
         var ap = hub.Aiperf;

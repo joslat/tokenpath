@@ -29,6 +29,10 @@ public class AssistTests
         string either = a.Describe(V(("waiting", 5), ("kv", 75), ("running", 4), ("tokps", 300), ("prefill_tokps", 9000)), 1, 25);
         Assert.Contains("either each step's token budget", either);
         Assert.Contains("metrics don't say which", either);
+        a.Reset();   // a replay of a simulated session: the recording, not the server, is what doesn't say
+        Assert.Contains("This recording didn't keep which", a.Describe(V(("waiting", 5), ("kv", 75), ("running", 4), ("simulated", 1)), 1, 26));
+        a.Reset();
+        Assert.Contains("just arrived", a.Describe(V(("waiting", 1), ("kv", 30), ("running", 4), ("wait_reason", 5)), 1, 26.5));
         a.Reset();   // a prefill under way, before the counter credits it
         Assert.StartsWith("Prefill: the engine is computing a prompt", a.Describe(V(("running", 4), ("prefill_now", 1), ("tokps", 300)), 1, 27));
         a.Reset();

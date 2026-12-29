@@ -266,17 +266,31 @@ public sealed partial class ReportView
         MdTable(MdH(ts), sweepHead, sweepRows);
 
         // ------------------------------------------------ share the card's result
-        double memGb = gpu.TryGetValue("memory.total [MiB]", out var memTxt) && double.TryParse(memTxt.Split(' ')[0], System.Globalization.NumberStyles.Float, Inv, out var mib)
-            ? Math.Round(mib / 1024, 1) : _ctx.App.Gpu?.MemoryGb ?? 0;
+        // The card is the one step 1 read, never only the one picked: a hand-picked card of the same memory would put
+        // its name and its bandwidth on this card's numbers.
+        double mib = gpu.TryGetValue("memory.total [MiB]", out var memTxt) && double.TryParse(memTxt.Split(' ')[0], System.Globalization.NumberStyles.Float, Inv, out var m0) ? m0 : 0;
+        string readName = gpu.GetValueOrDefault("name", "");
+        var detected = readName.Length > 0 && mib > 0 ? _ctx.App.Gpus.Match(new InferenceSizer.Core.GpuReading(readName, mib)) : null;
+        var picked = _ctx.App.Gpu;
+        bool ownBandwidth = _ctx.Notebook.Params.TryGetValue("bandwidth", out var ob) && ob.Length > 0;
+        string readShort = InferenceSizer.Core.GpuProfile.ShortName(readName);
+        string from = picked is null ? "the lab's default" : "the " + InferenceSizer.Core.GpuProfile.ShortName(picked.Name) + " picked in Setup";
+        string? mismatch = readName.Length == 0 || ownBandwidth ? null
+            : detected is null ? $"step 1 read {readShort}, which has no card file, so the lab's {bw:0} GB/s may not be its bandwidth: type it in the parameters"
+            : Math.Abs(bw - detected.BandwidthGbs) > 0.015 * detected.BandwidthGbs
+                ? $"step 1 read {readShort} ({detected.BandwidthGbs:0} GB/s), but the lab used {bw:0} GB/s from {from}: pick your card in Setup, or type its bandwidth in the parameters"
+                : null;
+        var firstRun = rows.Select(r => _ctx.Notebook.Latest(r.Step)).FirstOrDefault(r => r is not null);
         var result = new CardResult
         {
-            Card = gpu.GetValueOrDefault("name", _ctx.App.Gpu?.Name ?? ""),
-            CardId = _ctx.App.Gpu?.Id is { Length: > 0 } cid && _ctx.App.Gpu.MemoryGb > 0 && Math.Abs(_ctx.App.Gpu.MemoryGb - memGb) <= 1 ? cid : null,
-            MemoryGb = memGb,
+            Card = readName,
+            CardId = detected?.Id,
+            MemoryGb = mib > 0 ? Math.Round(mib / 1024, 1) : 0,
             SpecBandwidthGbs = bw,
             Driver = gpu.GetValueOrDefault("driver_version", ""),
-            Engine = _ctx.Param("vllm_spec"),
-            Date = DateTime.Now.ToString("yyyy-MM-dd", Inv),
+            Engine = CardResult.EngineFrom(_ctx.MeasureText(@"out:^vllm (\S+) \|", "vllm"), _ctx.ParamAtRun("vllm_spec", "vllm")),
+            Date = (firstRun?.StartedUtc.ToLocalTime() ?? DateTime.Now).ToString("yyyy-MM-dd", Inv),
+            Mismatch = mismatch,
             FixedCostMs = fit is { } fr0 ? Math.Round(fr0.a, 3) : 0,
             EffectiveBandwidthGbs = fit is { b: > 0 } fr1 ? Math.Round(1000 / fr1.b, 1) : 0,
             Models = rows.Where(r => r.WeightsGb is > 0 && r.Itl is > 0)
@@ -319,14 +333,17 @@ public sealed partial class ReportView
         else
         {
             string json = r.ToJson();
-            string folder = Path.Combine(Paths.Root, "community", "results");
+            string folder = CardResult.Folder();
             var save = Ui.Btn("Save for a pull request", () =>
             {
                 try
                 {
                     Directory.CreateDirectory(folder);
-                    File.WriteAllText(Path.Combine(folder, r.FileName()), json);
-                    status.Text = $"Saved community/results/{r.FileName()}. Commit it on a branch and open a pull request: community/README.md says how.";
+                    string file = Path.Combine(folder, r.FileName());
+                    bool replaced = File.Exists(file);
+                    File.WriteAllText(file, json);
+                    status.Text = (replaced ? $"Replaced the earlier result from the same day: community/results/{r.FileName()}." : $"Saved community/results/{r.FileName()}.")
+                        + " Commit it on a branch and open a pull request: community/README.md says how.";
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { status.Text = "Couldn't save it: " + e.Message; }
             }, "primary");
