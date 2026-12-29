@@ -85,7 +85,7 @@ public sealed record GpuReading(string Name, double MemoryMiB, string? ComputeCa
     }
 }
 
-/// <summary>Finds the card the labs should plan for. Several can be registered: the highest priority with an answer wins.</summary>
+/// <summary>Finds the card the labs use. Several can be registered: the highest priority with an answer wins.</summary>
 public interface IGpuProbe
 {
     /// <summary>A card picked by hand outranks one detected.</summary>

@@ -240,3 +240,21 @@ building GPU profiles.
 | G-2 | medium | A lab page detached from the window (you'd gone to Setup) missed the card change, and showed the old card's values when you came back. | The values card catches up each time the page is shown. Test added. |
 
 Still open: Back can't return to a tour's own page after a stop that opens another page (no shipped tour has one).
+
+## Review of the improvements branch
+
+A fresh review of the six commits after the roadmap (AIPerf dashboards, energy, CI, GPU profiles, leftovers, live
+AIPerf). It found 0 high, 3 medium and 5 low, all fixed. It also checked all 25 card files against NVIDIA's published
+specs, and found them right.
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| I-1 | medium | Labs 7 and 8 serve from Dynamo's mocker, with no GPU, but their benchmarks recorded GPU readings: the report would price simulated runs from the desktop GPU's idle power. | They keep `--no-gpu-telemetry`, as Lab 9 does (`bench(..., gpu=False)`). Test added: mock labs record no readings; Labs 2–5 do. |
+| I-2 | medium | A card picked "to plan for" fed commands that measure the real card: Lab 5 multiplied the 3070's memory clock by a 4090's bus width. | The pick means "the card in this PC", for when Setup got it wrong. Setup warns when the picked card's memory doesn't match the card it found, and so does each value it fills. Test added. |
+| I-3 | medium | The live page waited 90 s from the start of the step, so steps that start vLLM first (Lab 2's `eager` and `q4`) never opened it. | It waits as long as the run lasts. |
+| I-4 | low | Each step had its own live switch but one saved value. | One switch per lab: changing one changes them all. Test added. |
+| I-5 | low | A port marker split across two output chunks would be misread. | `AiperfLive.MarkerReader` holds back a partial marker until its line is complete. Test added at four cut points. |
+| I-6 | low | After Stop, the dashboard could still open the browser; a timeout could overwrite another lab's starting dashboard with Failed. | Stop bumps the dashboard's generation; the timeout sets Failed only if no other dashboard started meanwhile. |
+| I-7 | low | A running dashboard didn't include runs finished after it started. | The bar says so, and Open starts it again over all the runs. Test added. |
+| I-8 | low | Docs and Setup told users with an unknown card to set both values in Lab 2, but Lab 5 has its own bus width. | They name Lab 5's bus width too. |
+

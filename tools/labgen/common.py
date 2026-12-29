@@ -137,9 +137,16 @@ CHECK_ANN = {
 }
 
 
-def bench(model, rest):
+def bench(model, rest, gpu=True):
+    """An AIPerf benchmark against the server on {{port}}. gpu=False for a server that runs without your GPU (a
+    mock): recording your idle GPU there would price simulated runs from your desktop's idle power."""
+    telemetry = "--gpu-telemetry pynvml" if gpu else "--no-gpu-telemetry"
     return (f"HF_HUB_OFFLINE=1 aiperf profile --model {model} --url http://127.0.0.1:{{{{port}}}} --endpoint-type chat --streaming --tokenizer {model} "
-            + rest + " --gpu-telemetry pynvml --ui simple --artifact-dir {{run_dir}}")
+            + rest + f" {telemetry} --ui simple --artifact-dir {{{{run_dir}}}}")
+
+
+NO_GPU_ANN = "Record no GPU readings: this server is simulated and doesn't use your GPU, so your GPU's power says nothing about it."
+
 
 
 BENCH_ANN = {

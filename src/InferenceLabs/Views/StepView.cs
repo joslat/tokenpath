@@ -51,6 +51,8 @@ public sealed class StepView : Border
     Button? _liveBtn;
     string? _liveUrl;
     CancellationTokenSource? _liveCts;
+    AiperfLive.MarkerReader? _liveReader;
+    bool _liveSyncing;
     const string LiveParam = "aiperf_live";
     readonly Border _runArea;
     readonly TextBlock _runInfo = Ui.T("", 12.5, Skin.Dim, wrap: false);
@@ -162,8 +164,12 @@ public sealed class StepView : Border
                     $"{AiperfLive.StatsSeconds} s.");
                 _live.IsCheckedChanged += (_, _) =>
                 {
+                    if (_liveSyncing) return;
+                    bool on = _live.IsChecked == true;
+                    // One switch for the lab: every AIPerf step follows it.
+                    foreach (var other in ctx.Steps) if (other != this) other.SetLive(on);
                     if (Notebook.ReadOnly) return;
-                    if (_live.IsChecked == true) ctx.Notebook.Params[LiveParam] = "1"; else ctx.Notebook.Params.Remove(LiveParam);
+                    if (on) ctx.Notebook.Params[LiveParam] = "1"; else ctx.Notebook.Params.Remove(LiveParam);
                     ctx.Notebook.Save();
                 };
             }
@@ -484,6 +490,7 @@ public sealed class StepView : Border
         if (live) command = AiperfLive.Inject(command, AiperfDashboard.FreeWindowsPort(AiperfLive.FirstPort));
         _liveCts?.Cancel();
         _liveCts = live ? new CancellationTokenSource() : null;
+        _liveReader = live ? new AiperfLive.MarkerReader() : null;
         _liveUrl = null;
         if (_liveBtn != null) _liveBtn.IsVisible = false;
 
@@ -516,6 +523,7 @@ public sealed class StepView : Border
             _console.AppLine("Could not start WSL: " + ex.Message, Skin.CriticalText);
             code = -1;
         }
+        if (live && _liveReader?.Flush() is { Length: > 0 } held) _console.Enqueue(held, false);
         _console.Finish();
         _clock.Stop();
         if (live)
@@ -580,13 +588,16 @@ public sealed class StepView : Border
     /// <summary>A live run's output: the port marker is taken out of the console, and AIPerf's page opens once it answers.</summary>
     void OnLiveOutput(string chunk, bool isErr)
     {
-        var (port, rest) = AiperfLive.TakeMarker(chunk);
+        if (_liveReader is not { } reader) { _console.Enqueue(chunk, isErr); return; }
+        bool had = reader.Port != null;
+        var rest = reader.Feed(chunk);
         if (rest.Length > 0) _console.Enqueue(rest, isErr);
-        if (port is not int p || _liveCts is not { } cts) return;
+        if (had || reader.Port is not int p || _liveCts is not { } cts) return;
         var runner = _runner;
         _ = Task.Run(async () =>
         {
-            if (!await AiperfLive.WaitReadyAsync(p, () => runner?.IsRunning == true, TimeSpan.FromSeconds(90), cts.Token)) return;
+            // As long as the run lasts: a step may start vLLM first, which takes minutes before AIPerf begins.
+            if (!await AiperfLive.WaitReadyAsync(p, () => runner?.IsRunning == true, TimeSpan.FromHours(12), cts.Token)) return;
             Dispatcher.UIThread.Post(() =>
             {
                 if (cts.IsCancellationRequested) return;
@@ -596,6 +607,14 @@ public sealed class StepView : Border
                 AiperfDashboard.Shared.OpenBrowser(_liveUrl);
             });
         });
+    }
+
+    /// <summary>Follows the lab's live switch when another step's switch changes.</summary>
+    public void SetLive(bool on)
+    {
+        if (_live == null || _live.IsChecked == on) return;
+        _liveSyncing = true;
+        try { _live.IsChecked = on; } finally { _liveSyncing = false; }
     }
 
     public async Task StopAsync()

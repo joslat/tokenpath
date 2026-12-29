@@ -35,6 +35,38 @@ public class AiperfLiveTests
         Assert.Equal(((int?)9302, ""), AiperfLive.TakeMarker($"{AiperfLive.Marker}9302\n"));
     }
 
+    [Fact]
+    public void A_marker_split_over_chunks_is_put_back_together()
+    {
+        var m = AiperfLive.Marker;
+        foreach (int cut in new[] { 1, 3, m.Length, m.Length + 2 })
+        {
+            var all = $"starting\n{m}9305\nAIPerf begins\n";
+            int at = "starting\n".Length + cut;
+            var r = new AiperfLive.MarkerReader();
+            var shown = r.Feed(all[..at]) + r.Feed(all[at..]) + r.Flush();
+            Assert.Equal(9305, r.Port);
+            Assert.Equal("starting\nAIPerf begins\n", shown);
+        }
+        // Text that only looks like the start of the marker is passed on, not lost.
+        var plain = new AiperfLive.MarkerReader();
+        Assert.Equal("a\u001e and more\n", plain.Feed("a\u001e") + plain.Feed(" and more\n") + plain.Flush());
+        Assert.Null(plain.Port);
+    }
+
+    [Fact]
+    public void Benchmarks_of_a_mock_record_no_GPU_readings_and_those_on_your_GPU_do()
+    {
+        foreach (var lab in ContentLoader.LoadLabs())
+            foreach (var s in lab.AllSteps.Where(s => s.Command.Contains("aiperf profile")))
+            {
+                bool mock = lab.Id is "lab7" or "lab8" or "lab9";
+                bool yourGpu = lab.Id is "lab2" or "lab3" or "lab4" or "lab5";
+                if (mock) Assert.True(s.Command.Contains("--no-gpu-telemetry"), $"{lab.Id} {s.Id}: a mock uses no GPU");
+                if (yourGpu) Assert.True(s.Command.Contains("--gpu-telemetry pynvml"), $"{lab.Id} {s.Id}: runs on your GPU");
+            }
+    }
+
     static LabDef Lab(string id) => ContentLoader.LoadLabs().Single(l => l.Id == id);
 
     [AvaloniaFact]
@@ -52,6 +84,11 @@ public class AiperfLiveTests
         switches[0].IsChecked = true;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("1", Notebook.Load("lab1").Params["aiperf_live"]);
+        Assert.All(switches, c => Assert.True(c.IsChecked));      // one switch for the lab
+        switches[^1].IsChecked = false;
+        Dispatcher.UIThread.RunJobs();
+        Assert.All(switches, c => Assert.False(c.IsChecked));
+        Assert.False(Notebook.Load("lab1").Params.ContainsKey("aiperf_live"));
         // The live link shows only while a live run's page answers.
         Assert.All(lab.GetVisualDescendants().OfType<Button>().Where(b => b.Name?.StartsWith("AiperfLive_") == true), b => Assert.False(b.IsVisible));
         w.Close();

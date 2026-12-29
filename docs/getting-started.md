@@ -7,7 +7,7 @@ From a Windows PC with an NVIDIA GPU to every page of Tokenpath working: about a
 - Windows 10 (22H2) or Windows 11, with virtualisation enabled in the BIOS (WSL needs it).
 - An NVIDIA GPU with 8 GB or more, and a current Windows driver from nvidia.com. Nothing to install inside Linux: WSL shares the Windows driver.
   - The labs are tested on an RTX 3070 (8 GB) with driver 560.94. vLLM 0.19.1 works with that; NIM containers (Lab 5) need driver 580 or later.
-  - On another card, Setup recognises it and Labs 2 and 5 take its memory bus width and bandwidth from it. For a card Setup doesn't know, pick the closest under *Your GPU* on the Setup page, or type both into Lab 2 (the defaults are the 3070's: 256 bits, 448 GB/s).
+  - On another card, Setup recognises it and Labs 2 and 5 take its memory bus width and bandwidth from it. For a card Setup doesn't know, type the bus width into Labs 2 and 5 and the bandwidth into Lab 2 (the defaults are the 3070's: 256 bits, 448 GB/s). If Setup guessed your card wrong, pick the right one under *Your GPU* on the Setup page.
 - Free disk: about 40 GB on the drive that holds Ubuntu's disk (vLLM, models, the uv cache), plus about 20 GB on C: if you use Docker Desktop for Lab 5's NIM image.
 - An internet connection for the first downloads.
 

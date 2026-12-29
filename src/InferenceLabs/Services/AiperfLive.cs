@@ -46,6 +46,39 @@ public static class AiperfLive
         return (int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var p) ? p : null, rest);
     }
 
+    /// <summary>
+    /// Reads a live run's output: finds the port marker, even when it arrives split over two chunks, and passes on the
+    /// rest. Once the port is known, everything passes straight through.
+    /// </summary>
+    public sealed class MarkerReader
+    {
+        string _pending = "";
+        public int? Port { get; private set; }
+
+        /// <summary>Feeds a chunk; returns the text to show (without the marker's line) and the port, once found.</summary>
+        public string Feed(string chunk)
+        {
+            if (Port != null) return chunk;
+            var text = _pending + chunk;
+            _pending = "";
+            int i = text.IndexOf(Marker, StringComparison.Ordinal);
+            if (i >= 0)
+            {
+                if (text.IndexOf('\n', i) < 0) { _pending = text[i..]; return text[..i]; }  // the line isn't complete yet
+                var (port, rest) = TakeMarker(text);
+                Port = port;
+                return rest;
+            }
+            // The chunk may end with the start of the marker: hold that back until the next chunk.
+            for (int k = Math.Min(Marker.Length - 1, text.Length); k > 0; k--)
+                if (text.EndsWith(Marker[..k], StringComparison.Ordinal)) { _pending = text[^k..]; return text[..^k]; }
+            return text;
+        }
+
+        /// <summary>Whatever is still held back, at the end of the run.</summary>
+        public string Flush() { var p = _pending; _pending = ""; return p; }
+    }
+
     public static string Url(int port) => $"http://127.0.0.1:{port.ToString(CultureInfo.InvariantCulture)}/dashboard";
 
     /// <summary>Waits until AIPerf's API answers on <paramref name="port"/> (it starts about 12 s into a run), or the

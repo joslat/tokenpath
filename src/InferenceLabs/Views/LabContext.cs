@@ -13,13 +13,13 @@ public sealed class AppState
         (Gpu, GpuFrom) = FindGpu();
     }
 
-    // ---- the GPU the labs plan for
+    // ---- the GPU the labs measure
 
     /// <summary>The described cards, from content/gpus.</summary>
     public GpuRegistry Gpus { get; } = GpuRegistry.Load(Path.Combine(Paths.Content, "gpus"));
     /// <summary>Where the card comes from, highest priority first: picked by hand, then found by Setup.</summary>
     public IReadOnlyList<IGpuProbe> GpuProbes { get; }
-    /// <summary>The card the labs plan for, or null when none is known yet.</summary>
+    /// <summary>The card in this PC, as the labs use it, or null when none is known yet.</summary>
     public GpuProfile? Gpu { get; private set; }
     /// <summary>The probe that found <see cref="Gpu"/>.</summary>
     public IGpuProbe? GpuFrom { get; private set; }
@@ -32,7 +32,17 @@ public sealed class AppState
         return (null, null);
     }
 
-    /// <summary>Plan for a card picked by hand (its id), or null to use what Setup found.</summary>
+    /// <summary>
+    /// When the card picked by hand can't be the one Setup found (their memory differs), what to say; else null.
+    /// Labs 2 and 5 measure the card in this PC, so a picked card must be that card.
+    /// </summary>
+    public string? GpuWarning =>
+        GpuFrom is PickedGpuProbe && Gpu is { } g && GpuReading.Parse(Ready.Gpu) is { } r && Math.Abs(g.MemoryGb - r.MemoryMiB / 1024.0) > 1
+            ? $"Setup found a card with {r.MemoryMiB / 1024.0:0.#} GB ({GpuProfile.ShortName(r.Name)}); the {g.Name} has {g.MemoryGb:0.#} GB. " +
+              "Labs 2 and 5 measure the card in this PC, so their numbers would mix the two: pick the card that's in this PC."
+            : null;
+
+    /// <summary>Use a card picked by hand (its id), or null to use what Setup found.</summary>
     public void PickGpu(string? id)
     {
         GpuPick.Save(id);

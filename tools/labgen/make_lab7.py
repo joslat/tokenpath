@@ -50,13 +50,13 @@ BENCH7 = (
     "LOG=$(ls -t {{run_dir}}/../../cluster-*/*/frontend.log | head -1)\n"
     "N0=$(awk 'END { print NR }' $LOG)\n"
     + bench(M, "--prefix-prompt-length {{prefix}} --num-prefix-prompts {{pool}} --isl {{new}} --osl {{osl}} --extra-inputs ignore_eos:true "
-             "--concurrency {{users}} --request-count {{requests}} --warmup-request-count 16") + "\n"
+             "--concurrency {{users}} --request-count {{requests}} --warmup-request-count 16", gpu=False) + "\n"
     "awk -v n=$N0 'NR > n' $LOG | sed 's/\\x1b\\[[0-9;]*m//g' | grep 'route request completed' > {{run_dir}}/routes.log || true\n"
     "echo \"requests per worker:\"\n"
     "grep -o 'worker_id=[0-9]*' {{run_dir}}/routes.log | sort | uniq -c || true\n"
     "grep -o 'overlap_blocks=[0-9]*' {{run_dir}}/routes.log | awk -F '=' " + AWK_OVERLAP + " | tee {{run_dir}}/routing.txt || true"
 )
-BENCH7_ANN = {**BENCH_ANN,
+BENCH7_ANN = {**{k: v for k, v in BENCH_ANN.items() if k != "--gpu-telemetry pynvml"}, "--no-gpu-telemetry": NO_GPU_ANN,
     "--url http://127.0.0.1:{{port}}": "Dynamo's frontend, which routes each request to one of the simulated workers.",
     "--prefix-prompt-length {{prefix}}": "Each prompt starts with a long shared prefix: an agent's system prompt and tools.",
     "--num-prefix-prompts {{pool}}": "{{pool}} different prefixes, like {{pool}} different agents; each request picks one at random.",

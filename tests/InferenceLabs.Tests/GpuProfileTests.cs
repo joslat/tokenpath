@@ -118,6 +118,21 @@ public class GpuProfileTests
     }
 
     [Fact]
+    public void A_picked_card_warns_only_when_it_cannot_be_the_card_Setup_found()
+    {
+        using var tmp = new TempRuns();
+        SetupSaw(tmp, "NVIDIA GeForce RTX 4070, 12282 MiB, 572.16, 8.9");
+        var app = new AppState(new Glossary());
+        Assert.Null(app.GpuWarning);                 // found by Setup
+        app.PickGpu("rtx-4070-super");               // same memory: Setup may simply have guessed the version wrong
+        Assert.Null(app.GpuWarning);
+        app.PickGpu("rtx-4090");
+        Assert.Contains("the RTX 4090 has 24 GB", app.GpuWarning);
+        app.PickGpu(null);
+        Assert.Null(app.GpuWarning);
+    }
+
+    [Fact]
     public void With_no_card_found_the_values_are_the_RTX_3070s()
     {
         using var tmp = new TempRuns();
@@ -174,6 +189,7 @@ public class GpuProfileTests
         Dispatcher.UIThread.RunJobs();
         Assert.Equal("rtx-4090", app.Gpu?.Id);
         Assert.Contains("picked on the Setup page", Texts(setup));
+        Assert.Contains("Setup found a card with 8 GB (RTX 3070); the RTX 4090 has 24 GB", Texts(setup));
 
         setup.IsVisible = false;
         lab.IsVisible = true;
@@ -181,7 +197,8 @@ public class GpuProfileTests
         var box = lab.GetVisualDescendants().OfType<TextBox>().First(t => t.Text == "1008");
         Assert.NotNull(box);
         var from = lab.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "ParamFrom_bandwidth");
-        Assert.Equal("From your RTX 4090, picked on the Setup page.", from.Text);
+        // A 4090 picked on a PC whose card has 8 GB: the labs would measure one card with the other's numbers.
+        Assert.Equal("From your RTX 4090, picked on the Setup page. Setup found a different card: see Setup's Your GPU.", from.Text);
 
         // Back to the card Setup found: the box you didn't touch follows.
         app.PickGpu(null);

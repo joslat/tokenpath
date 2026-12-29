@@ -84,7 +84,7 @@ public sealed class SetupView : ScrollViewer
         _root.Children.Add(Ui.Tour(GpuCard(), "TourSetupGpu"));
     }
 
-    /// <summary>The card the labs plan for: where it came from, its numbers, and a picker to plan for another.</summary>
+    /// <summary>The card the labs measure: where it came from, its numbers, and a picker for when Setup got it wrong.</summary>
     Control GpuCard()
     {
         var g = _app.Gpu;
@@ -94,10 +94,10 @@ public sealed class SetupView : ScrollViewer
                 Ui.H(10, Ui.T(g.Name, 15, Skin.Ink, FontWeight.SemiBold, wrap: false), Ui.T(_app.GpuFrom?.Describe ?? "", 13.5, Skin.Dim, wrap: false)),
                 Ui.T(GpuText.Specs(g), 14.5, Skin.Soft),
                 g.Detected
-                    ? Ui.T("Its bus width and bandwidth aren't known: pick the closest card below, or type both into Lab 2's parameters.", 13.5, Skin.Warn)
+                    ? Ui.T("Its bus width and bandwidth aren't known: pick your card below if it's in the list, or type the bus width into Labs 2 and 5 and the bandwidth into Lab 2.", 13.5, Skin.Warn)
                     : Ui.T(g.Notes.Length > 0 ? g.Notes : $"Source: {g.Source}.", 13.5, Skin.Dim));
 
-        const string auto = "Use the card Setup found";
+        const string auto = "The card Setup found";
         var items = new List<string> { auto };
         items.AddRange(_app.Gpus.All.Select(c => $"{c.Name} · {GpuText.Specs(c)}"));
         var pick = new ComboBox { ItemsSource = items, MinWidth = 420, FontSize = 14, Name = "SetupGpuPick" };
@@ -111,14 +111,16 @@ public sealed class SetupView : ScrollViewer
             string? id = i == 0 ? null : _app.Gpus.All[i - 1].Id;
             if (id != GpuPick.Load()) _app.PickGpu(id);
         };
-        var body = Ui.V(12, head,
-            Ui.V(4, Ui.T("Plan for", 13, Skin.Soft, FontWeight.SemiBold), pick,
-                Ui.T("Labs 2 and 5 take the memory bus width and bandwidth from this card, unless you've typed your own. " +
-                     "Pick another card to see the labs' numbers for it; a model still has to fit in your own card to run.", 12.5, Skin.Dim)));
+        var body = Ui.V(12, head);
+        if (_app.GpuWarning is { } warn) body.Children.Add(Ui.T(warn, 13.5, Skin.Warn));
+        body.Children.Add(Ui.V(4, Ui.T("The card in this PC", 13, Skin.Soft, FontWeight.SemiBold), pick,
+            Ui.T("Lab 2 takes the memory bus width and bandwidth from it, and Lab 5 the bus width, unless you've typed your own. " +
+                 "Both measure the card in this PC, so pick another only when Setup got yours wrong or couldn't find it " +
+                 "(a GDDR6 RTX 4070, say, or a card nvidia-smi can't see).", 12.5, Skin.Dim)));
         if (_app.Gpus.Problems.Count > 0)
             body.Children.Add(Ui.T("Card files that couldn't be read: " + string.Join("; ", _app.Gpus.Problems), 12.5, Skin.Warn));
         return Ui.V(8,
-            Ui.H(10, Ui.T("Your GPU", 18, Skin.Ink, FontWeight.SemiBold, wrap: false), Ui.T("The card the labs plan for.", 13, Skin.Dim)),
+            Ui.H(10, Ui.T("Your GPU", 18, Skin.Ink, FontWeight.SemiBold, wrap: false), Ui.T("The card the labs measure.", 13, Skin.Dim)),
             Ui.Card(body, 16));
     }
 

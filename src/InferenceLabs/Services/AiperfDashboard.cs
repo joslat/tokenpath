@@ -44,6 +44,11 @@ public sealed class AiperfDashboard
     public string? LabId { get; private set; }
     public int? Port { get; private set; }
     public int RunCount { get; private set; }
+    /// <summary>The runs the dashboard was started over: a later run makes it stale.</summary>
+    public IReadOnlyList<DashboardRun> Runs { get; private set; } = Array.Empty<DashboardRun>();
+
+    /// <summary>True when these runs differ from the ones the dashboard shows (a run finished since it started).</summary>
+    public bool IsStale(IReadOnlyList<DashboardRun> runs) => !runs.SequenceEqual(Runs);
     public string Url => Port is int p ? $"http://127.0.0.1:{p}" : "";
     /// <summary>Why it failed, in a line.</summary>
     public string Detail { get; private set; } = "";
@@ -208,6 +213,7 @@ public sealed class AiperfDashboard
         LabId = labId;
         Port = null;
         RunCount = runs.Count;
+        Runs = runs.ToList();
         Detail = "";
         if (runs.Count == 0)
         {
@@ -260,11 +266,12 @@ public sealed class AiperfDashboard
         {
             var msg = $"The dashboard didn't answer within {ReadyTimeout.TotalSeconds:0} s.";
             Remember(msg);
-            Interlocked.Increment(ref _generation); // StartAsync's ending is no longer this run's to report
+            int mine = Interlocked.Increment(ref _generation); // StartAsync's ending is no longer this run's to report
             var r = _runner;
             _runner = null;
             if (r != null) await r.StopAsync();
-            Set(DashboardState.Failed, msg);
+            // Another dashboard may have started during the stop: its state isn't this one's to overwrite.
+            if (mine == _generation) Set(DashboardState.Failed, msg);
         }
     }
 
@@ -317,6 +324,8 @@ public sealed class AiperfDashboard
 
     public async Task StopAsync()
     {
+        // The run being stopped may still answer between the stop signal and its exit: it mustn't open the browser.
+        Interlocked.Increment(ref _generation);
         var r = _runner;
         _runner = null;
         if (r != null && r.IsRunning) await r.StopAsync();

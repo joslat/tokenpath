@@ -39,6 +39,18 @@ public class AiperfDashboardTests
     }
 
     [Fact]
+    public void A_dashboard_is_stale_when_the_runs_differ_from_the_ones_it_shows()
+    {
+        var dash = new AiperfDashboard();
+        var a = new[] { new DashboardRun("baseline", "/r/a") };
+        Assert.True(dash.IsStale(a));                                   // never started
+        typeof(AiperfDashboard).GetProperty("Runs")!.SetValue(dash, a.ToList());
+        Assert.False(dash.IsStale(new[] { new DashboardRun("baseline", "/r/a") }));
+        Assert.True(dash.IsStale(new[] { new DashboardRun("baseline", "/r/b") }));   // a newer run of the step
+        Assert.True(dash.IsStale(new[] { new DashboardRun("baseline", "/r/a"), new DashboardRun("long", "/r/c") }));
+    }
+
+    [Fact]
     public void Lab_1_gets_its_own_first_charts_and_no_per_GPU_chart_without_readings()
     {
         var yaml = AiperfDashboard.ComposeConfig("lab1", gpu: false);
@@ -195,7 +207,7 @@ public class AiperfDashboardTests
         using (var http = new HttpClient())
             Assert.Contains("AIPerf", await http.GetStringAsync(dash.Url + "/_dash-layout", TestContext.Current.CancellationToken));
         await dash.StopAsync();
-        await Task.WhenAny(start, Task.Delay(15000));
+        await Task.WhenAny(start, Task.Delay(15000, TestContext.Current.CancellationToken));
         Assert.Equal(DashboardState.Off, dash.State);
         Assert.False(File.Exists(Path.Combine(Fixture, "plot_config.yaml")));
         Assert.Equal(2, Directory.GetFiles(Fixture).Length); // nothing written into the run folder

@@ -33,7 +33,7 @@ public static class GpuPick
     }
 }
 
-/// <summary>A card picked by hand on the Setup page: to plan for another card, or when nvidia-smi can't see yours.</summary>
+/// <summary>A card picked by hand on the Setup page: when Setup got the card in this PC wrong, or nvidia-smi can't see it.</summary>
 public sealed class PickedGpuProbe : IGpuProbe
 {
     public int Priority => 100;

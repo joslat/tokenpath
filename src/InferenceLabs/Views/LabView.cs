@@ -342,13 +342,13 @@ public sealed class LabView : Grid
                     }
                     box.PlaceholderText = Ctx.DefaultFor(p.Id);
                     where.Text = Ctx.FromCard(p.Id) && g != null
-                        ? $"From your {g.Name}, {Ctx.App.GpuFrom?.Describe}."
+                        ? $"From your {g.Name}, {Ctx.App.GpuFrom?.Describe}." + (Ctx.App.GpuWarning != null ? " Setup found a different card: see Setup's Your GPU." : "")
                         : GpuText.Value(g, p.Gpu) is { } cv
                             ? $"Your own value. The {g!.Name}'s is {cv}: clear the box to use it."
                             : g != null
                                 ? $"Setup doesn't know the {g.Name}'s value: look it up for your card."
                                 : "Setup hasn't found your GPU yet: this is the RTX 3070's.";
-                    where.Foreground = Ctx.FromCard(p.Id) ? Skin.GoodText : Skin.Dim;
+                    where.Foreground = Ctx.App.GpuWarning != null && Ctx.FromCard(p.Id) ? Skin.Warn : Ctx.FromCard(p.Id) ? Skin.GoodText : Skin.Dim;
                 }
                 Show(false);
                 box.TextChanged += (_, _) => Show(false);

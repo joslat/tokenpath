@@ -68,8 +68,9 @@ public sealed class AiperfDashboardBar : Border
 
     void OnOpen()
     {
-        if (_dash.IsRunningFor(_labId)) { _dash.OpenBrowser(_dash.Url); return; }
         var runs = _runs();
+        // Running over the same runs: just show it. A run finished since it started: start it again over all of them.
+        if (_dash.IsRunningFor(_labId) && !_dash.IsStale(runs)) { _dash.OpenBrowser(_dash.Url); return; }
         _ = _dash.StartAsync(_labId, runs);
     }
 
@@ -92,6 +93,7 @@ public sealed class AiperfDashboardBar : Border
         _status.Text = state switch
         {
             DashboardState.Starting => $"Starting aiperf plot in WSL over {Runs(_dash.RunCount)} of this lab. It opens in your browser when it answers, usually in 10–20 seconds.",
+            DashboardState.Running when _dash.IsStale(_runs()) => $"Running at {_dash.Url} over {Runs(_dash.RunCount)}, from before your latest run: Open starts it again over all {Runs(n)}.",
             DashboardState.Running => $"Running at {_dash.Url} over {Runs(_dash.RunCount)}. Compare runs on the first page; pick one run for its timelines.",
             DashboardState.Failed => "Couldn't start AIPerf's dashboard: " + _dash.Detail,
             _ when n == 0 => "AIPerf's own dashboard opens here once this lab has a benchmark run.",
