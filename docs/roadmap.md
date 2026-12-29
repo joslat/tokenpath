@@ -111,9 +111,12 @@ numbers into Observe, next to the server's and the GPU's. In stages, the first t
 
 ## 3. CI and a second-machine test
 
-- GitHub Actions on `windows-latest`: build, the three test projects, `guidecheck.py`, `chipcheck.py` on every lab and
-  the screenshot scrub tests. The real-GPU parts stay manual.
-- Someone other than the author runs the [quickstart](quickstart.md) on a fresh PC and notes every place it stumbles.
+- **Built:** `.github/workflows/ci.yml` runs on `windows-latest`. It builds, runs the three test projects, and runs
+  `tools/ci/check_content.py`: every generator reproduces its lab, chipcheck on every lab, and guidecheck. To save
+  Actions minutes it runs only for a pull request into `main`, or by hand from the Actions tab. The real-GPU parts
+  stay manual. See [CONTRIBUTING.md](../CONTRIBUTING.md).
+- **Still to do:** someone other than the author runs the [quickstart](quickstart.md) on a fresh PC and notes every
+  place it stumbles.
 
 ## 4. A docs site
 

@@ -158,7 +158,8 @@ The project and namespace names (`InferenceLabs.*`) are from before the name Tok
 2. Regenerate: `python tools/labgen/make_labN.py` (Lab 2 takes its output path: `python tools/labgen/make_lab2.py content/labs/lab2.json`).
 3. Check that every annotation matches a chip and every chip is explained: `python tools/labgen/chipcheck.py content/labs/labN.json content/glossary.json`. No output means clean.
 4. If you renamed a step or a value, or changed what a lab needs, update its entry in `content/guide.json` and run `python tools/labgen/guidecheck.py`. It checks that every pointer, need and question still names a step or value that exists.
-5. Run the steps the way the app does: `python tools/verify/run_app.py content/labs/labN.json /tmp/ilv ':step1,step2' > run.sh`, then run `run.sh` inside Ubuntu. `--sub ~/.venvs/vllm=/tmp/test-venv` points a step at a test environment, so your own is never touched.
+5. All the content checks at once, as CI runs them: `python tools/ci/check_content.py`.
+6. Run the steps the way the app does: `python tools/verify/run_app.py content/labs/labN.json /tmp/ilv ':step1,step2' > run.sh`, then run `run.sh` inside Ubuntu. `--sub ~/.venvs/vllm=/tmp/test-venv` points a step at a test environment, so your own is never touched.
 
 A step that decides not to run on a machine (a NIM on a driver that's too old, say) exits with code 86. The app then shows it as skipped rather than failed.
 
@@ -173,6 +174,8 @@ This runs three sets of tests, and none of them needs a GPU:
 - the Calculator's formula and guide tests;
 - the screenshot tool's scrub: `python -m unittest tools/docshots/test_make_shots.py`;
 - the Observe page's parser, simulator, agent and rendering tests. To check Observe against a real server, start one (Lab 5's vLLM step, for example) and set `OBSERVE_LIVE=http://127.0.0.1:8000` before `dotnet test`. Its frames are saved to `OBSERVE_SHOTS`, or your temp folder.
+
+CI (`.github/workflows/ci.yml`) runs the same tests and the content checks on Windows, for pull requests into `main` or by hand. [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
 
 ## The logo
 

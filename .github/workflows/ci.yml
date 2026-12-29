@@ -1,0 +1,59 @@
+# Build, the three test projects and the content checks.
+#
+# It runs only when asked: from the Actions tab (Run workflow), or for a pull request into main that touches code or
+# content. Pushes to a branch start nothing, to keep Actions minutes for when they matter.
+name: CI
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "tests/**"
+      - "content/**"
+      - "tools/**"
+      - ".github/workflows/ci.yml"
+
+# A newer run of the same pull request cancels the one still going.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    # Windows: the app runs there, and some tests use Windows paths and job objects. No WSL or GPU on the runner:
+    # the tests that need them skip themselves.
+    runs-on: windows-latest
+    timeout-minutes: 25
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Content checks (generators, chips, guide links)
+        run: python tools/ci/check_content.py
+
+      - name: Screenshot scrub tests
+        run: |
+          python -m pip install --quiet pillow
+          python -m unittest tools/docshots/test_make_shots.py
+
+      - name: Build
+        run: dotnet build --configuration Release
+
+      - name: Tests
+        run: dotnet test --configuration Release --no-build --logger "console;verbosity=normal"
