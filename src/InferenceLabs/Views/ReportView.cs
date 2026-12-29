@@ -264,6 +264,14 @@ public sealed partial class ReportView : ScrollViewer
                   "I calibrated AIPerf against a mock with known physics first. I wouldn't size from a shared endpoint, but it's the same tool and the same metrics I'd use on a customer's cluster.\"";
         }
 
+        // ---------------------------------------------------------- energy, when the runs recorded GPU readings
+        var energyRuns = new List<(string Label, AiperfResult R)>();
+        foreach (var s in lab.AllSteps.Where(s => s.Aiperf))
+            if (res.TryGetValue(s.Id, out var ep)) energyRuns.Add(($"{_ctx.StepNumber(s.Id)}. {s.Title}", ep.R));
+        foreach (var (id, (pts, _)) in sweeps)
+            foreach (var r in pts) energyRuns.Add(($"{_ctx.StepNumber(id)}. {lab.Step(id)?.Title} · {r.Concurrency} user{(r.Concurrency == 1 ? "" : "s")}", r));
+        EnergySection(energyRuns);
+
         // ---------------------------------------------------------- 4. runs
         var runRows = new List<string[]>();
         foreach (var s in lab.AllSteps.Where(s => s.Aiperf))
@@ -351,7 +359,7 @@ public sealed partial class ReportView : ScrollViewer
     /// edited after the report was built is the one saved.</summary>
     public string Markdown()
     {
-        var md = _md.ToString();
+        var md = _md.ToString().Replace(EnergyMdMarker, _energyMd?.Invoke() ?? "");
         var lead = LeadMarkdown?.Invoke() is { Length: > 0 } l ? l + Environment.NewLine : "";
         return lead.Length == 0 ? md : md.Insert(Math.Min(_mdLeadAt, md.Length), lead);
     }

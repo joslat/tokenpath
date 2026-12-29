@@ -50,4 +50,8 @@ over the lab's runs, each under its step's name, and opens it in your browser:
 *What it runs* shows the script. Stop, or closing the app, ends it. On your own GPU the benchmarks also record GPU
 readings (`--gpu-telemetry pynvml`), which fill its per-GPU charts.
 
+**Energy and cost per token.** With those readings, the report adds the GPU's power, energy per output token and
+tokens per joule for each run. It also shows what a million output tokens cost in electricity and on a cloud GPU, at
+prices you set.
+
 [← Setup](setup.md) · [Calculator →](calculator.md)

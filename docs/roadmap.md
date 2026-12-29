@@ -14,7 +14,7 @@ welcome: the items marked **good first contribution** need no deep knowledge of 
 | 4 | [A docs site](#4-a-docs-site) | P1 | S | A searchable home for the tour, the quickstart and the setup guide |
 | 5 | [Review leftovers](#5-review-leftovers) | P1 | S | Small known issues from the reviews |
 | 6 | [Observe: simulated GPUs, scenarios and assist mode](#6-observe-simulated-gpus-scenarios-and-assist-mode) | P2 | M | See an H100 or a B200 serve the same agents; replay classic situations slowly, explained |
-| 7 | [Energy and cost per token](#7-energy-and-cost-per-token) | P2 | S | Joules and money per million tokens, from your own measurements |
+| 7 | [Energy and cost per token](#7-energy-and-cost-per-token) | P2 | S | Joules and money per million tokens, from your own measurements (in the reports now) |
 | 8 | [New labs](#8-new-labs) | P2 | M–L | Quantization, long context, engines compared, structured output, LoRA |
 | 9 | [Share a card's results](#9-share-a-cards-results) | P2 | S | A community table of decode floors and knees, card by card |
 | 10 | [AMD, Intel and Apple](#10-amd-intel-and-apple) | P3 | L | The vendor-neutral half of the labs on other GPUs |
@@ -148,9 +148,12 @@ From [guide-review.md](guide-review.md), all low severity:
 
 ## 7. Energy and cost per token
 
-`nvidia-smi` already reports power. Dividing energy by tokens gives joules per token for each run. With an electricity
-price, or a cloud GPU's hourly price, the report and the Calculator can show cost per million tokens from measured
-throughput, beside the Calculator's estimates.
+**Built in the reports.** The benchmarks on your own GPU record GPU readings (`--gpu-telemetry pynvml`), and AIPerf
+works out energy per output token and tokens per joule from them. Each report then has an "Energy and cost per token"
+section: the GPU's power, energy per output token, tokens per joule, and what a million output tokens cost in
+electricity and on a cloud GPU, at prices you set.
+
+**Still to do:** the same measured cost beside the Calculator's estimates.
 
 ## 8. New labs
 
