@@ -268,9 +268,13 @@ public sealed partial class ReportView : ScrollViewer
         var energyRuns = new List<(string Label, AiperfResult R)>();
         foreach (var s in lab.AllSteps.Where(s => s.Aiperf))
             if (res.TryGetValue(s.Id, out var ep)) energyRuns.Add(($"{_ctx.StepNumber(s.Id)}. {s.Title}", ep.R));
+        var energySweeps = new List<(string Label, List<AiperfResult> Points)>();
         foreach (var (id, (pts, _)) in sweeps)
+        {
             foreach (var r in pts) energyRuns.Add(($"{_ctx.StepNumber(id)}. {lab.Step(id)?.Title} · {r.Concurrency} user{(r.Concurrency == 1 ? "" : "s")}", r));
-        EnergySection(energyRuns);
+            energySweeps.Add(($"{_ctx.StepNumber(id)}. {lab.Step(id)?.Title}", pts));
+        }
+        EnergySection(energyRuns, energySweeps);
 
         // ---------------------------------------------------------- 4. runs
         var runRows = new List<string[]>();

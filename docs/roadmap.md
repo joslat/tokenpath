@@ -212,7 +212,12 @@ tokens, one GPU and its energy per token. The Cost step then shows the run's own
 rented GPU at the price and busy share set there and in electricity, and what share of the rented price the
 electricity is. **Use the measurement** puts the run's numbers into the formula.
 
-**Next:** price a whole sweep at once, and pick the level inside the latency targets.
+**Built for sweeps.** A sweep with GPU readings is priced level by level: a chart of the cost per million output
+tokens against users, and the cheapest level that still meets the lab's p95 ITL and TTFT targets (Labs 2 and 5 set
+them). It says how much cheaper that level's tokens are than one user's, and what the next level would save while
+missing a target. **Price N users in the Calculator** sends that level to the Cost step.
+
+**Next:** sweeps of the hosted endpoints (no GPU readings) priced by their throughput alone.
 
 ## 8. New labs
 

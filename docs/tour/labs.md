@@ -68,6 +68,7 @@ shows a metrics block every 5 s.
 
 **Energy and cost per token.** With those readings, the report adds the GPU's power, energy per output token and
 tokens per joule for each run. It also shows what a million output tokens cost in electricity and on a cloud GPU, at
-prices you set.
+prices you set. For a sweep it picks the cheapest number of users that still meets your latency targets, and sends it
+to the Calculator.
 
 [← Setup](setup.md) · [Calculator →](calculator.md)

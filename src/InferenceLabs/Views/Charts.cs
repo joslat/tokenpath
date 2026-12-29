@@ -148,7 +148,10 @@ public sealed class ScatterChart : Control
             double py = Py(hy);
             dc.DrawLine(new Pen(Skin.Ink2, 1.5) { DashStyle = new DashStyle(new double[] { 3, 3 }, 0) }, new Point(_plot.X, py), new Point(_plot.Right, py));
             var t = Draw.Text(label, 12, Skin.Ink2);
-            dc.DrawText(t, new Point(Math.Min(_plot.Right + 6, b.Width - t.Width - 2), py - t.Height / 2));
+            // Beside the line when the label fits in the right margin; otherwise above it, at the right, never across it.
+            dc.DrawText(t, _plot.Right + 6 + t.Width <= b.Width - 2
+                ? new Point(_plot.Right + 6, py - t.Height / 2)
+                : new Point(_plot.Right - t.Width, py - t.Height - 3));
         }
 
         // Fits, with the series name at the line's end (direct label, in text ink).

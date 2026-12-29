@@ -136,4 +136,103 @@ public class EnergyReportTests
         Assert.DoesNotContain("TOKENPATH_ENERGY", view.Markdown());
         w.Close();
     }
+
+    /// <summary>A sweep folder: one concurrency_N run per level, with its throughput, p95 latencies and energy.</summary>
+    static string Sweep(string root, params (int Users, double TokS, double ItlP95, double TtftP95, double Mj)[] levels)
+    {
+        var dir = Path.Combine(root, "sweep");
+        foreach (var l in levels)
+        {
+            var sub = Path.Combine(dir, $"concurrency_{l.Users}");
+            Directory.CreateDirectory(sub);
+            var json = JsonNode.Parse(File.ReadAllText(Path.Combine(Fixture, "profile_export_aiperf.json")))!.AsObject();
+            json["output_token_throughput"]!["avg"] = l.TokS;
+            json["request_throughput"]!["avg"] = l.TokS / 40;
+            json["inter_token_latency"]!["p95"] = l.ItlP95;
+            json["time_to_first_token"]!["p95"] = l.TtftP95;
+            json["nvidia_energy_per_output_token"] = new JsonObject { ["unit"] = "mJ/token", ["avg"] = l.Mj };
+            json["nvidia_average_gpu_power"] = new JsonObject { ["unit"] = "W", ["avg"] = 150.0 };
+            File.WriteAllText(Path.Combine(sub, "profile_export_aiperf.json"), json.ToJsonString());
+        }
+        return dir;
+    }
+
+    // 1 → 16 users: throughput rises, so tokens get cheaper, until 16 users' p95 ITL (31 ms) misses a 25 ms target.
+    static readonly (int, double, double, double, double)[] Levels =
+    {
+        (1, 75, 13.5, 40, 1900), (4, 280, 14.2, 60, 520), (8, 540, 16.0, 90, 270), (16, 900, 31.0, 160, 170),
+    };
+
+    [Fact]
+    public void A_sweep_is_priced_level_by_level_and_the_cheapest_within_the_targets_is_picked()
+    {
+        using var tmp = new TempRuns();
+        var pts = AiperfResult.LoadSweep(Sweep(tmp.Dir, Levels));
+        var sp = SweepPricing.Of(pts, 0.30, 0.50, 25, 500);
+        Assert.Equal(new[] { 1, 4, 8, 16 }, sp.Levels.Select(l => l.Users));
+        Assert.Equal(8, sp.Best!.Users);
+        Assert.Equal(16, sp.Cheapest!.Users);
+        // 540 tok/s: 0.50 / (540 × 3600) × 1e6 = 0.257 per million on the cloud GPU; 270 mJ: 0.0225 in electricity.
+        Assert.Equal(0.5 / (540 * 3600.0) * 1e6, sp.Best.Cloud!.Value, 6);
+        Assert.Equal(270 / 3600.0 * 0.30, sp.Best.Electricity!.Value, 6);
+        var said = sp.Describe("6. Sweep");
+        Assert.Contains("The cheapest level within your targets (p95 ITL ≤ 25 ms and p95 TTFT ≤ 500 ms) is 8 users: 0.26 on a cloud GPU, 0.022 in electricity, 7.2× cheaper per token than one user.", said);
+        Assert.Contains("16 users would cost 40% less, but its p95 ITL of 31 ms misses the target", said);
+
+        // Looser targets: the last level is the pick, and the text says to sweep further.
+        Assert.Contains("sweep further", SweepPricing.Of(pts, 0.30, 0.50, 40, 500).Describe("6. Sweep"));
+        // Targets nobody meets.
+        Assert.Contains("No level meets your targets", SweepPricing.Of(pts, 0.30, 0.50, 10, 500).Describe("6. Sweep"));
+        // A lab without targets just names the cheapest.
+        var none = SweepPricing.Of(pts, 0.30, 0.50, null, null);
+        Assert.Null(none.Best);
+        Assert.Contains("Cheapest: 16 users", none.Describe("6. Sweep"));
+    }
+
+    [AvaloniaFact]
+    public void The_report_prices_a_sweep_and_sends_the_level_within_the_targets_to_the_Calculator()
+    {
+        using var tmp = new TempRuns();
+        var lab = new LabDef
+        {
+            Id = "lab3", Number = 3, Title = "Sweep cost test",
+            Params = { new ParamDef { Id = "itl_slo", Default = "25" }, new ParamDef { Id = "ttft_slo", Default = "500" } },
+            Sections = { new SectionDef { Steps = { new StepDef { Id = "sweep", Title = "Sweep", Aiperf = true } } } },
+            Report = { new ReportBlock { Type = "text", Title = "Notes", Text = "A note." } },
+        };
+        var ctx = new LabContext(lab, new AppState(new Glossary()));
+        ctx.Notebook.ReportOpened = true;
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "sweep", StartedUtc = DateTime.UtcNow, RunDir = Sweep(tmp.Dir, Levels) });
+        InferenceLabs.Calculator.Measurement? got = null;
+        ctx.App.PriceInCalculator = m => got = m;
+        var view = new ReportView(ctx);
+        var w = new Window { Width = 1400, Height = 1000, Content = view };
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        var text = view.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "SweepCostText").Text!;
+        Assert.Contains("is 8 users", text);
+        if (Environment.GetEnvironmentVariable("TOKENPATH_SHOTS") is { Length: > 0 } shots)
+        {
+            view.GetVisualDescendants().OfType<StackPanel>().Single(x => x.Name == "SweepCost").BringIntoView();
+            Dispatcher.UIThread.RunJobs();
+            Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(w)?.Save(Path.Combine(shots, "report-sweep-cost.png"));
+        }
+        var go = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SweepToCalculator");
+        Assert.Equal("Price 8 users in the Calculator →", go.Content);
+        go.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Assert.NotNull(got);
+        Assert.Equal(540 / 40.0, got!.RequestsPerSecond, 6);
+        Assert.Contains("8 users, the cheapest within the targets", got.Source);
+
+        // A tighter target moves the pick, after the report is opened again.
+        ctx.Notebook.Params["itl_slo"] = "15";
+        var again = new ReportView(ctx);
+        w.Content = again;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains("is 4 users", again.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "SweepCostText").Text);
+        Assert.Contains("is 4 users", ctx.Notebook.Params.Count > 0 ? again.Markdown() : "");
+        w.Close();
+    }
 }

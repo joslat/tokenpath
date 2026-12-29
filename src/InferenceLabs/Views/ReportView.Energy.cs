@@ -86,17 +86,64 @@ public sealed partial class ReportView
         return row;
     }
 
+    // A sweep priced: what it says, the cost per million at each level against users, and the level to price.
+    Control SweepCard(string label, SweepPricing sp)
+    {
+        var said = new TextBlock { Text = sp.Describe(label), FontSize = 14.5, Foreground = Skin.Ink, TextWrapping = TextWrapping.Wrap, Name = "SweepCostText" };
+        bool cloud = sp.Levels[0].Cloud is not null;
+        var chart = new ScatterChart
+        {
+            Title = "What a million output tokens cost at each load",
+            XTitle = "concurrent users",
+            YTitle = cloud ? "cost per 1M output tokens, cloud GPU" : "cost per 1M output tokens, electricity",
+            Height = 260,
+            // Sweeps double their users (1, 2, 4 … 64): a log₂ axis spaces the levels evenly.
+            Log2X = sp.Levels.All(l => l.Users > 0 && (l.Users & (l.Users - 1)) == 0),
+        };
+        var line = new ChartSeries { Name = cloud ? "cloud GPU" : "electricity", Brush = Skin.S1, Connect = true };
+        foreach (var l in sp.Levels)
+        {
+            string state = l.WithinTargets switch { true => "within the targets ✓", false => "misses a target ✕", _ => "" };
+            line.Points.Add(new ChartPoint(l.Users, l.Cost!.Value,
+                $"{l.Users} user{(l.Users == 1 ? "" : "s")}\n{Money(l.Cost)} per 1M{(state.Length > 0 ? "\n" + state : "")}"));
+        }
+        chart.Series.Add(line);
+        if (sp.Best is { } b) chart.HLines.Add(($"within targets: {b.Users} users", b.Cost!.Value));
+        var parts = Ui.V(10, said, chart);
+        if (sp.Best is { } pick && _ctx.App.PriceInCalculator is { } price)
+        {
+            var go = Ui.Btn($"Price {pick.Users} users in the Calculator →", () =>
+            {
+                string model = pick.Run.Model is { Length: > 0 } md ? $", {md}" : "";
+                if (ForCalculator(pick.Run, $"Lab {_ctx.Lab.Number}, {label} · {pick.Users} users, the cheapest within the targets{model}",
+                        _ctx.App.Gpu?.Name, Price(KwhParam, DefaultKwhPrice)) is { } m) price(m);
+            });
+            go.Name = "SweepToCalculator";
+            ToolTip.SetTip(go, "Opens the Calculator's Cost step with this level's requests per second as one copy's load: what one copy holds while still meeting your targets.");
+            go.HorizontalAlignment = HorizontalAlignment.Left;
+            parts.Children.Add(go);
+        }
+        return Ui.Card(parts, 14);
+    }
+
     double Price(string key, double fallback) =>
         _ctx.Notebook.Params.TryGetValue(key, out var s) && double.TryParse(s, NumberStyles.Float, CultureInfo.InvariantCulture, out var v) && v >= 0 ? v : fallback;
 
     /// <summary>The section, when any of these runs recorded GPU readings; nothing otherwise.</summary>
-    void EnergySection(List<(string Label, AiperfResult R)> runs)
+    void EnergySection(List<(string Label, AiperfResult R)> runs, List<(string Label, List<AiperfResult> Points)>? sweeps = null)
     {
         _energyMd = null;
         var withEnergy = runs.Where(x => x.R.Get("nvidia_energy_per_output_token") is double).ToList();
         if (withEnergy.Count == 0) return;
 
         var tableHost = new ContentControl();
+        // Each sweep priced at once: the level to serve at, inside the lab's latency targets when it sets them.
+        double? itlTarget = _ctx.ParamDefs.ContainsKey("itl_slo") ? ParamNum("itl_slo", 25) : null;
+        double? ttftTarget = _ctx.ParamDefs.ContainsKey("ttft_slo") ? ParamNum("ttft_slo", 500) : null;
+        var sweepList = (sweeps ?? new()).Where(s => s.Points.Any(p => p.Get("nvidia_energy_per_output_token") is double)).ToList();
+        var sweepHost = new StackPanel { Spacing = 12, Name = "SweepCost" };
+        SweepPricing PriceSweep(List<AiperfResult> pts) =>
+            SweepPricing.Of(pts, Price(KwhParam, DefaultKwhPrice), Price(GpuHourParam, DefaultGpuHourPrice), itlTarget, ttftTarget);
         var best = new TextBlock { FontSize = 14.5, Foreground = Skin.Ink, TextWrapping = TextWrapping.Wrap };
         string[] head = { "Run", "GPU power", "Energy per output token", "Output tokens per joule", "Electricity, 1M output tokens", "Cloud GPU, 1M output tokens" };
 
@@ -129,6 +176,13 @@ public sealed partial class ReportView
                 : $"Cheapest per token: {low.Label}, at {Ui.Fmt(low.R.Get("nvidia_energy_per_output_token"), "mJ", 0)}. " +
                   $"Dearest: {high.Label}, at {Ui.Fmt(high.R.Get("nvidia_energy_per_output_token"), "mJ", 0)}. " +
                   "Batching spreads the GPU's draw over more tokens.";
+            sweepHost.Children.Clear();
+            foreach (var (label, pts) in sweepList)
+            {
+                var sp = PriceSweep(pts);
+                if (sp.Levels.Count < 2) continue;
+                sweepHost.Children.Add(SweepCard(label, sp));
+            }
         }
 
         NumericUpDown PriceBox(string key, double fallback, string tip)
@@ -171,7 +225,7 @@ public sealed partial class ReportView
             "short answers) mostly pays for idle power. The cloud column divides an hour's price by the tokens this throughput " +
             "would make in that hour. No currency is assumed: the prices are yours.", 13.5, Skin.Dim);
         var t = H("Energy and cost per token");
-        var body = Ui.V(12, prices, Ui.Card(Ui.V(10, best, tableHost), 14), note);
+        var body = Ui.V(12, prices, Ui.Card(Ui.V(10, best, tableHost), 14), sweepHost, note);
         if (CalculatorButtons(withEnergy) is { } calc) body.Children.Add(calc);
         _root.Children.Add(Section(t,
             "From the GPU readings AIPerf recorded during each run (--gpu-telemetry pynvml).",
@@ -185,6 +239,8 @@ public sealed partial class ReportView
             sb.AppendLine("| " + string.Join(" | ", head) + " |");
             sb.AppendLine("|" + string.Concat(head.Select(_ => "---|")));
             foreach (var r in Rows()) sb.AppendLine("| " + string.Join(" | ", r) + " |");
+            foreach (var (label, pts) in sweepList)
+                if (PriceSweep(pts).Describe(label) is { Length: > 0 } said) sb.AppendLine().AppendLine(said);
             return sb.AppendLine().ToString();
         };
         _md.Append(EnergyMdMarker);
