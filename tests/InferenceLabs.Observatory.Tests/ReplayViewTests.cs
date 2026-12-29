@@ -84,9 +84,15 @@ public class ReplayViewTests
             record.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Assert.True(view.IsRecording);
             view.RunAgents(1);
+            var started = System.Diagnostics.Stopwatch.StartNew();
             for (int i = 0; i < 800 && view.IsRecording; i++) await ViewTests.Pump(w, 0.05);
-            Assert.False(view.IsRecording);
-            string saved = Assert.Single(Directory.GetFiles(sessions, "*.jsonl"));
+            // When this fails, say why: how long it waited, what was written, and how much room the disk had.
+            string Why() => $"after {started.Elapsed.TotalSeconds:0.0} s; files: [{string.Join(", ", Directory.GetFiles(sessions).Select(Path.GetFileName))}]; " +
+                            $"free on the temp drive: {new DriveInfo(Path.GetPathRoot(sessions)!).AvailableFreeSpace / 1e9:0.0} GB";
+            Assert.False(view.IsRecording, "still recording " + Why());
+            var files = Directory.GetFiles(sessions, "*.jsonl");
+            Assert.True(files.Length == 1, "expected one saved session " + Why());
+            string saved = files[0];
 
             var cues = new List<ObserveCue?>();
             view.CueChanged += cues.Add;

@@ -93,7 +93,7 @@ public sealed partial class ReportView
         bool cloud = sp.Levels[0].Cloud is not null;
         var chart = new ScatterChart
         {
-            Title = "What a million output tokens cost at each load",
+            Title = "Cost per 1M output tokens, by load",
             XTitle = "concurrent users",
             YTitle = cloud ? "cost per 1M output tokens, cloud GPU" : "cost per 1M output tokens, electricity",
             Height = 260,
@@ -103,9 +103,10 @@ public sealed partial class ReportView
         var line = new ChartSeries { Name = cloud ? "cloud GPU" : "electricity", Brush = Skin.S1, Connect = true };
         // The levels that miss a target (or failed requests) are marked on top of the line, so the chart shows where
         // the targets break without hovering.
-        var misses = new ChartSeries { Name = sp.Levels.Any(l => l.Errors > 0) ? "misses a target or failed" : "misses a target", Brush = Skin.Warn };
+        var misses = new ChartSeries { Name = sp.Levels.Any(l => l.Errors > 0) ? "missed or failed" : "misses a target", Brush = Skin.Warn };
         foreach (var l in sp.Levels)
         {
+            if (l.Cost is null) continue;                          // failed outright: named in the text, nothing to plot
             string state = l.Errors > 0 ? $"{l.Errors} failed request{(l.Errors == 1 ? "" : "s")} ✕"
                 : l.WithinTargets switch { true => "within the targets ✓", false => "misses a target ✕", _ => "" };
             var pt = new ChartPoint(l.Users, l.Cost!.Value, $"{SweepPricing.Users(l.Users)}\n{Money(l.Cost)} per 1M{(state.Length > 0 ? "\n" + state : "")}");

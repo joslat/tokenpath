@@ -222,6 +222,17 @@ public class EnergyReportTests
         Assert.Contains("1.9× cheaper per token than at 4 users", said);
         Assert.Contains("16 users had 7 failed requests: it doesn't count", said);
         Assert.DoesNotContain("sweep further", said);
+
+        // A level where every request failed has no throughput and no energy, but is still named.
+        using var tmp2 = new TempRuns();
+        var dir = Sweep(tmp2.Dir, "sweep", new Dictionary<int, int> { [16] = 64 }, (4, 280, 14.2, 60, 520), (8, 540, 16.0, 90, 270), (16, 900, 20.0, 160, 170));
+        var all16 = Path.Combine(dir, "concurrency_16", "profile_export_aiperf.json");
+        var j = JsonNode.Parse(File.ReadAllText(all16))!.AsObject();
+        j.Remove("output_token_throughput"); j.Remove("nvidia_energy_per_output_token");
+        File.WriteAllText(all16, j.ToJsonString());
+        var outright = SweepPricing.Of(AiperfResult.LoadSweep(dir), 0.30, 0.50, 25, 500).Describe("6. Sweep");
+        Assert.Contains("16 users had 64 failed requests", outright);
+        Assert.DoesNotContain("sweep further", outright);
     }
 
     [AvaloniaFact]

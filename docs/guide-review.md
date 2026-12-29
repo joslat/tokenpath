@@ -431,6 +431,12 @@ and the markdown, and checked the arithmetic. 2 medium and 5 low, all fixed:
 | R11-6 | low | Long target labels ("ITL target 20 ms") were pushed inside the plot, under the curve. | The right margin grows to the longest label, up to a third of the chart. |
 | R11-7 | low | Only tooltips showed which levels miss a target. | They're marked in a second series, "misses a target". |
 
+Round 12 confirmed each fix on Lab 2's and Lab 5's real report paths and at report widths from 640 to 1,010 px. No
+medium or high findings. Its two lows are fixed: a level where every request failed (no throughput, no energy) is
+still named instead of vanishing, and the cost chart's legend and title are shorter so they don't overlap on a narrow
+chart. It couldn't reproduce the replay test's one failure; the C: drive had been full, so the test now reports how
+long it waited, the files it found and the free disk space.
+
 The FP8 KV cache experiment for the next lab also turned up two vLLM 0.19.1 limits on an RTX 3070: FP8 weights
 quantized at load time (`--quantization fp8`) load and run but produce garbage text, and an FP8 KV cache doesn't start
 (FlashInfer needs the CUDA compiler; Triton accepts only E4M3, which Ampere can't run).

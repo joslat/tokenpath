@@ -169,8 +169,8 @@ Setup rows in a narrow window, Home and End, and `--observe replay:0`. See
 - After a walkthrough stop that opens another page, Back can't return to the tour's own page. No shipped tour has such
   a stop yet.
 - `ReplayViewTests.RecordWithTheButtonThenReplayFromThePage` failed once while all three test projects ran at the same
-  time, then passed in six later runs. It waits on a recording and a narration card in real time, so it's probably a
-  timing flake under load; its message wasn't captured.
+  time, then passed in fifteen later runs, under load too. C: was full at the time, which would stop the recording from
+  saving; the test now says how long it waited, what it found and how much disk was free, so a repeat will say why.
 
 ## 6. Observe: simulated GPUs, scenarios and assist mode
 

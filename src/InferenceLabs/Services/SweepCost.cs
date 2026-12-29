@@ -37,7 +37,7 @@ public sealed record SweepPricing(IReadOnlyList<SweepLevel> Levels, SweepLevel? 
             int errors = p.ErrorCount;
             bool? within = targets ? errors == 0 && itl <= itlTarget && ttft <= ttftTarget : null;
             return new SweepLevel(p.Concurrency ?? 1, p, c, e, itl, ttft, within, errors);
-        }).Where(l => l.Cost is not null).OrderBy(l => l.Users).ToList();
+        }).Where(l => l.Cost is not null || l.Errors > 0).OrderBy(l => l.Users).ToList();   // a level that failed outright has no cost, but is still named
         var clean = levels.Where(l => l.Errors == 0).ToList();
         var cheapest = clean.MinBy(l => l.Cost!.Value);
         var best = targets ? clean.Where(l => l.WithinTargets == true).MinBy(l => l.Cost!.Value) : null;
