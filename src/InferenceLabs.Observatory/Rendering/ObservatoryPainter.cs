@@ -173,7 +173,7 @@ public sealed class ObservatoryPainter : IDisposable
         string line1 = connecting
             ? $"Looking for a server at {server.Endpoint} · nothing is known about it yet"
             : sim
-            ? $"No server: a model of one replica · {server.Model} on the simulated {SimulatedGpu(hub)} · tokens, metrics and GPU numbers all come from the model"
+            ? $"No server: a model of one replica · {server.Model} on the simulated {SimulatedGpu(hub)}{(hub.Clock.Speed < 0.999 ? " · slow time, " + SpeedText(hub.Clock.Speed) : "")} · tokens, metrics and GPU numbers all come from the model"
             : $"{server.Kind}{(server.Version is null ? "" : " " + server.Version)} · {server.Model} · {server.Endpoint} · {server.MetricsStatus}";
         _t.DrawFit(c, line1, x, 18f, maxW, _fSmallBold, Palette.Ink);
         string line2 = connecting ? "Asking it for /v1/models: Live if it answers, otherwise the simulator." : server.Message;

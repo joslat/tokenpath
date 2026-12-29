@@ -21,6 +21,12 @@
       "place": "below"
     },
     {
+      "target": "TourObserveAssist",
+      "title": "Assist: slow time with explanations",
+      "text": "Slows the simulator to ¼× (or pick 0.1×), turns narration on, and adds a **Now:** line under these buttons that says what is happening at each moment and why: a queue, a preemption, prefill, decode, a tool call. A replay keeps its own speed.",
+      "place": "below"
+    },
+    {
       "target": "TourRoad",
       "title": "Road to Live",
       "text": "Each step from nothing to a real server on your GPU: WSL, start-up, GPU, uv, vLLM, the model, the server. The next one is lit, with its button.",

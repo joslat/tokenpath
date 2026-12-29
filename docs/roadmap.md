@@ -172,9 +172,13 @@ shipped tour has such a stop yet.
   - A burst: 16 agents and 48 other requests at once; run it again on a bigger card.
   - Tests check that each one shows its effect on the 3070 (a preemption, no hits, a late first token, a queue).
   - Next: recorded scenarios (a session file with its own narration).
-- **Assist mode:** slow time (0.1× to 1×) with narration that follows what happens, built on the existing replay and
-  narration engine. The narration cards already pause a replay; assist mode adds explanations of the moment, not only
-  first occurrences.
+- **Assist mode (built):** **Assist** turns narration on, slows the simulator to ¼× (0.1×, ¼×, ½× and 1× are there
+  in Simulated as well as in replays), and adds a **Now:** line under the buttons that explains the moment: a queue
+  and its cause (KV cache full, or the token budget), a preemption, prefill, decode with its floor, a tool call. The
+  line holds a few seconds unless the situation changes, so it can be read. Tools wait in simulated time, so slow
+  time keeps their length.
+- **Card-aware narration:** a card fires "Memory sets the pace" only where reading the weights is most of a step
+  (the 3070, the L40S), and "The fixed cost sets the pace" where it isn't (A100 and up, for a 0.6B model).
 
 ## 7. Energy and cost per token
 

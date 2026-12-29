@@ -399,7 +399,7 @@ public sealed class MainWindow : Window
                     Mode = _observeSimulated ? ObservatoryMode.Simulated : null,
                     // Simulated can model a data-center card; Live's decode floor uses the card in this PC.
                     SimulatedCards = SimulatedCards.From(_app.Gpus),
-                    LiveBandwidthBytesPerSecond = _app.Gpu is { BandwidthGbs: > 0 } g ? g.BandwidthGbs * 1e9 : null,
+                    LiveBandwidth = () => _app.Gpu is { BandwidthGbs: > 0 } g ? g.BandwidthGbs * 1e9 : null,
                 });
                 // Narration cards are drawn by the walkthrough overlay, next to the part they explain.
                 ov.CueInStatusLine = false;
@@ -670,10 +670,10 @@ public sealed class MainWindow : Window
             await Task.Delay(400);
             return ov.Controller.ActiveScenario == sc;
         }
-        // +record needs agents to record: [sim[@card]|start][+N[+record]]; sim@h100-sxm simulates that card.
-        if (spec.Length == 0 || !System.Text.RegularExpressions.Regex.IsMatch(spec, @"^(sim(@[a-z0-9-]+)?|start)?(\+\d+(\+record)?)?$"))
+        // +record needs agents to record: [sim[@card]|start][+assist][+N[+record]]; sim@h100-sxm simulates that card.
+        if (spec.Length == 0 || !System.Text.RegularExpressions.Regex.IsMatch(spec, @"^(sim(@[a-z0-9-]+)?|start)?(\+assist)?(\+\d+(\+record)?)?$"))
         {
-            Console.Error.WriteLine($"--observe {spec}: expected [sim[@card]|start][+N agents[+record]], or replay:N");
+            Console.Error.WriteLine($"--observe {spec}: expected [sim[@card]|start][+assist][+N agents[+record]], or replay:N");
             return false;
         }
         await ls.CheckAsync();
@@ -686,8 +686,14 @@ public sealed class MainWindow : Window
             }
             var ready = DateTime.UtcNow.AddSeconds(30);
             while (DateTime.UtcNow < ready && !ov.Hub.Server.Connected) await Task.Delay(100);
-            ov.PickGpu(card);
+            // The page may still be finishing its first Connect: ask again until it takes the card.
+            while (DateTime.UtcNow < ready && !ov.PickGpu(card)) await Task.Delay(100);
             while (DateTime.UtcNow < ready && !(ov.Controller.Simulator?.Spec == card.Spec && ov.Hub.Server.Connected && ov.Hub.Gpu?.Name == card.Spec.GpuName)) await Task.Delay(100);
+            if (ov.Controller.Simulator?.Spec != card.Spec)
+            {
+                Console.Error.WriteLine($"--observe {spec}: the simulator didn't start on {card.Id}");
+                return false;
+            }
         }
         bool startedHere = false, ok = true, record = spec.EndsWith("+record", StringComparison.Ordinal);
         if (spec.StartsWith("start", StringComparison.Ordinal))
@@ -701,6 +707,12 @@ public sealed class MainWindow : Window
                 Console.Error.WriteLine($"--observe {spec}: the local server didn't go live ({ls.State})");
                 ok = false;
             }
+        }
+        if (spec.Contains("+assist", StringComparison.Ordinal) && !ov.Controller.Assist)
+        {
+            var connectedA = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < connectedA && !ov.Hub.Server.Connected) await Task.Delay(100);
+            ov.ToggleAssist();
         }
         if (System.Text.RegularExpressions.Regex.Match(spec, @"\+(\d+)") is { Success: true } m)
         {

@@ -32,12 +32,13 @@ namespace InferenceLabs.Observatory.Controls;
 public sealed class ObservatoryView : UserControl, IDisposable
 {
     static readonly int[] AgentChoices = [1, 4, 16];
-    static readonly double[] SpeedChoices = [0.25, 0.5, 1];
+    static readonly double[] SpeedChoices = [0.1, 0.25, 0.5, 1];
 
     readonly SkiaSceneHost _host;
     readonly DispatcherTimer _timer;
     readonly TextBox _endpoint;
-    readonly Button _connect, _live, _sim, _gpuPick, _run, _stop, _scenario, _external, _record, _replay, _pause, _narrate;
+    readonly Button _connect, _live, _sim, _gpuPick, _run, _stop, _scenario, _external, _record, _replay, _pause, _narrate, _assist;
+    readonly TextBlock _assistLine;
     readonly Button[] _agentButtons, _speedButtons;
     MenuFlyout? _replayMenu;      // the Replay ▾ menu now open, if any
     MenuFlyout? _gpuMenu;         // the card menu now open, if any
@@ -116,16 +117,27 @@ public sealed class ObservatoryView : UserControl, IDisposable
         _replay.Click += (_, _) => OpenReplayMenu();
         _speedButtons = SpeedChoices.Select(v =>
         {
-            var b = Btn(v == 0.25 ? "¼×" : v == 0.5 ? "½×" : "1×", "ghost",
-                v == 1 ? "Play at the recorded pace." : $"Play at {(v == 0.25 ? "a quarter" : "half")} of the recorded pace: every duration shown stays the recorded one.");
+            var b = Btn(SpeedLabel(v), "ghost", "");
             b.MinWidth = 38;
-            b.Click += (_, _) => { _speed = v; Controller.SetReplaySpeed(v); Refresh(); };
+            b.Click += (_, _) => SetSpeed(v);
             return b;
         }).ToArray();
         _pause = Btn("Pause", "ghost", "Hold the replay on this frame, or play on.");
         _pause.Click += (_, _) => PauseOrContinue();
         _narrate = Btn("Narrate: off", "ghost", "Explain what happens, card by card, next to the part of the page it is about. A replay narrates by default; Live and Simulated runs when this is on.");
         _narrate.Click += (_, _) => { Controller.Narrate = !Controller.Narrate; Refresh(); };
+        _assist = Btn("Assist: off", "ghost",
+            "Slow time with explanations: a line under these buttons says what is happening at each moment and why (a queue, a preemption, prefill, decode), and the narration cards show. In Simulated it slows the simulator to ¼×; a replay keeps its speed.");
+        _assist.Name = "TourObserveAssist";
+        _assist.Click += (_, _) => ToggleAssist();
+        _assistLine = new TextBlock
+        {
+            Foreground = Brush(Palette.Info),
+            FontSize = 13,
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = false,
+            Name = "TourObserveNow",
+        };
 
         _status = new TextBlock
         {
@@ -159,6 +171,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
         foreach (var b in _speedButtons) row.Children.Add(b);
         row.Children.Add(_pause);
         row.Children.Add(_narrate);
+        row.Children.Add(_assist);
 
         if (options.LocalServer is { } local)
         {
@@ -173,8 +186,8 @@ public sealed class ObservatoryView : UserControl, IDisposable
             BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(14, 8),
             Child = _road is null
-                ? new StackPanel { Spacing = 6, Children = { row, _status } }
-                : new StackPanel { Spacing = 6, Children = { row, _road, _status } },
+                ? new StackPanel { Spacing = 6, Children = { row, _assistLine, _status } }
+                : new StackPanel { Spacing = 6, Children = { row, _assistLine, _road, _status } },
         };
 
         _host = new SkiaSceneHost(Scene) { Focusable = false };
@@ -374,6 +387,31 @@ public sealed class ObservatoryView : UserControl, IDisposable
         menu.ShowAt(_replay);
     }
 
+    static string SpeedLabel(double v) => v == 0.25 ? "¼×" : v == 0.5 ? "½×" : v == 1 ? "1×" : v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "×";
+    static string SpeedWords(double v) => v == 0.25 ? "a quarter" : v == 0.5 ? "half" : v == 0.1 ? "a tenth" : v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "×";
+
+    /// <summary>A replay plays at <paramref name="v"/> of its recorded pace; the simulator runs at it (slow time).</summary>
+    public void SetSpeed(double v)
+    {
+        _speed = v;
+        if (Controller.ReplayActive) Controller.SetReplaySpeed(v);
+        else Controller.SetSimulatedSpeed(v);
+        Refresh();
+    }
+
+    /// <summary>Assist on: narration on, the "Now:" line, and slow time (¼×) for the simulator if it ran in real time. Off: back to real time.</summary>
+    public void ToggleAssist()
+    {
+        bool on = !Controller.Assist;
+        Controller.Assist = on;
+        if (!Controller.ReplayActive)
+        {
+            if (on && Controller.SimulatedSpeed >= 1) Controller.SetSimulatedSpeed(0.25);
+            else if (!on) Controller.SetSimulatedSpeed(1);
+        }
+        Refresh();
+    }
+
     /// <summary>Scenario ▾: the scenarios in content/observe/scenarios.json, the one running ticked.</summary>
     void OpenScenarioMenu()
     {
@@ -464,18 +502,22 @@ public sealed class ObservatoryView : UserControl, IDisposable
         }).ToList();
     }
 
-    /// <summary>Model <paramref name="card"/>: Simulated starts again on it (a replay ends; running agents stop).</summary>
-    public void PickGpu(SimCard card)
+    /// <summary>
+    /// Model <paramref name="card"/>: Simulated starts again on it (a replay ends). False, and nothing changes, while
+    /// agents run or a Connect is under way.
+    /// </summary>
+    public bool PickGpu(SimCard card)
     {
-        if (_connecting || Controller.AgentsRunning) return;
+        if (_disposed || _connecting || Controller.AgentsRunning) return false;
         Controller.SelectSimulatedCard(card);
         Connect(ObservatoryMode.Simulated);
+        return true;
     }
 
     static string ShortGpu(string name) => System.Text.RegularExpressions.Regex.Replace(name, @"^(NVIDIA\s+)?(GeForce\s+)?", "");
 
     static string SimulatedTip(SimSpec s) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
-        $"No server: a model of one vLLM replica of {s.Model.Split('/')[^1]} on {(s.Imaginary ? "an imaginary card, " : "the ")}{ShortGpu(s.GpuName)} ({s.WeightsBytes / 1e9:0.0} GB weights, {s.BandwidthBytesPerSecond / 1e9:#,0} GB/s, {s.KvCapacityTokens:#,0} KV tokens).");
+        $"No server: a model of one vLLM replica of {s.Model.Split('/')[^1]} on {(s.Imaginary ? "" : "the ")}{ShortGpu(s.GpuName)} ({s.WeightsBytes / 1e9:0.0} GB weights, {s.BandwidthBytesPerSecond / 1e9:#,0} GB/s, {s.KvCapacityTokens:#,0} KV tokens).");
 
     /// <summary>What Replay ▾ lists: this session again (in a replay), the bundled sample, then the recordings, newest first.</summary>
     public IReadOnlyList<string> ReplayChoices() =>
@@ -697,11 +739,23 @@ public sealed class ObservatoryView : UserControl, IDisposable
         if (Controller.SessionsFolder is null) ToolTip.SetTip(_record, "Recording is off: this page has no sessions folder.");
 
         _replay.IsEnabled = !_connecting && !running;
+        // Speed: a replay's pace, or slow time for the simulator. A live server runs in real time.
+        double shownSpeed = player?.Speed ?? (sim ? Controller.SimulatedSpeed : _speed);
         for (int i = 0; i < _speedButtons.Length; i++)
         {
-            _speedButtons[i].IsVisible = replay;
-            SetAccent(_speedButtons[i], Math.Abs((player?.Speed ?? _speed) - SpeedChoices[i]) < 1e-6);
+            double v = SpeedChoices[i];
+            _speedButtons[i].IsVisible = replay || sim;
+            SetAccent(_speedButtons[i], Math.Abs(shownSpeed - v) < 1e-6);
+            ToolTip.SetTip(_speedButtons[i], replay
+                ? (v == 1 ? "Play at the recorded pace." : $"Play at {SpeedWords(v)} of the recorded pace: every duration shown stays the recorded one.")
+                : (v == 1 ? "The simulator in real time." : $"Slow time: the simulator runs at {SpeedWords(v)} of real time. Every duration and rate shown is in simulated seconds."));
         }
+        _assist.IsVisible = replay || sim;
+        _assist.Content = Controller.Assist ? "Assist: on" : "Assist: off";
+        SetAccent(_assist, Controller.Assist);
+        string? now = Controller.Assist && (replay || sim) ? Controller.AssistText : null;
+        _assistLine.IsVisible = now is not null;
+        if (now is not null) _assistLine.Text = "Now: " + now;
         _pause.IsVisible = replay;
         if (player is not null)
         {

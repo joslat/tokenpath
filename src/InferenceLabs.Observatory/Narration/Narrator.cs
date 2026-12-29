@@ -88,6 +88,7 @@ public sealed class Narrator
         _values["kv"] = m?.KvUsage is double kv ? kv * 100 : double.NaN;
         _values["hit"] = (w?.PrefixHitRate ?? m?.PrefixHitRateGauge) is double h ? h * 100 : double.NaN;
         _values["tokps"] = w?.GenerationTokensPerSecond ?? double.NaN;
+        _values["prefill_tokps"] = w?.PromptTokensPerSecond ?? double.NaN;
         _values["inflight"] = hub.InFlight;
         if (double.IsNaN(_preemptBase) && m?.Preemptions is double first) _preemptBase = first;
         _values["preemptions"] = m?.Preemptions is double pre && !double.IsNaN(_preemptBase) ? Math.Max(0, pre - _preemptBase) : double.NaN;
@@ -96,6 +97,9 @@ public sealed class Narrator
         _values["tool_ms"] = hub.ToolPause.TotalMilliseconds;
         _values["bandwidth_gbs"] = hub.ServingBandwidth > 0 ? hub.ServingBandwidth / 1e9 : double.NaN;
         _values["floor_ms"] = hub.ServingBandwidth > 0 ? hub.WeightsBytes / hub.ServingBandwidth * 1000 : double.NaN;
+        _values["fixed_ms"] = hub.FixedStepSeconds * 1000;
+        // How much of a one-user step is reading the weights: above 50, bandwidth sets the pace; below, the fixed cost.
+        _values["floor_share"] = _values["floor_ms"] is double fl && double.IsFinite(fl) ? fl / (fl + hub.FixedStepSeconds * 1000) * 100 : double.NaN;
 
         int agents, done = 0, tool = 0, waiting = 0;
         double qp = 0, dec = 0, tl = 0, batchS = double.NaN;

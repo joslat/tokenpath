@@ -1,6 +1,7 @@
 using InferenceLabs.Observatory;
 using InferenceLabs.Observatory.Model;
 using InferenceLabs.Observatory.Narration;
+using InferenceLabs.Observatory.Replay;
 using InferenceLabs.Observatory.Simulation;
 
 namespace InferenceLabs.Observatory.Tests;
@@ -92,12 +93,56 @@ public class SimulatedCardTests
     }
 
     [Fact]
-    public async Task Live_uses_the_bandwidth_of_the_card_in_this_PC_and_replays_the_one_recorded()
+    public async Task Live_uses_the_bandwidth_of_the_card_in_this_PC_and_asks_again_when_Setup_finds_it()
     {
-        // Without a server, Live falls back to the simulator: the bandwidth is then the simulated card's.
-        using var c = new ObservatoryController(new ObservatoryOptions { UseNvidiaSmi = false, LiveBandwidthBytesPerSecond = 1008e9, Endpoint = "http://127.0.0.1:1" });
-        await c.ConnectAsync(ct: TestContext.Current.CancellationToken);
-        Assert.Equal(ObservatoryMode.Simulated, c.Mode);
-        Assert.Equal(448e9, c.Hub.ServingBandwidth);
+        using var server = LiveHttpTests.FakeServer.Start("--itl-ms", "3");
+        double? card = null;                                  // Setup hasn't found the card yet
+        using var c = new ObservatoryController(new ObservatoryOptions
+        {
+            Endpoint = server.Endpoint, UseNvidiaSmi = false, Narrate = true, LiveBandwidth = () => card,
+            ContentFolder = NarrationTests.ContentFolder(),
+        });
+        var ct = TestContext.Current.CancellationToken;
+        await c.ConnectAsync(mode: ObservatoryMode.Live, ct: ct);
+        Assert.Equal(ObservatoryMode.Live, c.Mode);
+        Assert.Equal(448e9, c.Hub.ServingBandwidth);          // the 3070's, until a card is known
+        Assert.Equal(1.0, c.Hub.Clock.Speed);
+        card = 272e9;                                         // Setup finds an RTX 4060
+        for (int i = 0; i < 40 && c.Hub.ServingBandwidth != 272e9; i++) await Task.Delay(50, ct);
+        Assert.Equal(272e9, c.Hub.ServingBandwidth);
+    }
+
+    [Fact]
+    public void A_session_keeps_the_bandwidth_it_was_recorded_at_and_older_ones_read_as_the_3070()
+    {
+        var h = new SessionHeader { Model = "Qwen/Qwen3-0.6B", Gpu = "H100 SXM", BandwidthGbs = 3350, Mode = ObservatoryMode.Simulated };
+        var back = ObserveSession.Read(new StringReader(SessionJson.WriteHeader(h) + "\n")).Header;
+        Assert.Equal(3350, back.BandwidthGbs);
+        var old = ObserveSession.Read(new StringReader(SessionJson.WriteHeader(h with { BandwidthGbs = null }) + "\n")).Header;
+        Assert.Null(old.BandwidthGbs);
+    }
+
+    [Theory]
+    [InlineData(448, "memory")]       // RTX 3070: reading the weights is 72% of a step
+    [InlineData(864, "memory")]       // L40S: 57%
+    [InlineData(2039, "overhead")]    // A100: 36%
+    [InlineData(3350, "overhead")]    // H100: 25%
+    [InlineData(8000, "overhead")]    // B200: 13%
+    public void Each_card_gets_the_card_that_says_what_sets_its_pace(double gbs, string expected)
+    {
+        var script = NarrationScript.Load(Path.Combine(NarrationTests.ContentFolder(), "narration.json"));
+        double t = 0;
+        var hub = new ObservatoryHub(new HubClock(() => t)) { ServingBandwidth = gbs * 1e9 };
+        var n = new Narrator(script);
+        n.Reset(hub);
+        hub.BeginBatch(4);
+        // Two snapshots a second apart: 500 tokens decoded, 2 running, the KV cache nearly empty (as on a big card).
+        hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 2, Waiting = 0, KvUsage = 0.01, GenerationTokens = 0 });
+        var ids = n.Evaluate(hub).Select(cue => cue.Id).ToList();
+        t = 1;
+        hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 2, Waiting = 0, KvUsage = 0.01, GenerationTokens = 500 });
+        ids.AddRange(n.Evaluate(hub).Select(cue => cue.Id));
+        Assert.Contains(expected, ids);
+        Assert.DoesNotContain(expected == "memory" ? "overhead" : "memory", ids);
     }
 }

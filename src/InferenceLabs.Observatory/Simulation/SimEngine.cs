@@ -47,8 +47,9 @@ public sealed record SimSpec
     /// per step stay the ones measured on the RTX 3070 (a server outside WSL may pay less of the latter).
     /// <list type="bullet">
     /// <item>bandwidth, memory and power are the card's;</item>
-    /// <item>the KV cache gets what vLLM's default 90% of memory leaves after weights, activations and the CUDA
-    /// context (on a desktop card, the Windows desktop's share too);</item>
+    /// <item>on a server card, the KV cache gets what vLLM's default 90% of memory leaves after weights, activations
+    /// and the CUDA context; on a desktop card, the 3070's measured KV cache (the labs give vLLM free memory less
+    /// 1 GiB for Windows) plus 90% of every GiB beyond its 8;</item>
     /// <item>prefill and the per-sequence compute scale with the dense BF16 rate (with bandwidth when it isn't known).</item>
     /// </list>
     /// </summary>
@@ -58,7 +59,9 @@ public sealed record SimSpec
         var b = new SimSpec();
         double memory = memoryGb * 1024 * 1024 * 1024;
         double other = desktop ? b.OtherMemoryBytes : 0.5e9;
-        double kvBytes = memory * ServerMemoryUtilization - other - b.WeightsBytes - b.ActivationBytes;
+        double kvBytes = desktop
+            ? b.KvReservedBytes + Math.Max(0, memory - b.GpuMemoryBytes) * ServerMemoryUtilization
+            : memory * ServerMemoryUtilization - other - b.WeightsBytes - b.ActivationBytes;
         int kvTokens = Math.Max(b.BlockSize * 64, (int)Math.Min(int.MaxValue / 2, kvBytes / b.KvBytesPerToken) / b.BlockSize * b.BlockSize);
         double compute = bf16Tflops > 0 ? bf16Tflops / BaselineBf16Tflops : bandwidthGbs * 1e9 / b.BandwidthBytesPerSecond;
         double power = powerW > 0 ? powerW : b.PowerLimitW;
@@ -80,6 +83,8 @@ public sealed record SimSpec
     public int KvBlocks => Math.Max(1, KvCapacityTokens / BlockSize);
     public double WeightsReadSeconds => WeightsBytes / BandwidthBytesPerSecond;
     public double KvReservedBytes => (double)KvBlocks * BlockSize * KvBytesPerToken;
+    /// <summary>The share of a one-user decode step spent reading the weights (the rest is the fixed cost).</summary>
+    public double WeightsShare => WeightsReadSeconds / (WeightsReadSeconds + FixedStepSeconds);
     public string Describe() => string.Create(CultureInfo.InvariantCulture,
         $"{WeightsBytes / 1e9:0.0} GB weights ÷ {BandwidthBytesPerSecond / 1e9:0} GB/s = {WeightsReadSeconds * 1000:0.0} ms per step + {FixedStepSeconds * 1000:0.00} ms fixed; prefill {PrefillTokensPerSecond:#,0} tok/s; KV {KvBlocks * BlockSize:#,0} tokens");
 }

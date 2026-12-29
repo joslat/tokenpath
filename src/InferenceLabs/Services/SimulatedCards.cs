@@ -24,8 +24,9 @@ public static class SimulatedCards
             list.Add(new(g.Id, Label(g), For(g), $"{g.Source}. KV cache: vLLM's default 90% of memory, less the weights. Prefill scales with BF16 throughput."));
         if (cards.ById("b200") is { } b200 && Simulatable(b200))
         {
-            var spec = SimSpec.ForCard("Imaginary card: a B200 at 16 TB/s", b200.BandwidthGbs * 2, b200.MemoryGb, b200.PowerW, b200.Bf16Tflops, imaginary: true);
-            list.Add(new(ImaginaryId, "Imaginary: a B200 with twice the bandwidth (16 TB/s)", spec,
+            string tbs = (b200.BandwidthGbs * 2 / 1000).ToString("0.#", CultureInfo.InvariantCulture);
+            var spec = SimSpec.ForCard($"Imaginary card: a B200 at {tbs} TB/s", b200.BandwidthGbs * 2, b200.MemoryGb, b200.PowerW, b200.Bf16Tflops, imaginary: true);
+            list.Add(new(ImaginaryId, $"Imaginary: a B200 with twice the bandwidth ({tbs} TB/s)", spec,
                 "Made-up numbers: no such card exists. Twice the B200's bandwidth halves the weight-read time, but the fixed cost per step stays: watch how little a small model gains."));
         }
         return list;

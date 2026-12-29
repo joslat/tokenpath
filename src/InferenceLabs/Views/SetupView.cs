@@ -98,17 +98,19 @@ public sealed class SetupView : ScrollViewer
                     : Ui.T(g.Notes.Length > 0 ? g.Notes : $"Source: {g.Source}.", 13.5, Skin.Dim));
 
         const string auto = "The card Setup found";
-        var items = new List<string> { auto };
-        items.AddRange(_app.Gpus.All.Select(c => $"{c.Name} · {GpuText.Specs(c)}"));
-        var pick = new ComboBox { ItemsSource = items, MinWidth = 420, FontSize = 14, Name = "SetupGpuPick" };
         var picked = GpuPick.Load();
-        int at = picked == null ? 0 : _app.Gpus.All.ToList().FindIndex(c => c.Id == picked) + 1;
+        // Data-center cards don't sit in a Windows PC: they're for Observe's simulator (one picked before stays listed).
+        var choices = _app.Gpus.All.Where(c => c.Kind != "datacenter" || c.Id == picked).ToList();
+        var items = new List<string> { auto };
+        items.AddRange(choices.Select(c => $"{c.Name} · {GpuText.Specs(c)}"));
+        var pick = new ComboBox { ItemsSource = items, MinWidth = 420, FontSize = 14, Name = "SetupGpuPick" };
+        int at = picked == null ? 0 : choices.FindIndex(c => c.Id == picked) + 1;
         pick.SelectedIndex = Math.Max(0, at);
         pick.SelectionChanged += (_, _) =>
         {
             int i = pick.SelectedIndex;
             if (i < 0) return;
-            string? id = i == 0 ? null : _app.Gpus.All[i - 1].Id;
+            string? id = i == 0 ? null : choices[i - 1].Id;
             if (id != GpuPick.Load()) _app.PickGpu(id);
         };
         var body = Ui.V(12, head);

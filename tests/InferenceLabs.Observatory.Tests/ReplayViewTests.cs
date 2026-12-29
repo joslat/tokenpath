@@ -50,7 +50,8 @@ public class ReplayViewTests
             for (int i = 0; i < 400 && !view.Hub.Server.Connected; i++) await ViewTests.Pump(w, 0.05);
             var record = ButtonNamed(view, "● Record");
             Assert.True(record.IsEnabled);
-            Assert.False(ButtonNamed(view, "¼×").IsVisible);          // speed buttons only show in a replay
+            Assert.True(ButtonNamed(view, "¼×").IsVisible);           // slow time for the simulator, too
+            Assert.Contains("nv", ButtonNamed(view, "1×").Classes);    // which runs in real time until asked
 
             // ● Record, then Run agents: the recording saves itself about 2 s after the run.
             record.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));

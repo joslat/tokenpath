@@ -172,10 +172,15 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
         _lastSampleAt = at;
         var s = _engine.Spec;
         double used = s.OtherMemoryBytes + s.WeightsBytes + s.KvReservedBytes + s.ActivationBytes;
-        double power = s.IdlePowerW + (s.PowerLimitW * 0.85 - s.IdlePowerW) * Math.Pow(_util, 0.7);
+        // The curve was fitted on the 3070, where reading the weights is most of a step. On a card where the fixed cost
+        // is most of it, the memory and tensor cores idle more of each step: scale the load share down to match.
+        double load = Math.Min(1, s.WeightsShare / Baseline.WeightsShare);
+        double power = s.IdlePowerW + (s.PowerLimitW * 0.85 - s.IdlePowerW) * load * Math.Pow(_util, 0.7);
         const double MiB = 1024 * 1024;
         return new GpuSample(s.GpuName, Math.Round(_util * 100), used / MiB, s.GpuMemoryBytes / MiB, power, s.PowerLimitW, at, Simulated: true);
     }
+
+    static readonly SimSpec Baseline = new();
 
     public void Dispose()
     {

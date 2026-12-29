@@ -1,0 +1,140 @@
+using InferenceLabs.Observatory;
+using InferenceLabs.Observatory.Agent;
+using InferenceLabs.Observatory.Model;
+using InferenceLabs.Observatory.Narration;
+using InferenceLabs.Observatory.Simulation;
+
+namespace InferenceLabs.Observatory.Tests;
+
+/// <summary>Assist mode: slow time for the simulator, and a "Now:" line that explains every moment.</summary>
+public class AssistTests
+{
+    static Dictionary<string, double> V(params (string, double)[] kv) => kv.ToDictionary(p => p.Item1, p => p.Item2);
+
+    [Fact]
+    public void The_line_names_the_situation_and_its_reason()
+    {
+        var a = new AssistNarrator();
+        Assert.StartsWith("Idle", a.Describe(V(), 0, 0));
+        a.Reset();
+        Assert.Contains("waiting for room in the KV cache (96% full)", a.Describe(V(("waiting", 3), ("kv", 96), ("running", 8)), 1, 10));
+        a.Reset();
+        Assert.Contains("token budget", a.Describe(V(("waiting", 5), ("kv", 40), ("running", 4)), 1, 20));
+        a.Reset();
+        Assert.StartsWith("Prefill", a.Describe(V(("running", 4), ("prefill_tokps", 12000), ("tokps", 300)), 1, 30));
+        a.Reset();
+        string decode = a.Describe(V(("running", 4), ("tokps", 900), ("itl_ms", 4.4), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1, 40);
+        Assert.Contains("4 sequences share each step", decode);
+        Assert.Contains("2.68 ms at 448 GB/s", decode);
+        a.Reset();
+        Assert.Contains("3 agents are running a tool", a.Describe(V(("lanes_tool", 3), ("agents", 4)), 1, 50));
+        a.Reset();
+        Assert.StartsWith("The run is over", a.Describe(V(("agents", 4), ("lanes_done", 4)), 1, 60));
+    }
+
+    [Fact]
+    public void A_preemption_is_explained_for_a_few_seconds_then_the_line_moves_on()
+    {
+        var a = new AssistNarrator();
+        a.Describe(V(("preemptions", 0), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 10, wall: 0);
+        Assert.StartsWith("Preemption", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 10.5, wall: 0.5));
+        Assert.StartsWith("Preemption", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 12, wall: 3.5));
+        Assert.Contains("waiting for room", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 14, wall: 7));
+    }
+
+    [Fact]
+    public void The_line_holds_its_numbers_for_a_moment_unless_the_situation_changes()
+    {
+        var a = new AssistNarrator();
+        string first = a.Describe(V(("running", 4), ("itl_ms", 4.4), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1, 0);
+        Assert.Equal(first, a.Describe(V(("running", 5), ("itl_ms", 4.9), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1.1, 1));
+        Assert.NotEqual(first, a.Describe(V(("running", 5), ("itl_ms", 4.9), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1.2, AssistNarrator.HoldSeconds + 0.1));
+        Assert.StartsWith("Idle", a.Describe(V(), 1.3, AssistNarrator.HoldSeconds + 0.2));    // a new situation shows at once
+    }
+
+    [Fact]
+    public async Task Slow_time_slows_the_simulator_and_the_tool_and_Live_runs_in_real_time()
+    {
+        using var c = new ObservatoryController(new ObservatoryOptions
+        {
+            UseNvidiaSmi = false, Endpoint = "http://127.0.0.1:1", ContentFolder = NarrationTests.ContentFolder(),
+            Agent = new DemoAgentOptions { ToolDelay = TimeSpan.FromMilliseconds(200) },
+        });
+        var ct = TestContext.Current.CancellationToken;
+        c.SetSimulatedSpeed(0.1);
+        await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
+        Assert.Equal(0.1, c.Hub.Clock.Speed, 6);
+        double hub0 = c.Hub.Now;
+        await Task.Delay(500, ct);
+        Assert.InRange(c.Hub.Now - hub0, 0.02, 0.1);              // half a second of wall time is about 0.05 s simulated
+        c.SetSimulatedSpeed(1);
+        Assert.Equal(1, c.Hub.Clock.Speed, 6);
+        c.SetSimulatedSpeed(0.25);
+        // Live falls back to the simulator here (nothing answers), which keeps the chosen slow time.
+        await c.ConnectAsync(ct: ct);
+        Assert.Equal(0.25, c.Hub.Clock.Speed, 6);
+    }
+
+    [Fact]
+    public async Task Assist_turns_narration_on_and_fills_the_line_during_a_run()
+    {
+        using var c = new ObservatoryController(new ObservatoryOptions
+        {
+            UseNvidiaSmi = false, Mode = ObservatoryMode.Simulated, ContentFolder = NarrationTests.ContentFolder(),
+            MetricsInterval = TimeSpan.FromMilliseconds(100),
+            Agent = new DemoAgentOptions { ToolDelay = TimeSpan.FromMilliseconds(60) },
+        });
+        var ct = TestContext.Current.CancellationToken;
+        await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
+        Assert.Null(c.AssistText);
+        c.Assist = true;
+        Assert.True(c.Narrate);
+        var seen = new HashSet<string>();
+        var run = c.RunAgentsAsync(4);
+        while (!run.IsCompleted) { if (c.AssistText is { } t) seen.Add(t.Split(':')[0].Split(' ')[0]); await Task.Delay(20, ct); }
+        await Task.Delay(400, ct);
+        if (c.AssistText is { } last) seen.Add(last.Split(':')[0].Split(' ')[0]);
+        Assert.True(seen.Count >= 2, "lines seen: " + string.Join(" | ", seen));
+        c.Assist = false;
+        Assert.Null(c.AssistText);
+    }
+
+    [Fact]
+    public void A_big_card_running_a_small_model_draws_less_of_its_power_and_desktop_cards_start_from_the_3070s_cache()
+    {
+        var h100 = SimSpec.ForCard("H100 SXM", 3350, 80, 700, 989);
+        Assert.InRange(h100.WeightsShare, 0.24, 0.27);
+        Assert.InRange(new SimSpec().WeightsShare, 0.71, 0.73);
+        // An imaginary desktop card with 24 GB: the 3070's 20,000 tokens plus 90% of the extra 16 GiB.
+        var desk = SimSpec.ForCard("Desk 24", 1008, 24, 450, 165, desktop: true);
+        double expected = (new SimSpec().KvReservedBytes + 16.0 * 1024 * 1024 * 1024 * 0.9) / new SimSpec().KvBytesPerToken;
+        Assert.InRange(desk.KvCapacityTokens, expected - 16, expected);
+        var desk8 = SimSpec.ForCard("Desk 8", 448, 8, 220, 40.6, desktop: true);
+        Assert.Equal(new SimSpec().KvCapacityTokens, desk8.KvCapacityTokens);
+    }
+
+    [Fact]
+    public async Task Power_at_full_load_follows_the_share_of_the_step_that_reads_memory()
+    {
+        double t = 0;
+        double Power(SimSpec s)
+        {
+            using var b = new SimulatedBackend(s, () => t, startDriver: false);
+            t = 0; b.SampleGpu(0);
+            var hashes = Enumerable.Range(1, 25).Select(i => (ulong)i * 7919UL).ToArray();
+            b.Inspect(e => e.Submit(400, hashes, 4000, _ => " x", new NullSink(), 0));
+            t = 1; b.AdvanceTo(1);
+            return b.SampleGpu(1).PowerW ?? 0;
+        }
+        double p3070 = Power(new SimSpec()), pH100 = Power(SimSpec.ForCard("H100 SXM", 3350, 80, 700, 989));
+        Assert.InRange(p3070, 150, 200);                           // the curve the 3070 was fitted on
+        Assert.InRange(pH100, 150, 330);                           // not the 595 W of 0.85 × 700 W
+        await Task.CompletedTask;
+    }
+
+    sealed class NullSink : ISimSink
+    {
+        public void OnToken(SimRequest request, string text, double at) { }
+        public void OnFinished(SimRequest request, string reason, double at) { }
+    }
+}

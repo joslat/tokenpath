@@ -34,8 +34,11 @@ public sealed record ObservatoryOptions
     public IReadOnlyList<SimCard> SimulatedCards { get; init; } = [];
     /// <summary>How long a scenario's opening card shows before its agents start, so it can be read first.</summary>
     public TimeSpan ScenarioLead { get; init; } = TimeSpan.FromSeconds(3);
-    /// <summary>The bandwidth of the card in this PC, for Live (bytes/s). Null: the RTX 3070's 448 GB/s.</summary>
-    public double? LiveBandwidthBytesPerSecond { get; init; }
+    /// <summary>
+    /// The bandwidth of the card in this PC, for Live (bytes/s), asked again on every narration tick so a card Setup
+    /// finds later counts. Null, or a null answer: the RTX 3070's 448 GB/s. Live assumes the server runs on this PC.
+    /// </summary>
+    public Func<double?>? LiveBandwidth { get; init; }
     public DemoAgentOptions Agent { get; init; } = new();
     /// <summary>Null = follow Windows' "Show animations" setting.</summary>
     public bool? ReducedMotion { get; init; }
@@ -89,7 +92,9 @@ public sealed class ObservatoryController : IDisposable
     readonly System.Diagnostics.Stopwatch _wall = System.Diagnostics.Stopwatch.StartNew();
     NarrationScript? _script;
     Narrator? _narrator;
-    bool _scriptLoaded, _narrateLive, _narrateReplay = true;
+    bool _scriptLoaded, _narrateLive, _narrateReplay = true, _assist;
+    readonly AssistNarrator _assistNarrator = new();
+    string? _assistText;
     Timer? _narrationTimer;
 
     public ObservatoryController(ObservatoryOptions? options = null, ObservatoryHub? hub = null)
@@ -116,6 +121,17 @@ public sealed class ObservatoryController : IDisposable
     public ObservatoryMode Mode => Hub.Server.Mode;
 
     SimCard? _simCard;
+    double _simSpeed = 1;
+
+    /// <summary>Simulated mode's clock speed: 1 = real time, 0.1 = a tenth (slow time). Replays have their own speed.</summary>
+    public double SimulatedSpeed => _simSpeed;
+
+    /// <summary>Run the simulator in slow time (0.05–1). Takes effect at once in Simulated mode, else at its next start.</summary>
+    public void SetSimulatedSpeed(double speed)
+    {
+        _simSpeed = Math.Clamp(double.IsFinite(speed) ? speed : 1, HubClock.MinSpeed, 1);
+        if (Mode == ObservatoryMode.Simulated && !ReplayActive) Hub.Clock.Speed = _simSpeed;
+    }
     /// <summary>The card Simulated mode models now: one of <see cref="ObservatoryOptions.SimulatedCards"/>, or null for the default.</summary>
     public SimCard? SimulatedCard => _simCard;
     /// <summary>The card's spec, before any scenario changes it.</summary>
@@ -325,13 +341,21 @@ public sealed class ObservatoryController : IDisposable
         }
     }
 
+    double LiveBandwidthNow()
+    {
+        try { return Options.LiveBandwidth?.Invoke() is > 0 and double b ? b : 448e9; }
+        catch (Exception) { return 448e9; }
+    }
+
     /// <summary>"NVIDIA GeForce RTX 3070" → "RTX 3070".</summary>
     static string Short(string gpu) => System.Text.RegularExpressions.Regex.Replace(gpu, @"^(NVIDIA\s+)?(GeForce\s+)?", "");
 
     void StartLive(ProbeResult probe)
     {
         _live = new OpenAiBackend(Endpoint, _http);
-        Hub.ServingBandwidth = Options.LiveBandwidthBytesPerSecond is > 0 and double b ? b : 448e9;
+        Hub.ServingBandwidth = LiveBandwidthNow();
+        Hub.FixedStepSeconds = 0.00105;
+        Hub.Clock.RealTime();                  // a real server runs in real time
         _backend = _live;
         bool nim = Options.ServerIsNim ?? probe.IsNim;
         bool container = Options.ServerInContainer ?? nim;
@@ -363,6 +387,8 @@ public sealed class ObservatoryController : IDisposable
         _sim = new SimulatedBackend(spec, () => Hub.Now);
         _backend = _sim;
         Hub.ServingBandwidth = spec.BandwidthBytesPerSecond;
+        Hub.FixedStepSeconds = spec.FixedStepSeconds;
+        Hub.Clock.Speed = _simSpeed;           // slow time, if it was chosen
         Hub.Server = new ServerInfo
         {
             Mode = ObservatoryMode.Simulated,
@@ -579,6 +605,7 @@ public sealed class ObservatoryController : IDisposable
                 _scenario = null;
                 // Sessions recorded before the header carried it were all made on the RTX 3070.
                 Hub.ServingBandwidth = session.Header.BandwidthGbs is > 0 and double gbs ? gbs * 1e9 : 448e9;
+                Hub.FixedStepSeconds = 0.00105;
                 var player = new SessionPlayer(Hub, session, speed);
                 player.AfterApply = NarrateTick;
                 player.Finished += () => ReplayEnded?.Invoke();
@@ -678,6 +705,29 @@ public sealed class ObservatoryController : IDisposable
         set { if (_player is null) Narrate = value; else lock (_narration) _narrateLive = value; }
     }
 
+    /// <summary>
+    /// Assist mode: a "Now:" line that explains every moment (<see cref="AssistText"/>), with narration on. The page
+    /// also slows time when it turns it on.
+    /// </summary>
+    public bool Assist
+    {
+        get { lock (_narration) return _assist; }
+        set
+        {
+            lock (_narration)
+            {
+                _assist = value;
+                _assistText = null;
+                _assistNarrator.Reset();
+                if (value) { _narrateLive = true; _narrateReplay = true; EnsureScriptLocked(); }
+            }
+            if (value) EnsureNarrationTimer();
+        }
+    }
+
+    /// <summary>Assist mode's line for this moment, or null when Assist is off or nothing was read yet.</summary>
+    public string? AssistText { get { lock (_narration) return _assistText; } }
+
     /// <summary>The user read the card: hide it and, if it held the replay, play on (the next card may show at once).</summary>
     public void ContinueAfterCue()
     {
@@ -731,9 +781,14 @@ public sealed class ObservatoryController : IDisposable
             if (_disposed) return;
             var p = _player;
             bool on = p is not null ? _narrateReplay : _narrateLive;
-            if (on) EnsureScriptLocked();
-            if (on && _narrator is not null)
-                foreach (var cue in _narrator.Evaluate(Hub)) _cues.Add(cue);
+            if (p is null && Mode == ObservatoryMode.Live) Hub.ServingBandwidth = LiveBandwidthNow();
+            if (on || _assist) EnsureScriptLocked();
+            if ((on || _assist) && _narrator is not null)
+            {
+                var fired = _narrator.Evaluate(Hub);
+                if (on) foreach (var cue in fired) _cues.Add(cue);
+                if (_assist) _assistText = _assistNarrator.Describe(_narrator.Values, Hub.Now, _wall.Elapsed.TotalSeconds);
+            }
             changed = _cues.Tick(_wall.Elapsed.TotalSeconds, p is { IsPlaying: true });
             if (changed && p is not null) p.CuePaused = _cues.Holding;
             show = _cues.Current;

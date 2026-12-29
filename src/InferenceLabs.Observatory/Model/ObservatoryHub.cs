@@ -186,6 +186,8 @@ public sealed class ObservatoryHub
     public double ServingBandwidth { get; set; } = 448e9;
     /// <summary>The sized model's weights (Qwen3-0.6B in BF16 by default).</summary>
     public double WeightsBytes { get; set; } = 1.2e9;
+    /// <summary>The per-step cost that doesn't scale with bytes: the simulator's, or the 1.05 ms Lab 2 measured on the 3070.</summary>
+    public double FixedStepSeconds { get; set; } = 0.00105;
 
     public string GpuStatus
     {

@@ -267,3 +267,19 @@ Round 2 checked those fixes: all eight hold, with no medium or high left. It fou
 | I-11 | low | Setup and the README suggested picking "a GDDR6 RTX 4070", which no card file describes. | The pick is for a card nvidia-smi can't see or found wrongly; a version the files don't describe needs its values typed. |
 | I-12 | low | A link to "4 · The report" used GitHub's anchor, which MkDocs spells differently. | The heading has an explicit anchor that both use. |
 
+### Review of the simulated cards
+
+A fresh review of the simulated data-center cards confirmed every card number (A100, L40S, H100, H200, B200 and
+the 3070's power and BF16), and found 2 medium and 6 low, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S-1 | medium | The card quoting the bandwidth fired at 5% KV, which a data-center card never reaches; where it fired, it said bandwidth sets the pace, though on an H100 the fixed cost is 71% of a step. | "Memory sets the pace" fires while decoding when reading the weights is most of a step (`floor_share >= 50`); a new card, "The fixed cost sets the pace", fires when it isn't. The one-user card names both costs. A test checks each card gets the right one. |
+| S-2 | medium | Live read this PC's bandwidth once, when Observe opened, so a card Setup found later never counted. | Live asks for it on every narration tick. A test changes the card mid-run against a fake server. |
+| S-3 | low | The `sim@card` snapshot could pick the card while the first Connect was still running, and silently show the 3070. | `PickGpu` says whether it started; the snapshot retries and fails when the card didn't load. |
+| S-4 | low | A 0.6B model on an H100 drew 595 W, the 3070's curve scaled to 700 W. | The load share scales with how much of a step reads memory, relative to the 3070: about 250 W. |
+| S-5 | low | A desktop card would get vLLM's 90% of memory, unlike the labs' free-memory rule behind the 3070's 20,000 tokens. | Desktop cards start from the 3070's measured KV cache, plus 90% of every GiB beyond 8. |
+| S-6 | low | Setup's "card in this PC" picker listed data-center cards. | They're left out (one picked earlier stays). |
+| S-7 | low | The imaginary card's tooltip said "imaginary" twice and its label hard-coded 16 TB/s. | Once, and derived from b200.json. |
+| S-8 | low | `PickGpu`'s comment said running agents stop; it returns instead. | The comment says what it does. |
+
