@@ -90,7 +90,7 @@ public sealed partial class ReportView
     Control SweepCard(string label, SweepPricing sp)
     {
         var said = new TextBlock { Text = sp.Describe(label), FontSize = 14.5, Foreground = Skin.Ink, TextWrapping = TextWrapping.Wrap, Name = "SweepCostText" };
-        bool cloud = sp.Levels[0].Cloud is not null;
+        bool cloud = sp.Levels.First(l => l.Errors == 0).Cloud is not null;   // a level that failed outright has no price
         var chart = new ScatterChart
         {
             Title = "Cost per 1M output tokens, by load",

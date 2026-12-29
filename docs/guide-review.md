@@ -437,6 +437,12 @@ still named instead of vanishing, and the cost chart's legend and title are shor
 chart. It couldn't reproduce the replay test's one failure; the C: drive had been full, so the test now reports how
 long it waited, the files it found and the free disk space.
 
+Round 13 checked the simulated cards' scheduler limits against vLLM 0.19.1's own rule (`get_batch_defaults`: 70 GiB of
+device memory and not an A100 gives 1,024 sequences and 8,192 tokens a step) and ran the long-prompt and burst
+scenarios on an H100: the delay nearly vanishes and the burst clears in about 0.1 s, as their texts say. No medium or
+high findings. Its two lows are fixed: the designer rounds memory to whole GB, as its label does, so two cards that
+both read "70 GB" get the same limits; and the sweep chart's axis follows the first level without errors.
+
 The FP8 KV cache experiment for the next lab also turned up two vLLM 0.19.1 limits on an RTX 3070: FP8 weights
 quantized at load time (`--quantization fp8`) load and run but produce garbage text, and an FP8 KV cache doesn't start
 (FlashInfer needs the CUDA compiler; Triton accepts only E4M3, which Ampere can't run).

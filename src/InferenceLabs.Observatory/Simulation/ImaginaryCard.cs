@@ -18,7 +18,8 @@ public static class ImaginaryCard
     public static SimCard Make(double bandwidthGbs, double memoryGb, double bf16Tflops, double powerW = 0)
     {
         double bw = Math.Clamp(bandwidthGbs, MinBandwidthGbs, MaxBandwidthGbs);
-        double mem = Math.Clamp(memoryGb, MinMemoryGb, MaxMemoryGb);
+        // Whole GB, as the label shows it: vLLM's 70 GiB rule must see the number you read.
+        double mem = Math.Round(Math.Clamp(memoryGb, MinMemoryGb, MaxMemoryGb));
         double tf = Math.Clamp(bf16Tflops, MinTflops, MaxTflops);
         string nums = string.Create(CultureInfo.InvariantCulture, $"{bw:#,0} GB/s · {mem:0} GB · {tf:#,0} TFLOPS");
         var spec = SimSpec.ForCard("Imaginary card: " + nums, bw, mem, powerW, tf, imaginary: true);

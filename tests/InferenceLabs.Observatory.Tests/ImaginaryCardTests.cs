@@ -62,5 +62,8 @@ public class ImaginaryCardTests
         var big = ImaginaryCard.Make(3_000, 192, 2_000);
         Assert.True(big.Spec.KvCapacityTokens > 10 * tiny.Spec.KvCapacityTokens);
         Assert.Contains("192 GB", big.Label);
+        // Memory is whole GB, as labelled, so two cards that both read "70 GB" get the same scheduler limits.
+        Assert.Equal(ImaginaryCard.Make(3_000, 69.6, 1_000).Spec.MaxNumSeqs, ImaginaryCard.Make(3_000, 70.4, 1_000).Spec.MaxNumSeqs);
+        Assert.Equal(1024, ImaginaryCard.Make(3_000, 69.6, 1_000).Spec.MaxNumSeqs);
     }
 }
