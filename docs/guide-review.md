@@ -381,6 +381,19 @@ The round-6 fixes held at 1 and failed at 5. 2 high, 1 medium and 1 low, all fix
 | R7-3 | medium | The held gap compared times for exact equality, and two polls of the same numbers had slightly different times, so one reading filled two of the three slots. | Readings are keyed by the numbers they show: polls of the same numbers are one reading. |
 | R7-4 | low | A WSL clock ahead of Windows by over 0.5 s lost the timing; one behind by up to 15 s moved the start earlier. | The smallest lag of the run estimates the clocks' offset, which is taken off. |
 
+### Review round 8: clean at both stats intervals
+
+The reviewer repeated the live check at `--stats-interval 5` and 1. With AIPerf alone the token gap stayed within
+10 % from the first readings and settled within ±3 %; the TTFT card and the share card never fired; the start was
+aligned at both levels. Nothing medium or high. The four lows were fixed anyway:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R8-1 | low | The first wave's one-off TTFT (about 18 ms at concurrency 8) only stayed off the TTFT card because of its 10 s gate; a slow model could reach two rounds with the bias still in. | TTFT is compared from the second round on, on both sides; the card and the panel's TTFT line wait until it is. |
+| R8-2 | low | A clock offset under 3 s between Ubuntu and Windows went uncorrected. | AIPerf's progress is timed by when its timestamp changes between Observe's polls: no clocks are compared. |
+| R8-3 | low | Sessions recorded before the progress' age was renamed lost it. | "age" is read when "page" is missing. |
+| R8-4 | low | Joining a run mid-way paired AIPerf's numbers of unknown age with the server as it was. | A start taken from counts Observe hasn't seen change is taken again at the first change. |
+
 The FP8 KV cache experiment for the next lab also turned up two vLLM 0.19.1 limits on an RTX 3070: FP8 weights
 quantized at load time (`--quantization fp8`) load and run but produce garbage text, and an FP8 KV cache doesn't start
 (FlashInfer needs the CUDA compiler; Triton accepts only E4M3, which Ampere can't run).

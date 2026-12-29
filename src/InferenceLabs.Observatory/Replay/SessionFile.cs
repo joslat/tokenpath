@@ -299,7 +299,7 @@ public static class SessionJson
         if (s.State.Length > 0) w.WriteString("state", Scrub.Text(s.State));
         if (s.Phase.Length > 0) w.WriteString("phase", Scrub.Text(s.Phase));
         Opt(w, "pel", s.PhaseElapsed is double pe ? Math.Round(pe, 3) : null);
-        if (s.ProgressAge > 0) w.WriteNumber("page", Math.Round(s.ProgressAge, 3));
+        Opt(w, "page", s.ProgressAge is double pa ? Math.Round(pa, 3) : null);
         Opt(w, "pct", s.Percent is double p ? Math.Round(p, 2) : null);
         w.WriteNumber("sent", s.Sent);
         w.WriteNumber("done", s.Completed);
@@ -343,7 +343,8 @@ public static class SessionJson
             State = Str(a, "state") ?? "",
             Phase = Str(a, "phase") ?? "",
             PhaseElapsed = Num(a, "pel"),
-            ProgressAge = Math.Clamp(Num(a, "page") ?? 0, 0, 15),
+            // "age" was the progress' age in sessions recorded before "page".
+            ProgressAge = (Num(a, "page") ?? Num(a, "age")) is double pa ? Math.Clamp(pa, 0, 60) : null,
             Percent = Num(a, "pct") is double p ? Math.Clamp(p, 0, 100) : null,
             Sent = (long)(Num(a, "sent") ?? 0),
             Completed = (long)(Num(a, "done") ?? 0),

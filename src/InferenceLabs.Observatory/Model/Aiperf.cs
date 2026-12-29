@@ -45,12 +45,15 @@ public sealed record AiperfSnapshot
     public bool Profiling => Simulated || Phase == "profiling" || (Phase.Length == 0 && Ttft.Count > 0);
     /// <summary>Seconds from the start of AIPerf's profiling phase to its progress' last update; null when unknown.</summary>
     public double? PhaseElapsed { get; init; }
-    /// <summary>How old AIPerf's progress was when Observe read it, in seconds (0 when unknown).</summary>
-    public double ProgressAge { get; init; }
-    /// <summary>The wall clock minus the progress' last update at the poll, before any clock offset is taken off.</summary>
-    public double? ProgressLag { get; init; }
-    /// <summary>When AIPerf's profiling phase began, in hub time; null when its progress didn't say.</summary>
-    public double? PhaseStart => PhaseElapsed is double el ? At - ProgressAge - el : null;
+    /// <summary>AIPerf's progress timestamp (last_update_ns, on Ubuntu's clock); null without one.</summary>
+    public double? ProgressUpdateNs { get; init; }
+    /// <summary>
+    /// How old AIPerf's progress was when Observe read it, in seconds: worked out from when its timestamp last changed
+    /// between two polls, so no two clocks are compared. Null until Observe has seen it change.
+    /// </summary>
+    public double? ProgressAge { get; init; }
+    /// <summary>When AIPerf's profiling phase began, in hub time; null until its progress says and Observe can time it.</summary>
+    public double? PhaseStart => PhaseElapsed is double el && ProgressAge is double age ? At - age - el : null;
     /// <summary>
     /// How old AIPerf's numbers were when Observe read them, in seconds. AIPerf updates its metrics every stats interval
     /// (1 s, or 5 s with the labs' Watch live switch), more slowly than its progress, so the hub works this out from when
@@ -117,6 +120,12 @@ public sealed record AiperfComparison(
     public double? TokensGapHeldPercent { get; init; }
     /// <summary>True when the server's side starts where AIPerf's profiling started, so both count the same first wave.</summary>
     public bool Aligned { get; init; }
+    /// <summary>
+    /// True once TTFT is compared from the second round on. A closed loop's first wave starts all at once and waits
+    /// longest, and the two sides count those TTFTs at different times; until a later request has ended, TTFT covers the
+    /// whole window, first wave included.
+    /// </summary>
+    public bool TtftSettled { get; init; }
 
     /// <summary>What the panel's last line says, in order of what matters most.</summary>
     public AiperfInsight Insight(AiperfSnapshot ap)
@@ -127,7 +136,7 @@ public sealed record AiperfComparison(
         if (share) return AiperfInsight.Share;
         if (PromptGap is double pg && Math.Abs(pg) >= 3) return AiperfInsight.Prompt;
         if (ap.Simulated && Seconds >= 5) return AiperfInsight.NoNetwork;
-        if (TtftGapMs is double g && Seconds >= 5) return g >= 0 ? AiperfInsight.TtftGap : AiperfInsight.TtftNotYet;
+        if (TtftGapMs is double g && Seconds >= 5 && TtftSettled) return g >= 0 ? AiperfInsight.TtftGap : AiperfInsight.TtftNotYet;
         return AiperfInsight.None;
     }
     /// <summary>

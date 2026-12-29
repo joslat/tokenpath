@@ -241,7 +241,18 @@ public sealed class ObservatoryHub
     // start is AIPerf's profiling start itself (AIPerf's counts zero, the server's reading just before it), so the first
     // wave counts on both sides; otherwise it's the moment Observe first read the run in profiling. OurTokens: our
     // agents' tokens then, to tell whether they shared the server in the comparison's window.
-    sealed record AiperfBase(AiperfSnapshot Client, double ClientAt, MetricsSnapshot? Server, long OurTokens, bool Aligned);
+    // Provisional: taken from counts Observe hadn't seen change, so their moment was a guess (empty counts are empty
+    // whenever they were read); it's taken again at the first change. TtftClient/TtftServer: both ends after the first round. A closed loop's first wave starts all at once
+    // and waits longest for its first token, and the server counts those TTFTs when the tokens come out, AIPerf when the
+    // requests end: TTFT is compared from the second round on.
+    sealed record AiperfBase(AiperfSnapshot Client, double ClientAt, MetricsSnapshot? Server, long OurTokens, bool Aligned)
+    {
+        public bool Provisional { get; init; }
+        public AiperfSnapshot? TtftClient { get; init; }
+        public MetricsSnapshot? TtftServer { get; init; }
+    }
+    // Whether the current run's numbers have changed between two of Observe's polls: until then their moment is unknown.
+    bool _numbersTimed;
 
     static bool SameRun(AiperfSnapshot a, AiperfSnapshot b) =>
         a.BenchmarkId == b.BenchmarkId && a.Port == b.Port && a.Simulated == b.Simulated;
@@ -255,7 +266,7 @@ public sealed class ObservatoryHub
             foreach (var m in _serverHistory) if (m.At <= start) before = m;
             if (before is not null) return new AiperfBase(new AiperfSnapshot { At = start }, start, before, ours, true);
         }
-        return new AiperfBase(s, s.DataAt, ServerNear(s.DataAt, null) ?? _metrics, ours, false);
+        return new AiperfBase(s, s.DataAt, ServerNear(s.DataAt, null) ?? _metrics, ours, false) { Provisional = !s.Simulated && !_numbersTimed && s.Ttft.Count > 0 };
     }
 
     /// <summary>The server's reading nearest <paramref name="t"/>, not before <paramref name="from"/>'s.</summary>
@@ -287,15 +298,20 @@ public sealed class ObservatoryHub
                 // /api/progress didn't answer this time: the run is still in the phase it was in.
                 bool same = prev is not null && SameRun(prev, snapshot);
                 if (snapshot.Phase.Length == 0 && !snapshot.Simulated && same && prev!.Phase.Length > 0)
-                    snapshot = snapshot with { Phase = prev.Phase, PhaseElapsed = null, ProgressAge = 0 };
+                    snapshot = snapshot with { Phase = prev.Phase, PhaseElapsed = null, ProgressAge = null };
                 // The moment AIPerf's numbers describe: when they last changed. They change once per stats interval;
                 // between two polls that saw a change, it happened about half a poll ago.
+                if (!same) _numbersTimed = false;
                 if (!snapshot.Simulated)
+                {
+                    bool changed = same && !snapshot.SameNumbers(prev!);
+                    if (changed) _numbersTimed = true;
                     snapshot = snapshot with
                     {
-                        DataAge = same && snapshot.SameNumbers(prev!) ? Math.Max(0, snapshot.At - prev!.DataAt)
+                        DataAge = same && !changed ? Math.Max(0, snapshot.At - prev!.DataAt)
                             : same ? Math.Clamp((snapshot.At - prev!.At) / 2, 0, 0.5) : 0,
                     };
+                }
                 if (!snapshot.Profiling)
                     _aiperfBase = null;
                 else if (_aiperfBase is null || !same)
@@ -307,6 +323,16 @@ public sealed class ObservatoryHub
                     _aiperfBase = aligned;
                     _gapHistory.Clear();
                 }
+                // Joined mid-run: the first start paired numbers of unknown age with the server as it was. Now that they
+                // changed, their moment is known: start again here.
+                else if (_aiperfBase is { Aligned: false, Provisional: true } && _numbersTimed)
+                {
+                    _aiperfBase = NewBase(snapshot);
+                    _gapHistory.Clear();
+                }
+                if (_aiperfBase is { TtftClient: null } tb && snapshot.Profiling
+                    && (snapshot.Ttft.Count - tb.Client.Ttft.Count) / snapshot.RoundSize >= 1)
+                    _aiperfBase = tb with { TtftClient = snapshot, TtftServer = ServerNear(snapshot.DataAt, tb.Server) ?? _metrics };
                 if (!same) _gapHistory.Clear();
                 _aiperf = snapshot;
                 if (_aiperfBase is { } b && Compare(snapshot, b) is { } cmp)
@@ -351,6 +377,9 @@ public sealed class ObservatoryHub
         double secs = a.DataAt - b.ClientAt;
         double? clientTok = secs >= 1 ? (a.OutputTokens.Sum - c0.OutputTokens.Sum) / secs : null;
         double? serverTtft = null, serverItl = null, serverTok = null, serverPrompt = null;
+        // TTFT from the second round on once a request has ended since; until then, the whole window.
+        bool settled = b.TtftClient is { } tcl && a.Ttft.Count > tcl.Ttft.Count;
+        var clientTtftFrom = settled ? b.TtftClient!.Ttft : c0.Ttft;
         if (m is not null && s0 is not null)
         {
             static double? MeanSince(Histogram? now, Histogram? then)
@@ -359,7 +388,7 @@ public sealed class ObservatoryHub
                 double n = now.Count - (then?.Count ?? 0);
                 return n > 0 ? (now.Sum - (then?.Sum ?? 0)) / n : null;
             }
-            serverTtft = MeanSince(m.Ttft, s0.Ttft) * 1000;
+            serverTtft = MeanSince(m.Ttft, (settled ? b.TtftServer ?? s0 : s0).Ttft) * 1000;
             serverItl = MeanSince(m.Itl, s0.Itl) * 1000;
             double ss = m.At - s0.At;
             // Tokens of the requests that finished, as AIPerf counts them: a closed loop finishes in waves, and a running
@@ -373,7 +402,7 @@ public sealed class ObservatoryHub
                 serverPrompt = (p - p0) / (r - r0);
         }
         return new AiperfComparison(secs,
-            a.Ttft.MeanSince(c0.Ttft), serverTtft,
+            a.Ttft.MeanSince(clientTtftFrom), serverTtft,
             a.Itl.MeanSince(c0.Itl), serverItl,
             clientTok, serverTok,
             a.InputTokens.MeanSince(c0.InputTokens), serverPrompt)
@@ -381,6 +410,7 @@ public sealed class ObservatoryHub
             AgentsShared = Interlocked.Read(ref _ourTokens) > b.OurTokens || InFlight > 0,
             ClientRequests = Math.Max(0, a.Ttft.Count - c0.Ttft.Count),
             Rounds = Math.Max(0, a.Ttft.Count - c0.Ttft.Count) / a.RoundSize,
+            TtftSettled = settled || a.Simulated,
             Aligned = b.Aligned,
         };
     }

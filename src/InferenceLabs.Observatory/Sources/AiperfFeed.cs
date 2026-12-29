@@ -27,10 +27,7 @@ public sealed class AiperfFeed : IDisposable
     CancellationTokenSource? _cts;
     Task? _loop;
     int _misses, _ticks;
-    // The smallest lag seen between the wall clock and AIPerf's progress timestamps, per run: an estimate of how far
-    // Ubuntu's clock is from Windows'.
-    string? _lagRun;
-    double _minLag = double.MaxValue;
+    readonly ProgressClock _progress = new();
 
     public AiperfFeed(ObservatoryHub hub, TimeSpan? interval = null, int firstPort = FirstPort, int portCount = PortCount)
     {
@@ -104,7 +101,7 @@ public sealed class AiperfFeed : IDisposable
             string? progress = null;
             try { progress = await _http.GetStringAsync(Url(port, "/api/progress"), ct).ConfigureAwait(false); }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { }
-            snap = Parse(metrics, progress, _hub.Now, port, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
+            snap = Parse(metrics, progress, _hub.Now, port);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { }
         if (snap is null)
@@ -113,24 +110,8 @@ public sealed class AiperfFeed : IDisposable
             return;
         }
         _misses = 0;
-        if (snap.ProgressLag is double lag)
-        {
-            if (_lagRun != snap.BenchmarkId) { _lagRun = snap.BenchmarkId; _minLag = double.MaxValue; }
-            _minLag = Math.Min(_minLag, lag);
-            snap = snap with { ProgressAge = ProgressAgeFrom(lag, _minLag) };
-        }
+        snap = snap with { ProgressAge = _progress.Age(snap.BenchmarkId, snap.ProgressUpdateNs, snap.At) };
         _hub.OnAiperf(snap);
-    }
-
-    /// <summary>
-    /// How old AIPerf's progress is, from its lag behind the wall clock at this poll and the smallest lag of the run. AIPerf
-    /// updates its progress every couple of seconds, so a lag that never drops under 3 s, or one below zero, is Ubuntu's
-    /// clock running behind or ahead of Windows': that offset is taken off.
-    /// </summary>
-    public static double ProgressAgeFrom(double lag, double minLag)
-    {
-        double offset = minLag < 0 ? minLag : minLag > 3 ? minLag - 1 : 0;
-        return Math.Clamp(lag - offset, 0, 15);
     }
 
     /// <summary>The run to read: of the AIPerf runs answering, the lowest port whose run benchmarks this server's model,
@@ -166,9 +147,7 @@ public sealed class AiperfFeed : IDisposable
     /// A snapshot from AIPerf's <c>/api/metrics</c> (and <c>/api/progress</c>, when it answered), or null when the text
     /// isn't AIPerf's. Fields AIPerf leaves out stay null or zero: its metric set changes between versions.
     /// </summary>
-    /// <param name="wallNow">The wall clock at the poll (Unix seconds): with it, the progress' timestamps tell how old
-    /// AIPerf's numbers are. Without it they're taken as current.</param>
-    public static AiperfSnapshot? Parse(string metricsJson, string? progressJson, double now, int port, double? wallNow = null)
+    public static AiperfSnapshot? Parse(string metricsJson, string? progressJson, double now, int port)
     {
         JsonDocument doc;
         try { doc = JsonDocument.Parse(metricsJson); }
@@ -209,11 +188,11 @@ public sealed class AiperfFeed : IDisposable
                 OutputTokensPerSecond = Single("output_token_throughput"),
                 Completed = (long)(Single("completed_request_count") ?? Single("request_count") ?? 0),
             };
-            return progressJson is null ? snap : WithProgress(snap, progressJson, wallNow);
+            return progressJson is null ? snap : WithProgress(snap, progressJson);
         }
     }
 
-    static AiperfSnapshot WithProgress(AiperfSnapshot snap, string progressJson, double? wallNow)
+    static AiperfSnapshot WithProgress(AiperfSnapshot snap, string progressJson)
     {
         try
         {
@@ -237,11 +216,9 @@ public sealed class AiperfFeed : IDisposable
                 return snap with { State = state, Phase = other.Length > 0 ? other : "warmup", Completed = 0 };
             double? pct = null;
             double? start = Num(ph, "start_ns"), last = Num(ph, "last_update_ns");
-            // When the phase began, relative to the progress' last update, and how far that update lags the wall clock.
-            // The clocks are the same machine's (WSL keeps Ubuntu's close to Windows'); the feed takes off any steady
-            // offset, and a lag over two minutes either way means they aren't comparable at all.
+            // When the phase began, relative to the progress' last update: both on AIPerf's clock. The feed times the
+            // update itself from when its timestamp changes between polls.
             double? elapsed = start is double st && last is double lu && lu >= st ? (lu - st) / 1e9 : null;
-            double? lag = wallNow is double w && last is double l && Math.Abs(w - l / 1e9) <= 120 ? w - l / 1e9 : null;
             if (Num(ph, "expected_duration_sec") is > 0 and double dur && elapsed is double el)
                 pct = el / dur * 100;
             else if (Num(ph, "total_expected_requests") is > 0 and double total)
@@ -251,8 +228,7 @@ public sealed class AiperfFeed : IDisposable
                 State = state,
                 Phase = "profiling",
                 PhaseElapsed = elapsed,
-                ProgressLag = lag,
-                ProgressAge = lag is double lg ? Math.Clamp(lg, 0, 15) : 0,
+                ProgressUpdateNs = last,
                 Percent = pct is double v ? Math.Clamp(v, 0, 100) : null,
                 Sent = (long)(Num(ph, "requests_sent") ?? 0),
                 Completed = Math.Max(snap.Completed, (long)(Num(ph, "requests_completed") ?? 0)),

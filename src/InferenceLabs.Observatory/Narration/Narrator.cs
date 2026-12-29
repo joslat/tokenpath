@@ -111,6 +111,7 @@ public sealed class Narrator
         _values["aiperf_secs"] = cmp?.Seconds ?? double.NaN;
         _values["aiperf_rounds"] = cmp?.Rounds ?? double.NaN;
         _values["tok_gap_held"] = cmp?.TokensGapHeldPercent ?? double.NaN;
+        _values["ttft_settled"] = cmp is null ? double.NaN : cmp.TtftSettled ? 1 : 0;
         _values["aiperf_ttft_ms"] = cmp?.ClientTtftMs ?? double.NaN;
         _values["server_ttft_ms"] = cmp?.ServerTtftMs ?? double.NaN;
         _values["ttft_gap_ms"] = cmp?.TtftGapMs ?? double.NaN;

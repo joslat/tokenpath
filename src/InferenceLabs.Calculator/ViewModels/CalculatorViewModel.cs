@@ -370,6 +370,7 @@ public partial class CalculatorViewModel : ObservableObject
                 double power = mj / 3600 * kwh;
                 sb.Append($" Its electricity: {Fmt.N(mj, mj >= 100 ? 0 : 1)} mJ per output token, {Fmt.SmallMoney(power)} per million at {Fmt.Money(kwh)} per kWh");
                 sb.Append(cloud > 0 ? $", {Fmt.N(power / cloud * 100, power / cloud >= .1 ? 0 : 1)}% of the rented price: renting pays mostly for the GPU, not its power." : ".");
+                sb.Append(" A GPU of your own also draws power in its idle hours, on top of this.");
             }
             if (r.Gpu is { Length: > 0 } card && !string.Equals(card, w.Gpu.Name, StringComparison.OrdinalIgnoreCase))
                 sb.Append($" The price per GPU-hour is for the {w.Gpu.Name} picked here: set what an hour of your {card} costs to price your run.");

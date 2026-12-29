@@ -40,6 +40,7 @@ public static class NarrationNames
         ["aiperf_conc"] = "AIPerf's concurrency",
         ["aiperf_pct"] = "how far AIPerf's run is, in %",
         ["aiperf_secs"] = "seconds since AIPerf started counting (its profiling phase): the comparison's window",
+        ["ttft_settled"] = "1 once TTFT is compared from AIPerf's second round on, without the first wave's one-off wait",
         ["tok_gap_held"] = "the smallest token gap of AIPerf's last three readings (2 s or more apart in all): a gap that holds, not one wave",
         ["aiperf_rounds"] = "requests AIPerf finished in that window ÷ its concurrency: below 2, the two sides' means cover different requests",
         ["aiperf_ttft_ms"] = "AIPerf's mean TTFT over that window, in ms",
