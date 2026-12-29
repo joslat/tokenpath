@@ -827,28 +827,25 @@ public sealed class ObservatoryPainter : IDisposable
             _t.DrawFit(c, cells[i].Value, cx + lw + 8, cy, colW - lw - 16, _fTiny, Palette.Ink);
         }
         if (compact) return;
-        string insight;
-        if (cmp.AgentsShared && !(cmp.TokensGapPercent is >= 15 && cmp.Seconds >= 20))
-            insight = FirstFit(w, _fTiny, "Your agents use the server too, so its means mix their requests with AIPerf's: compare with the agents idle.",
-                "The server's numbers include your agents' requests.");
-        else if (cmp.TokensGapPercent is >= 15 and double tg && cmp.Seconds >= 20)
-            insight = FirstFit(w, _fTiny, string.Create(Inv, $"The server generates {tg:0}% more than AIPerf receives: another client (your agents?) shares it."),
-                string.Create(Inv, $"Server +{tg:0}% tok/s: another client shares it."));
-        else if (cmp.PromptGap is double pg && Math.Abs(pg) >= 3)
-            insight = FirstFit(w, _fTiny, string.Create(Inv, $"The server counts {pg:+0;-0} prompt tokens per request: the chat template's role markers, or a tokenizer that isn't the model's."),
-                string.Create(Inv, $"Server counts {pg:+0;-0} prompt tokens: chat template or tokenizer."));
-        else if (cmp.ClientRequests < 2 * Math.Max(1, ap.Concurrency ?? 1))
-            insight = "Waiting for more requests to finish on both sides: a few rounds, so both means cover the same requests…";
-        else if (ap.Simulated && cmp.Seconds >= 5)
-            insight = FirstFit(w, _fTiny, "The simulator has no network, so both views agree. On a real server AIPerf's TTFT is higher: network, HTTP, API server.",
-                "No network in the simulator: both views agree.");
-        else if (cmp.TtftGapMs is double g && cmp.Seconds >= 5)
-            insight = g >= 0
-                ? FirstFit(w, _fTiny, string.Create(Inv, $"AIPerf waits {g:0} ms longer for a first token: the network, HTTP and the API server's work before the engine."),
-                    string.Create(Inv, $"+{g:0} ms TTFT outside the engine: network, HTTP, API server."))
-                : FirstFit(w, _fTiny, "TTFT differs: the two sides don't cover the same requests yet (AIPerf counts a request when it ends).",
-                    "Not the same requests yet: give it a few seconds.");
-        else insight = "Waiting for requests to finish on both sides…";
+        double tg = cmp.TokensGapHeldPercent ?? 0, pg = cmp.PromptGap ?? 0, g = cmp.TtftGapMs ?? 0;
+        string insight = cmp.Insight(ap) switch
+        {
+            AiperfInsight.AgentsShared => FirstFit(w, _fTiny, "Your agents use the server too, so its means mix their requests with AIPerf's: compare with the agents idle.",
+                "The server's numbers include your agents' requests."),
+            AiperfInsight.Waiting => FirstFit(w, _fTiny, "Waiting for a few rounds of requests to finish on both sides, so both means cover the same requests…",
+                "Waiting for a few rounds of requests…"),
+            AiperfInsight.Share => FirstFit(w, _fTiny, string.Create(Inv, $"The server generates {tg:0}% more than AIPerf receives: another client (your agents?) shares it."),
+                string.Create(Inv, $"Server +{tg:0}% tok/s: another client shares it.")),
+            AiperfInsight.Prompt => FirstFit(w, _fTiny, string.Create(Inv, $"The server counts {pg:+0;-0} prompt tokens per request: the chat template's role markers, or a tokenizer that isn't the model's."),
+                string.Create(Inv, $"Server counts {pg:+0;-0} prompt tokens: chat template or tokenizer.")),
+            AiperfInsight.NoNetwork => FirstFit(w, _fTiny, "The simulator has no network, so both views agree. On a real server AIPerf's TTFT is higher: network, HTTP, API server.",
+                "No network in the simulator: both views agree."),
+            AiperfInsight.TtftGap => FirstFit(w, _fTiny, string.Create(Inv, $"AIPerf waits {g:0} ms longer for a first token: the network, HTTP and the API server's work before the engine."),
+                string.Create(Inv, $"+{g:0} ms TTFT outside the engine: network, HTTP, API server.")),
+            AiperfInsight.TtftNotYet => FirstFit(w, _fTiny, "TTFT differs: the two sides don't cover the same requests yet (AIPerf counts a request when it ends).",
+                "Not the same requests yet: give it a few seconds."),
+            _ => "Waiting for requests to finish on both sides…",
+        };
         _t.DrawFit(c, insight, x, r.Top + 69, w, _fTiny, Palette.Dim);
     }
 

@@ -100,7 +100,7 @@ public sealed class AiperfFeed : IDisposable
             string? progress = null;
             try { progress = await _http.GetStringAsync(Url(port, "/api/progress"), ct).ConfigureAwait(false); }
             catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { }
-            snap = Parse(metrics, progress, _hub.Now, port);
+            snap = Parse(metrics, progress, _hub.Now, port, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0);
         }
         catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { }
         if (snap is null)
@@ -145,7 +145,9 @@ public sealed class AiperfFeed : IDisposable
     /// A snapshot from AIPerf's <c>/api/metrics</c> (and <c>/api/progress</c>, when it answered), or null when the text
     /// isn't AIPerf's. Fields AIPerf leaves out stay null or zero: its metric set changes between versions.
     /// </summary>
-    public static AiperfSnapshot? Parse(string metricsJson, string? progressJson, double now, int port)
+    /// <param name="wallNow">The wall clock at the poll (Unix seconds): with it, the progress' timestamps tell how old
+    /// AIPerf's numbers are. Without it they're taken as current.</param>
+    public static AiperfSnapshot? Parse(string metricsJson, string? progressJson, double now, int port, double? wallNow = null)
     {
         JsonDocument doc;
         try { doc = JsonDocument.Parse(metricsJson); }
@@ -186,11 +188,11 @@ public sealed class AiperfFeed : IDisposable
                 OutputTokensPerSecond = Single("output_token_throughput"),
                 Completed = (long)(Single("completed_request_count") ?? Single("request_count") ?? 0),
             };
-            return progressJson is null ? snap : WithProgress(snap, progressJson);
+            return progressJson is null ? snap : WithProgress(snap, progressJson, wallNow);
         }
     }
 
-    static AiperfSnapshot WithProgress(AiperfSnapshot snap, string progressJson)
+    static AiperfSnapshot WithProgress(AiperfSnapshot snap, string progressJson, double? wallNow)
     {
         try
         {
@@ -213,14 +215,23 @@ public sealed class AiperfFeed : IDisposable
             if (phase is not { } ph)
                 return snap with { State = state, Phase = other.Length > 0 ? other : "warmup", Completed = 0 };
             double? pct = null;
-            if (Num(ph, "expected_duration_sec") is > 0 and double dur && Num(ph, "start_ns") is double s0 && Num(ph, "last_update_ns") is double s1)
-                pct = (s1 - s0) / 1e9 / dur * 100;
+            double? start = Num(ph, "start_ns"), last = Num(ph, "last_update_ns");
+            // When the phase began, relative to the numbers' moment, and how old they were at this poll. The clocks are
+            // the same machine's (WSL keeps Ubuntu's in step with Windows); an age outside 0–15 s means they aren't, and
+            // is ignored.
+            double? elapsed = start is double st && last is double lu && lu >= st ? (lu - st) / 1e9 : null;
+            double age = 0;
+            if (wallNow is double w && last is double l && w - l / 1e9 is >= -0.5 and <= 15 and double a) age = Math.Max(0, a);
+            if (Num(ph, "expected_duration_sec") is > 0 and double dur && elapsed is double el)
+                pct = el / dur * 100;
             else if (Num(ph, "total_expected_requests") is > 0 and double total)
                 pct = (Num(ph, "requests_completed") ?? 0) / total * 100;
             return snap with
             {
                 State = state,
                 Phase = "profiling",
+                PhaseElapsed = elapsed,
+                DataAge = age,
                 Percent = pct is double v ? Math.Clamp(v, 0, 100) : null,
                 Sent = (long)(Num(ph, "requests_sent") ?? 0),
                 Completed = Math.Max(snap.Completed, (long)(Num(ph, "requests_completed") ?? 0)),

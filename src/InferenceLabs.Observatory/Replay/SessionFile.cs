@@ -298,6 +298,8 @@ public static class SessionJson
         Opt(w, "rate", s.RequestRate);
         if (s.State.Length > 0) w.WriteString("state", Scrub.Text(s.State));
         if (s.Phase.Length > 0) w.WriteString("phase", Scrub.Text(s.Phase));
+        Opt(w, "pel", s.PhaseElapsed is double pe ? Math.Round(pe, 3) : null);
+        if (s.DataAge > 0) w.WriteNumber("age", Math.Round(s.DataAge, 3));
         Opt(w, "pct", s.Percent is double p ? Math.Round(p, 2) : null);
         w.WriteNumber("sent", s.Sent);
         w.WriteNumber("done", s.Completed);
@@ -340,6 +342,8 @@ public static class SessionJson
             RequestRate = Num(a, "rate"),
             State = Str(a, "state") ?? "",
             Phase = Str(a, "phase") ?? "",
+            PhaseElapsed = Num(a, "pel"),
+            DataAge = Math.Clamp(Num(a, "age") ?? 0, 0, 15),
             Percent = Num(a, "pct") is double p ? Math.Clamp(p, 0, 100) : null,
             Sent = (long)(Num(a, "sent") ?? 0),
             Completed = (long)(Num(a, "done") ?? 0),

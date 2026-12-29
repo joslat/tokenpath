@@ -356,6 +356,19 @@ from Windows, warmup and a two-level sweep included. 1 high, 2 medium and 5 low;
 | R5-8 | low | The roadmap called queueing one of the client–server gaps; the server's own TTFT already includes its queue. | It names the network, HTTP and the API server's work. |
 | R5-9 | low (open) | A recording started mid-run doesn't keep where the live comparison started, so its replay compares from the recording's start. | The panel says how many seconds it covers. |
 
+### Review round 6: the round-5 fixes, against a real AIPerf
+
+The reviewer ran a real AIPerf 0.15 sweep (concurrency 2 and 8, a 16-request warmup) against a copy of Lab 1's mock
+that also serves vLLM's metrics, with Observe in Live, and the simulator's AIPerf-like client alone for about 75 s.
+The warmup fix and the simulator held. 1 high, 1 medium and 2 low, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R6-1 | high | The comparison started at Observe's first poll in the profiling phase, 1–2 s in. The server had already counted the first wave's TTFTs, all sent at once and the slowest; AIPerf counted them later, when they ended. So only AIPerf's side had them: a 6.7 ms "outside the engine" for a real 1.3 ms. | Observe keeps about two minutes of the server's readings. The server's side starts at the reading just before AIPerf's profiling began (from `/api/progress`'s timestamps), AIPerf's from zero, so the first wave counts on both. |
+| R6-2 | medium | AIPerf's numbers lag by up to its stats interval (5 s with Watch live), the server's by under a second, so right after a wave the token gap jumped (+100 % at 3 s, +33 % at 6 s) and the share card could fire with AIPerf alone. The panel named a cause before two rounds. | The server's side is read at the moment AIPerf's numbers describe. The share card and line need the gap to hold over AIPerf's last three readings, and the panel says nothing about causes before two rounds. |
+| R6-3 | low | When `/api/progress` failed on the poll where the phase flipped, the warmup's start was kept. | A missing answer keeps the run's last known phase; an AIPerf that never reports one counts as profiling once it has counted a request. |
+| R6-4 | low | A request-rate run's "round" was one request. | Its round is the requests in flight. |
+
 The FP8 KV cache experiment for the next lab also turned up two vLLM 0.19.1 limits on an RTX 3070: FP8 weights
 quantized at load time (`--quantization fp8`) load and run but produce garbage text, and an FP8 KV cache doesn't start
 (FlashInfer needs the CUDA compiler; Triton accepts only E4M3, which Ampere can't run).

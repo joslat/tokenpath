@@ -89,10 +89,14 @@ public class AiperfFeedTests
         var warm = AiperfFeed.Parse("{\"aiperf_version\":\"0.15.0\",\"benchmark_id\":\"b1\",\"model\":[\"Qwen/Qwen3-0.6B\"],\"concurrency\":4,\"metrics\":{}}",
             WarmupProgress(), 10, 9300)!;
         Assert.Equal("warmup", warm.Phase);
+        Assert.Null(warm.PhaseElapsed);
         Assert.False(warm.Profiling);
         Assert.Null(warm.Percent);                  // the warmup's 60 % isn't the run's
         Assert.Equal(0, warm.Completed);
-        Assert.Equal("profiling", AiperfFeed.Parse(Fixture("metrics.json"), Fixture("progress.json"), 0, 9300)!.Phase);
+        var prof = AiperfFeed.Parse(Fixture("metrics.json"), Fixture("progress.json"), 0, 9300)!;
+        Assert.Equal("profiling", prof.Phase);
+        Assert.Equal(10, prof.PhaseElapsed!.Value, 1);       // 10 s of the 25 s run
+        Assert.Equal(0, prof.DataAge);                       // no wall clock given: taken as current
 
         var hub = new ObservatoryHub();
         hub.Server = new ServerInfo { Mode = ObservatoryMode.Live, Model = "Qwen/Qwen3-0.6B", Connected = true };
@@ -111,6 +115,93 @@ public class AiperfFeedTests
         Assert.Equal(400, cmp.ServerTokensPerSecond!.Value, 3);
         Assert.Equal(0, cmp.TokensGapPercent!.Value, 3);
         Assert.Equal(80, cmp.ClientRequests);
+    }
+
+    [Fact]
+    public void The_comparison_starts_where_AIPerfs_profiling_started_so_the_first_wave_counts_on_both_sides()
+    {
+        var hub = new ObservatoryHub();
+        hub.Server = new ServerInfo { Mode = ObservatoryMode.Live, Model = "Qwen/Qwen3-0.6B", Connected = true };
+        // Profiling starts at 10.0. The first wave of 8 (all at once, 90 ms TTFT) reaches the server's histogram at 10.5,
+        // before Observe's first poll that shows the phase (at 12, 1.5 s into it, numbers 0.5 s old).
+        hub.OnMetrics(Server(9.6, 0, 0, 0, 0, 0));
+        hub.OnMetrics(Server(10.6, 8 * 0.090, 8, 0, 0, 0));
+        hub.OnMetrics(Server(11.6, 8 * 0.090, 8, 0, 0, 0));
+        hub.OnAiperf(Client(12, 0, 0, 0, 0) with { PhaseElapsed = 1.5, DataAge = 0.5 });
+        // 20 s later: 8 + 72 requests, the later ones at 50 ms. AIPerf saw 1 ms more on each.
+        hub.OnMetrics(Server(32, 8 * 0.090 + 72 * 0.050, 80, 8_000, 0, 80));
+        hub.OnAiperf(Client(32, 8 * 91 + 72 * 51, 80, 8_000, 0) with { PhaseElapsed = 22, DataAge = 0 });
+        var cmp = hub.CompareAiperf()!;
+        Assert.True(cmp.Aligned);
+        Assert.Equal(22, cmp.Seconds, 3);
+        Assert.Equal(1, cmp.TtftGapMs!.Value, 3);        // not 4 ms: the first wave is on both sides
+        Assert.Equal(80, cmp.ClientRequests);
+        Assert.Equal(20, cmp.Rounds, 3);
+    }
+
+    [Fact]
+    public void The_servers_side_is_read_at_the_moment_AIPerfs_numbers_describe()
+    {
+        // AIPerf updates its numbers every 5 s (Watch live's stats interval). Right after a wave the server has counted it
+        // and AIPerf's numbers haven't: compared at the latest poll, the server would look 50% ahead.
+        static Histogram Gen(double requests) => new([1000, double.PositiveInfinity], [requests, requests], requests * 1000, requests);
+        var hub = new ObservatoryHub();
+        hub.Server = new ServerInfo { Mode = ObservatoryMode.Live, Model = "Qwen/Qwen3-0.6B", Connected = true };
+        hub.OnMetrics(Server(0, 0, 0, 0, 0, 0) with { GenerationLength = Gen(0) });
+        hub.OnAiperf(Client(0, 0, 0, 0, 0));
+        hub.OnMetrics(Server(20, 16 * 0.05, 16, 0, 0, 16) with { GenerationLength = Gen(16) });
+        hub.OnMetrics(Server(24, 24 * 0.05, 24, 0, 0, 24) with { GenerationLength = Gen(24) });
+        hub.OnAiperf(Client(24, 16 * 50, 16, 16_000, 0) with { DataAge = 4 });   // numbers from 20 s
+        var cmp = hub.CompareAiperf()!;
+        Assert.Equal(20, cmp.Seconds, 3);
+        Assert.Equal(800, cmp.ClientTokensPerSecond!.Value, 3);
+        Assert.Equal(800, cmp.ServerTokensPerSecond!.Value, 3);
+    }
+
+    [Fact]
+    public void A_gap_must_hold_over_three_readings_and_a_few_rounds_come_before_any_explanation()
+    {
+        var ap = new AiperfSnapshot { Concurrency = 8, Phase = "profiling" };
+        AiperfComparison Cmp(double rounds, double? held, double? prompt = null) =>
+            new(30, 60, 50, 10, 10, 100, held is double h ? 100 * (1 + h / 100) : 100, 200, prompt is double p ? 200 + p : 200)
+            { Rounds = rounds, TokensGapHeldPercent = held, ClientRequests = rounds * 8 };
+        Assert.Equal(AiperfInsight.Waiting, Cmp(1.5, 40, prompt: 20).Insight(ap));   // nothing is named before 2 rounds
+        Assert.Equal(AiperfInsight.Share, Cmp(3, 40).Insight(ap));
+        Assert.Equal(AiperfInsight.Prompt, Cmp(3, null, prompt: 20).Insight(ap));
+        Assert.Equal(AiperfInsight.TtftGap, Cmp(3, 5).Insight(ap));
+        Assert.Equal(AiperfInsight.NoNetwork, Cmp(3, 5).Insight(ap with { Simulated = true }));
+
+        // In the hub: one reading's 50% gap isn't held; three that agree are.
+        var hub = new ObservatoryHub();
+        hub.Server = new ServerInfo { Mode = ObservatoryMode.Live, Model = "Qwen/Qwen3-0.6B", Connected = true };
+        hub.OnMetrics(Server(0, 0, 0, 0, 0, 0));
+        hub.OnAiperf(Client(0, 0, 0, 0, 0));
+        hub.OnMetrics(Server(20, 16 * 0.05, 16, 24_000, 0, 16));
+        hub.OnAiperf(Client(20, 16 * 50, 16, 16_000, 0));
+        Assert.Null(hub.CompareAiperf()!.TokensGapHeldPercent);
+        hub.OnMetrics(Server(21, 17 * 0.05, 17, 25_500, 0, 17));
+        hub.OnAiperf(Client(21, 17 * 50, 17, 17_000, 0));
+        hub.OnMetrics(Server(22, 18 * 0.05, 18, 27_000, 0, 18));
+        hub.OnAiperf(Client(22, 18 * 50, 18, 18_000, 0));
+        Assert.Equal(50, hub.CompareAiperf()!.TokensGapHeldPercent!.Value, 1);
+    }
+
+    [Fact]
+    public void A_progress_answer_missing_at_the_flip_keeps_the_runs_phase()
+    {
+        var hub = new ObservatoryHub();
+        hub.Server = new ServerInfo { Mode = ObservatoryMode.Live, Model = "Qwen/Qwen3-0.6B", Connected = true };
+        hub.OnMetrics(Server(0, 0, 0, 0, 0, 0));
+        hub.OnAiperf(Client(1, 0, 0, 0, 0) with { Phase = "warmup" });
+        // /api/progress didn't answer; AIPerf's metrics still show nothing counted: still warming up.
+        hub.OnAiperf(Client(2, 0, 0, 0, 0) with { Phase = "" });
+        Assert.Equal("warmup", hub.Aiperf!.Phase);
+        Assert.Null(hub.CompareAiperf());
+        // An AIPerf that never reports its phase counts as profiling once it has counted a request.
+        Assert.False(new AiperfSnapshot().Profiling);
+        Assert.True((Client(3, 50, 1, 100, 200) with { Phase = "" }).Profiling);
+        // A request-rate run's round is the requests in flight.
+        Assert.Equal(12, new AiperfSnapshot { Sent = 40, Completed = 28 }.RoundSize);
     }
 
     [Fact]
@@ -163,7 +254,7 @@ public class AiperfFeedTests
 
     static AiperfSnapshot Client(double at, double ttftSum, double n, double outSum, double inSum) => new()
     {
-        At = at, BenchmarkId = "b1", Port = 9300, Model = "Qwen/Qwen3-0.6B", Concurrency = 4,
+        At = at, BenchmarkId = "b1", Port = 9300, Model = "Qwen/Qwen3-0.6B", Concurrency = 4, Phase = "profiling",
         Ttft = new AiperfStat(n > 0 ? ttftSum / n : null, null, ttftSum, n),
         Itl = new AiperfStat(10.4, null, n * 10.4, n),
         OutputTokens = new AiperfStat(null, null, outSum, n),
@@ -243,6 +334,8 @@ public class AiperfFeedTests
         Assert.Equal(s.Ttft.Count, b.Ttft.Count);
         Assert.Equal(s.UsagePromptTokens.Avg!.Value, b.UsagePromptTokens.Avg!.Value, 3);
         Assert.Equal(s.OutputTokensPerSecond!.Value, b.OutputTokensPerSecond!.Value, 2);
+        Assert.Equal("profiling", b.Phase);
+        Assert.Equal(s.PhaseElapsed!.Value, b.PhaseElapsed!.Value, 3);
         var end = Assert.IsType<AiperfEvent>(SessionJson.ReadEvent(SessionJson.WriteEvent(new AiperfEvent(120, null), 100)));
         Assert.Null(end.Snapshot);
     }

@@ -33,6 +33,7 @@
     "aiperf_conc": "AIPerf's concurrency",
     "aiperf_pct": "how far AIPerf's run is, in %",
     "aiperf_secs": "seconds since AIPerf started counting (its profiling phase): the comparison's window",
+    "tok_gap_held": "the smallest token gap of AIPerf's last three readings (2 s or more apart in all): a gap that holds, not one wave",
     "aiperf_rounds": "requests AIPerf finished in that window ÷ its concurrency: below 2, the two sides' means cover different requests",
     "aiperf_ttft_ms": "AIPerf's mean TTFT over that window, in ms",
     "server_ttft_ms": "the server's mean TTFT over the same window, in ms",
@@ -175,7 +176,7 @@
     },
     {
       "id": "aiperf-share",
-      "when": "aiperf == 1 && aiperf_secs >= 20 && aiperf_rounds >= 2 && tok_gap_pct >= 15",
+      "when": "aiperf == 1 && aiperf_secs >= 20 && aiperf_rounds >= 2 && tok_gap_held >= 15",
       "target": "TourSplit",
       "title": "Someone else is here",
       "text": "The server generates {server_tokps:#,0} tokens/s and AIPerf receives {aiperf_tokps:#,0}. The rest goes to another client, such as your agents. AIPerf's throughput is what it got, not what the server can do."

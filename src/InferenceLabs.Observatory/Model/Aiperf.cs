@@ -38,8 +38,22 @@ public sealed record AiperfSnapshot
     /// didn't say (no /api/progress answer, or the simulator).
     /// </summary>
     public string Phase { get; init; } = "";
-    /// <summary>True once AIPerf counts what it sends: only then do its numbers and the server's cover the same requests.</summary>
-    public bool Profiling => Simulated || Phase is "" or "profiling";
+    /// <summary>
+    /// True once AIPerf counts what it sends: only then do its numbers and the server's cover the same requests. An AIPerf
+    /// that didn't say its phase counts as profiling once it has counted a request (its numbers stay empty in warmup).
+    /// </summary>
+    public bool Profiling => Simulated || Phase == "profiling" || (Phase.Length == 0 && Ttft.Count > 0);
+    /// <summary>Seconds from the start of AIPerf's profiling phase to its numbers' moment (<see cref="DataAt"/>); null when unknown.</summary>
+    public double? PhaseElapsed { get; init; }
+    /// <summary>
+    /// How old AIPerf's numbers were when Observe read them, in seconds: AIPerf updates them every stats interval (1 s, or
+    /// 5 s with the labs' Watch live switch). 0 when unknown.
+    /// </summary>
+    public double DataAge { get; init; }
+    /// <summary>The moment AIPerf's numbers describe, in hub time.</summary>
+    public double DataAt => At - DataAge;
+    /// <summary>Requests in one round: the concurrency, or for a request-rate run, the requests in flight.</summary>
+    public double RoundSize => Concurrency is int c and > 0 ? c : Math.Max(1, Sent - Completed);
     /// <summary>How far the run is (0–100), from its duration or its request count; null when it has neither.</summary>
     public double? Percent { get; init; }
     public long Sent { get; init; }
@@ -87,6 +101,25 @@ public sealed record AiperfComparison(
 {
     /// <summary>Requests AIPerf finished in the window (its TTFT count): too few, and the two sides' means cover different requests.</summary>
     public double ClientRequests { get; init; }
+    /// <summary>ClientRequests in rounds of the run's concurrency: below 2, the two sides' means can still cover different requests.</summary>
+    public double Rounds { get; init; }
+    /// <summary>The smallest token gap of AIPerf's last three readings (over 2 s or more): a gap that holds, not one wave's timing.</summary>
+    public double? TokensGapHeldPercent { get; init; }
+    /// <summary>True when the server's side starts where AIPerf's profiling started, so both count the same first wave.</summary>
+    public bool Aligned { get; init; }
+
+    /// <summary>What the panel's last line says, in order of what matters most.</summary>
+    public AiperfInsight Insight(AiperfSnapshot ap)
+    {
+        bool share = TokensGapHeldPercent is >= 15 && Seconds >= 20;
+        if (AgentsShared && !share) return AiperfInsight.AgentsShared;
+        if (Rounds < 2) return AiperfInsight.Waiting;
+        if (share) return AiperfInsight.Share;
+        if (PromptGap is double pg && Math.Abs(pg) >= 3) return AiperfInsight.Prompt;
+        if (ap.Simulated && Seconds >= 5) return AiperfInsight.NoNetwork;
+        if (TtftGapMs is double g && Seconds >= 5) return g >= 0 ? AiperfInsight.TtftGap : AiperfInsight.TtftNotYet;
+        return AiperfInsight.None;
+    }
     /// <summary>
     /// Observe's own agents used the server in this window too, so the server's means mix their requests with AIPerf's:
     /// only the throughput gap still means something.
@@ -97,3 +130,6 @@ public sealed record AiperfComparison(
     public double? TokensGapPercent => ClientTokensPerSecond is > 0 ? (ServerTokensPerSecond - ClientTokensPerSecond) / ClientTokensPerSecond * 100 : null;
     public double? PromptGap => ServerPromptTokens - ClientPromptTokens;
 }
+
+/// <summary>The line under the client-against-server panel.</summary>
+public enum AiperfInsight { None, AgentsShared, Waiting, Share, Prompt, NoNetwork, TtftGap, TtftNotYet }
