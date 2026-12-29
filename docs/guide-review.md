@@ -211,3 +211,12 @@ This round checked the round-7 fixes. Both held, with no regressions. It found 0
 | R8-3 | low | Layer names that name a parameter ("OpenAI API :{{port}}") didn't follow it, on the station pills and in the stack diagram. | Both update when a value changes. |
 | R8-4 | low | A Lab 2 answer and Lab 5's coach prompt gave the RTX 3070's numbers as the user's. | Labelled as the 3070's; the coach prompt says station 1 works out the user's card. |
 | R8-5 | low | At k = 1, Lab 4's intro read "the next 1 tokens". | Reworded ("k = 1 draft tokens per step … at most k + 1"); the test checks both values. |
+
+## From use: Observe's Record and Replay
+
+Found by using Observe with a live vLLM server, after round 8. 2 high, both fixed.
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| U-1 | high | Replay ▾ opened an empty menu, so no session could be replayed. The menu was filled in its Opening event, after it had already taken its (empty) list. | Each click builds a new menu with the sessions there are now, then opens it. Test added: a mouse click lists the sample and the recording, and picking one starts its replay. |
+| U-2 | high | With Narrate on in Live, narration cards were placed over the control row and covered ● Record, Replay ▾ and Narrate, so those buttons couldn't be clicked. In Simulated the row wraps differently, which is why earlier tests missed it. | Narration cards stay below the control row and the Road to Live strip, and jump out of that space at once when the row grows. Test added at four window sizes: no card covers a button of either. |

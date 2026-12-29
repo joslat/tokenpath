@@ -424,6 +424,8 @@ public sealed class MainWindow : Window
 
     /// <summary>Shows one of Observe's narration cards beside its part (or the part that holds it, when that one
     /// isn't drawn at this window size); null hides the card.</summary>
+    static readonly string[] ObserveKeepClear = { ObserveRegions.ObserveBar, ObserveRegions.Road };
+
     void ShowObserveCue(ObservatoryView ov, ObserveCue? cue)
     {
         if (cue == null || !ReferenceEquals(_host.Content, ov)) { _coach.ShowCue(null, "", "", false); return; }
@@ -432,7 +434,8 @@ public sealed class MainWindow : Window
         while (target != null && !drawn.Contains(target) && !target.StartsWith("TourObserveBar", StringComparison.Ordinal)
                && !target.StartsWith("TourRoad", StringComparison.Ordinal))
             target = ObserveRegions.Parent(target);
-        _coach.ShowCue(target ?? "TourAgentPane", cue.Title, cue.Text, cue.Pause);
+        // Below the control row and the Road to Live strip: the card must not sit on ● Record, Replay ▾ or Narrate.
+        _coach.ShowCue(target ?? "TourAgentPane", cue.Title, cue.Text, cue.Pause, ObserveKeepClear);
     }
 
     // ------------------------------------------------------------------ walkthroughs

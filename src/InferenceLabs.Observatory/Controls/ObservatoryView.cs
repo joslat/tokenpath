@@ -1,6 +1,7 @@
 using System.Numerics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -37,7 +38,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
     readonly TextBox _endpoint;
     readonly Button _connect, _live, _sim, _run, _stop, _external, _record, _replay, _pause, _narrate;
     readonly Button[] _agentButtons, _speedButtons;
-    readonly MenuFlyout _replayMenu = new();
+    MenuFlyout? _replayMenu;      // the Replay ▾ menu now open, if any
     readonly TextBlock _status;
     // The local server bar: shown when the host can install and start a server (Tokenpath can).
     readonly SetupStrip? _road;  // the road to a live server: WSL, the GPU, uv, vLLM, the model, the server
@@ -100,9 +101,8 @@ public sealed class ObservatoryView : UserControl, IDisposable
         };
         _record = Btn("● Record", "ghost", "Record what this page receives (calls, tokens, metrics, GPU numbers), to replay later: slowly, with narration. Press it, then Run agents: it stops by itself 2 s after the run ends.");
         _record.Click += (_, _) => ToggleRecording();
-        _replayMenu.Opening += (_, _) => BuildReplayMenu();
         _replay = Btn("Replay ▾", "ghost", "Play a recorded session back slowly, with narration that explains each moment: the bundled sample, or a session you recorded.");
-        _replay.Flyout = _replayMenu;
+        _replay.Click += (_, _) => OpenReplayMenu();
         _speedButtons = SpeedChoices.Select(v =>
         {
             var b = Btn(v == 0.25 ? "¼×" : v == 0.5 ? "½×" : "1×", "ghost",
@@ -347,24 +347,43 @@ public sealed class ObservatoryView : UserControl, IDisposable
         Refresh();
     }
 
-    void BuildReplayMenu()
+    /// <summary>
+    /// Replay ▾: a new menu each time, listing the sessions there are now, filled before it opens. (A menu filled in
+    /// its Opening event showed up empty: the list it draws is taken before Opening runs.)
+    /// </summary>
+    void OpenReplayMenu()
     {
-        _replayMenu.Items.Clear();
+        if (_replayMenu is { IsOpen: true } open) { open.Hide(); return; }
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach (var item in ReplayMenuItems()) menu.Items.Add(item);
+        menu.Closed += (_, _) => { if (ReferenceEquals(_replayMenu, menu)) _replayMenu = null; };
+        _replayMenu = menu;
+        menu.ShowAt(_replay);
+    }
+
+    /// <summary>What Replay ▾ lists: this session again (in a replay), the bundled sample, then the recordings, newest first.</summary>
+    public IReadOnlyList<string> ReplayChoices() =>
+        ReplayMenuItems().Select(i => i.Header as string ?? "").ToList();
+
+    List<MenuItem> ReplayMenuItems()
+    {
+        var items = new List<MenuItem>();
         if (Controller.Player?.Session.Path is { } current) Add("↻ This session again, from the start", current);
         var list = Controller.ListSessions(15);
         foreach (var s in list) Add(s.Label, s.Path);
         if (list.Count == 0)
-            _replayMenu.Items.Add(new MenuItem
+            items.Add(new MenuItem
             {
                 Header = Controller.SessionsFolder is null ? "No sessions: recording is off on this page" : "No sessions yet: press ● Record, then Run agents",
                 IsEnabled = false,
             });
+        return items;
 
         void Add(string header, string path)
         {
             var mi = new MenuItem { Header = header };
             mi.Click += (_, _) => Guard(() => StartReplayAsync(path, _speed), "play the session");
-            _replayMenu.Items.Add(mi);
+            items.Add(mi);
         }
     }
 
@@ -446,6 +465,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
     {
         _attached = false;
         _timer.Stop();
+        _replayMenu?.Hide();
         // Pause the poller and nvidia-smi; the backend and a running batch stay, so coming back resumes them.
         if (!_disposed) Controller.Suspend();
         base.OnDetachedFromVisualTree(e);

@@ -204,6 +204,7 @@ public sealed class CoachOverlay : Panel
     Rect? _shown;           // the frame as drawn (it glides toward the target)
     Point? _cardAt;         // the card as drawn
     bool _narration;
+    string[][] _keepClear = Array.Empty<string[]>(); // a narration card stays below these parts (the page's controls)
 
     /// <summary>Runs a stop's "do" (navigation, opening a Calculator step, running agents).</summary>
     public Func<string, Task>? Act { get; set; }
@@ -404,13 +405,18 @@ public sealed class CoachOverlay : Panel
 
     // ---- narration (Observe's cues)
 
-    /// <summary>Shows a narration cue next to its part; null hides it. A tour in progress wins: cues wait.</summary>
-    public void ShowCue(string? target, string title, string text, bool pause)
+    /// <summary>
+    /// Shows a narration cue next to its part; null hides it. A tour in progress wins: cues wait. The card stays below
+    /// <paramref name="keepClear"/> (each in turn, while the card still fits under it), so it never covers the buttons
+    /// the page is used with while it narrates.
+    /// </summary>
+    public void ShowCue(string? target, string title, string text, bool pause, IReadOnlyList<string>? keepClear = null)
     {
         if (_tour != null) return;
         if (target == null) { HideCue(silent: true); return; }
         _narration = true;
         _targets = new[] { target };
+        _keepClear = keepClear?.Select(n => new[] { n }).ToArray() ?? Array.Empty<string[]>();
         _place = "auto";
         _cache.Clear();
         _cardBody.Children.Clear();
@@ -468,9 +474,22 @@ public sealed class CoachOverlay : Panel
         _card.Measure(new Size(_card.Width + _card.Margin.Left, double.PositiveInfinity));
         // DesiredSize includes the margin that positions the card: take it out.
         var size = new Size(_card.Width, Math.Max(0, _card.DesiredSize.Height - _card.Margin.Top - _card.Margin.Bottom));
-        var want = Place(t, size, Bounds.Size, _place);
-        _cardAt = _cardAt is Point c ? new Point(c.X + (want.X - c.X) * 0.25, c.Y + (want.Y - c.Y) * 0.25) : want;
+        var area = CardArea(size);
+        var want = Place(t, size, area, _place);
+        // Glide, unless the card is in the space it keeps clear (the control row just grew a row): jump out of it.
+        _cardAt = _cardAt is Point c && c.Y >= area.Top ? new Point(c.X + (want.X - c.X) * 0.25, c.Y + (want.Y - c.Y) * 0.25) : want;
         _card.Margin = new Thickness(Math.Round(_cardAt.Value.X), Math.Round(_cardAt.Value.Y), 0, 0);
+    }
+
+    /// <summary>Where the card may go: the whole overlay, or for a narration card, the part below the parts it keeps clear.</summary>
+    Rect CardArea(Size card)
+    {
+        double top = 0;
+        if (_narration && _tour == null && _root != null)
+            foreach (var name in _keepClear)
+                if (TourTargets.Union(_root, this, name, _cache) is Rect k && k.Bottom > top && Bounds.Height - k.Bottom >= card.Height + 24)
+                    top = k.Bottom;
+        return new Rect(0, top, Bounds.Width, Math.Max(0, Bounds.Height - top));
     }
 
     static Rect Lerp(Rect a, Rect b, double k) => new(
@@ -478,22 +497,25 @@ public sealed class CoachOverlay : Panel
 
     /// <summary>Where the card goes: beside the part on the preferred side if it fits, else the first side that
     /// fits (below, above, right, left), else inside the part's lower right corner. Always inside the window.</summary>
-    public static Point Place(Rect part, Size card, Size window, string prefer = "auto")
+    public static Point Place(Rect part, Size card, Size window, string prefer = "auto") => Place(part, card, new Rect(window), prefer);
+
+    /// <summary>The same, inside <paramref name="area"/> (a narration card: below the page's controls).</summary>
+    public static Point Place(Rect part, Size card, Rect area, string prefer = "auto")
     {
         const double gap = 14, m = 12;
         double cx = part.X + part.Width / 2 - card.Width / 2, cy = part.Y + part.Height / 2 - card.Height / 2;
-        double ClampX(double x) => Math.Clamp(x, m, Math.Max(m, window.Width - card.Width - m));
-        double ClampY(double y) => Math.Clamp(y, m, Math.Max(m, window.Height - card.Height - m));
+        double ClampX(double x) => Math.Clamp(x, area.Left + m, Math.Max(area.Left + m, area.Right - card.Width - m));
+        double ClampY(double y) => Math.Clamp(y, area.Top + m, Math.Max(area.Top + m, area.Bottom - card.Height - m));
         var sides = new List<string> { "below", "above", "right", "left" };
         if (sides.Remove(prefer)) sides.Insert(0, prefer);
         foreach (var side in sides)
         {
             switch (side)
             {
-                case "below" when part.Bottom + gap + card.Height <= window.Height - m: return new(ClampX(cx), part.Bottom + gap);
-                case "above" when part.Top - gap - card.Height >= m: return new(ClampX(cx), part.Top - gap - card.Height);
-                case "right" when part.Right + gap + card.Width <= window.Width - m: return new(part.Right + gap, ClampY(cy));
-                case "left" when part.Left - gap - card.Width >= m: return new(part.Left - gap - card.Width, ClampY(cy));
+                case "below" when part.Bottom + gap + card.Height <= area.Bottom - m: return new(ClampX(cx), Math.Max(part.Bottom + gap, area.Top + m));
+                case "above" when part.Top - gap - card.Height >= area.Top + m: return new(ClampX(cx), part.Top - gap - card.Height);
+                case "right" when part.Right + gap + card.Width <= area.Right - m: return new(part.Right + gap, ClampY(cy));
+                case "left" when part.Left - gap - card.Width >= area.Left + m: return new(part.Left - gap - card.Width, ClampY(cy));
             }
         }
         return new(ClampX(part.Right - card.Width - 16), ClampY(part.Bottom - card.Height - 16));

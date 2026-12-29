@@ -1,0 +1,135 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using InferenceLabs.Observatory.Controls;
+using InferenceLabs.Observatory.Model;
+using Xunit;
+
+namespace InferenceLabs.Tests;
+
+/// <summary>
+/// Observe's header buttons, pressed with the mouse in the real window: Replay ▾ lists the sessions, and a narration
+/// card never sits on a button (it did on ● Record, Replay ▾ and Narrate in Live, so they couldn't be pressed).
+/// </summary>
+public class ObserveButtonTests
+{
+    static void Pump(int ms)
+    {
+        var until = DateTime.UtcNow.AddMilliseconds(ms);
+        while (DateTime.UtcNow < until)
+        {
+            Dispatcher.UIThread.RunJobs();
+            AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            Thread.Sleep(10);
+        }
+    }
+
+    static bool PumpUntil(Func<bool> cond, int ms)
+    {
+        var until = DateTime.UtcNow.AddMilliseconds(ms);
+        while (DateTime.UtcNow < until) { if (cond()) return true; Pump(20); }
+        return cond();
+    }
+
+    static (MainWindow w, ObservatoryView ov) OpenObserve(int width, int height)
+    {
+        var w = new MainWindow(new CliOptions { SnapshotPath = "unused.png", Lab = "observe", Width = width, Height = height }) { Width = width, Height = height };
+        w.Show();
+        Pump(400);
+        var ov = w.GetVisualDescendants().OfType<ObservatoryView>().Single();
+        Assert.True(PumpUntil(() => ov.Hub.Server.Connected, 20000), "the simulator didn't start");
+        return (w, ov);
+    }
+
+    static Button ButtonNamed(Visual root, string startsWith) =>
+        root.GetVisualDescendants().OfType<Button>().First(b => b.Content is string s && s.StartsWith(startsWith, StringComparison.Ordinal));
+
+    /// <summary>A mouse click in the middle of the control, so whatever is drawn on top of it gets it instead.</summary>
+    static void Click(Window w, Control c)
+    {
+        var p = c.TranslatePoint(new Point(c.Bounds.Width / 2, c.Bounds.Height / 2), w)!.Value;
+        w.MouseMove(p);
+        w.MouseDown(p, MouseButton.Left);
+        w.MouseUp(p, MouseButton.Left);
+        Pump(300);
+    }
+
+    [AvaloniaFact]
+    public void Replay_lists_the_sample_and_the_recordings_and_plays_the_one_picked()
+    {
+        using var tmp = new TempRuns();
+        string sessions = Path.Combine(tmp.Dir, "observe", "sessions");
+        Directory.CreateDirectory(sessions);
+        File.Copy(Path.Combine(Paths.Content, "observe", "sample-session.jsonl"), Path.Combine(sessions, "20261229-011437.jsonl"));
+        var (w, ov) = OpenObserve(1500, 1000);
+
+        Click(w, ButtonNamed(ov, "Replay"));
+        var menu = w.GetVisualDescendants().OfType<MenuFlyoutPresenter>().SingleOrDefault();
+        Assert.NotNull(menu);
+        var items = menu.GetVisualDescendants().OfType<MenuItem>().Where(m => m.IsEffectivelyVisible).ToList();
+        Assert.Equal(2, items.Count);                                        // the bundled sample, then the recording
+        Assert.StartsWith("Sample · ", items[0].Header as string);
+        Assert.Equal(ov.ReplayChoices(), items.Select(i => i.Header as string));
+        Assert.True(menu.Bounds.Width > 200, $"the menu is {menu.Bounds.Width} px wide");
+
+        Click(w, items[1]);
+        Assert.True(PumpUntil(() => ov.IsReplaying, 10000), "picking the recording didn't start its replay");
+        Assert.Equal(ObservatoryMode.Replay, ov.Hub.Server.Mode);
+
+        // In a replay the menu offers the session again, first.
+        Click(w, ButtonNamed(ov, "Replay"));
+        menu = w.GetVisualDescendants().OfType<MenuFlyoutPresenter>().Single();
+        Assert.StartsWith("↻ This session again", menu.GetVisualDescendants().OfType<MenuItem>().First().Header as string);
+        w.Close();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(1280, 720)]
+    [InlineData(1366, 768)]
+    [InlineData(1500, 1000)]
+    [InlineData(1920, 1040)]
+    public void A_narration_card_never_covers_a_button_of_the_control_row_or_the_road_strip(int width, int height)
+    {
+        using var tmp = new TempRuns();
+        var (w, ov) = OpenObserve(width, height);
+        Click(w, ButtonNamed(ov, "Narrate"));
+        Assert.True(ov.Narrate);
+        Click(w, ButtonNamed(ov, "● Record"));
+        Assert.True(ov.IsRecording);
+        ov.RunAgents(4);
+
+        var card = w.GetVisualDescendants().OfType<Border>().Single(b => b.GetValue(Ui.TourProperty) == "TourCoachCard");
+        var bar = w.GetVisualDescendants().OfType<Control>().Single(c => c.Name == ObserveRegions.ObserveBar);
+        var road = w.GetVisualDescendants().OfType<Control>().SingleOrDefault(c => c.Name == ObserveRegions.Road);
+        var cards = new HashSet<string>();
+        var covered = new List<string>();
+        for (int i = 0; i < 80; i++)
+        {
+            Pump(150);
+            if (!card.IsVisible || ov.CurrentCue is not { } cue) continue;
+            cards.Add(cue.Id);
+            string? Covering()
+            {
+                var cr = new Rect(card.TranslatePoint(default, w)!.Value, card.Bounds.Size);
+                foreach (var b in new[] { bar, road }.OfType<Control>().SelectMany(p => p.GetVisualDescendants().OfType<Button>()).Where(b => b.IsEffectivelyVisible))
+                    if (cr.Intersects(new Rect(b.TranslatePoint(default, w)!.Value, b.Bounds.Size)) && card.IsVisible) return $"{cue.Id} covers '{b.Content}'";
+                return null;
+            }
+            // The row can grow while a card shows (the recording's timer widens ■ Stop recording): the card moves
+            // off it on the next frame. Only a card that stays on a button keeps the click from it.
+            if (Covering() is not null) { Pump(80); if (Covering() is { } still) covered.Add(still); }
+        }
+        Assert.True(cards.Count >= 3, "too few cards showed: " + string.Join(", ", cards));
+        Assert.Empty(covered.Distinct());
+
+        // ■ Stop recording still takes a click while a card shows (the run saved itself already, or this saves it).
+        if (ov.IsRecording) Click(w, ButtonNamed(ov, "■ Stop recording"));
+        Assert.False(ov.IsRecording);
+        Assert.Single(Directory.GetFiles(Path.Combine(tmp.Dir, "observe", "sessions"), "*.jsonl"));
+        w.Close();
+    }
+}
