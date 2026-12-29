@@ -135,8 +135,11 @@ public sealed class ObservatoryHub
     volatile MetricsWindow? _window;
     volatile GpuSample? _gpu;
     volatile ExternalLoad _external = ExternalLoad.None;
-    volatile AiperfSnapshot? _aiperf;
-    volatile AiperfBase? _aiperfBase;
+    // AIPerf's latest reading and the comparison's starting point change together, under one lock: the feed's thread
+    // writes them, the metrics poll fills in the server's side, and the painter and narrator read both.
+    readonly object _aiperfLock = new();
+    AiperfSnapshot? _aiperf;
+    AiperfBase? _aiperfBase;
     volatile string _gpuStatus = "nvidia-smi not started";
     volatile string? _driverVersion, _lastTracePath;
     TimeSpan _toolPause;
@@ -224,25 +227,33 @@ public sealed class ObservatoryHub
     public ExternalLoad External => _external;
 
     /// <summary>The AIPerf run Observe is reading (or the simulator's AIPerf-like client), null when there is none.</summary>
-    public AiperfSnapshot? Aiperf => _aiperf;
+    public AiperfSnapshot? Aiperf { get { lock (_aiperfLock) return _aiperf; } }
 
-    // Both ends when Observe found the run: comparisons start there, so both cover the same requests. OurTokens: our
-    // agents' tokens then, to tell whether they shared the server in the comparison's window.
+    // Both ends when AIPerf started counting (its profiling phase, or when Observe found a run already in it): the
+    // comparison starts there, so both cover the same requests. During AIPerf's warmup the server counts requests that
+    // AIPerf doesn't, so there's no starting point yet. OurTokens: our agents' tokens then, to tell whether they shared
+    // the server in the comparison's window.
     sealed record AiperfBase(AiperfSnapshot Client, MetricsSnapshot? Server, long OurTokens);
 
     /// <summary>A new reading from AIPerf, or null when its run ended (or the feed stopped).</summary>
     public void OnAiperf(AiperfSnapshot? snapshot)
     {
         if (Blocked) return;
-        var prev = _aiperf;
-        if (snapshot is null)
+        lock (_aiperfLock)
         {
-            if (prev is null) return;
-            _aiperfBase = null;
+            var prev = _aiperf;
+            if (snapshot is null)
+            {
+                if (prev is null) return;
+                _aiperfBase = null;
+            }
+            else if (!snapshot.Profiling)
+                _aiperfBase = null;
+            else if (_aiperfBase is null || prev is null || prev.BenchmarkId != snapshot.BenchmarkId || prev.Port != snapshot.Port
+                     || prev.Simulated != snapshot.Simulated)
+                _aiperfBase = new AiperfBase(snapshot, _metrics, Interlocked.Read(ref _ourTokens));
+            _aiperf = snapshot;
         }
-        else if (prev is null || prev.BenchmarkId != snapshot.BenchmarkId || prev.Port != snapshot.Port || prev.Simulated != snapshot.Simulated)
-            _aiperfBase = new AiperfBase(snapshot, _metrics, Interlocked.Read(ref _ourTokens));
-        _aiperf = snapshot;
         _recorder?.Record(new AiperfEvent(Now, snapshot));
     }
 
@@ -252,8 +263,9 @@ public sealed class ObservatoryHub
     /// </summary>
     public AiperfComparison? CompareAiperf()
     {
-        var a = _aiperf;
-        var b = _aiperfBase;
+        AiperfSnapshot? a;
+        AiperfBase? b;
+        lock (_aiperfLock) { a = _aiperf; b = _aiperfBase; }
         var m = _metrics;
         if (a is null || b is null || !a.Benchmarks(_server.Model)) return null;
         var c0 = b.Client;
@@ -272,7 +284,10 @@ public sealed class ObservatoryHub
             serverTtft = MeanSince(m.Ttft, s0.Ttft) * 1000;
             serverItl = MeanSince(m.Itl, s0.Itl) * 1000;
             double ss = m.At - s0.At;
-            if (ss >= 1 && m.GenerationTokens is double g && s0.GenerationTokens is double g0) serverTok = Math.Max(0, g - g0) / ss;
+            // Tokens of the requests that finished, as AIPerf counts them: a closed loop finishes in waves, and a running
+            // count (generation_tokens_total) would run ahead of AIPerf between waves. Servers without the histogram: the count.
+            if (ss >= 1 && m.GenerationLength is { } gl && s0.GenerationLength is { } gl0) serverTok = Math.Max(0, gl.Sum - gl0.Sum) / ss;
+            else if (ss >= 1 && m.GenerationTokens is double g && s0.GenerationTokens is double g0) serverTok = Math.Max(0, g - g0) / ss;
             // Per finished request from vLLM's histogram; servers without it: counters, which run high while prompts are in flight.
             serverPrompt = MeanSince(m.PromptLength, s0.PromptLength);
             if (serverPrompt is null && m.PromptLength is null && m.PromptTokens is double p && s0.PromptTokens is double p0
@@ -286,6 +301,7 @@ public sealed class ObservatoryHub
             a.InputTokens.MeanSince(c0.InputTokens), serverPrompt)
         {
             AgentsShared = Interlocked.Read(ref _ourTokens) > b.OurTokens || InFlight > 0,
+            ClientRequests = Math.Max(0, a.Ttft.Count - c0.Ttft.Count),
         };
     }
 
@@ -450,7 +466,7 @@ public sealed class ObservatoryHub
     void ClearSeries()
     {
         _metrics = null; _window = null; _external = ExternalLoad.None; _externalPolls = 0;
-        _aiperf = null; _aiperfBase = null;
+        lock (_aiperfLock) { _aiperf = null; _aiperfBase = null; }
         LastTtftMean = null; LastTtftAt = null; LastTtftP50 = null; LastTtftP50Bucket = null;
         LastItlMean = null; LastItlAt = null; LastHitRate = null; LastHitAt = null;
         TokensPerSecond.Clear(); Running.Clear(); Waiting.Clear(); KvPercent.Clear(); TtftMeanMs.Clear(); PrefixHitPercent.Clear();
@@ -487,7 +503,7 @@ public sealed class ObservatoryHub
         var window = MetricsWindow.Between(prev, snapshot);
         _metrics = snapshot;
         // AIPerf was found before the server's first reading: the server's side starts now.
-        if (_aiperfBase is { Server: null } ab) _aiperfBase = ab with { Server = snapshot };
+        lock (_aiperfLock) if (_aiperfBase is { Server: null } ab) _aiperfBase = ab with { Server = snapshot };
         _window = window;
         double at = snapshot.At;
         if (window?.TtftMean is double t)

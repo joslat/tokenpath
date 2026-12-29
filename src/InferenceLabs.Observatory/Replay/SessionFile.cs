@@ -292,10 +292,12 @@ public static class SessionJson
         w.WriteString("id", Scrub.Text(s.BenchmarkId));
         if (s.Port != 0) w.WriteNumber("port", s.Port);
         if (s.Simulated) w.WriteBoolean("sim", true);
-        w.WriteString("model", Scrub.Text(s.Model));
+        // Scrubbed as the server's model is, so a model served from a folder still matches it in a replay.
+        w.WriteString("model", Scrub.Model(s.Model));
         Opt(w, "conc", s.Concurrency);
         Opt(w, "rate", s.RequestRate);
         if (s.State.Length > 0) w.WriteString("state", Scrub.Text(s.State));
+        if (s.Phase.Length > 0) w.WriteString("phase", Scrub.Text(s.Phase));
         Opt(w, "pct", s.Percent is double p ? Math.Round(p, 2) : null);
         w.WriteNumber("sent", s.Sent);
         w.WriteNumber("done", s.Completed);
@@ -337,6 +339,7 @@ public static class SessionJson
             Concurrency = Num(a, "conc") is double c ? (int)c : null,
             RequestRate = Num(a, "rate"),
             State = Str(a, "state") ?? "",
+            Phase = Str(a, "phase") ?? "",
             Percent = Num(a, "pct") is double p ? Math.Clamp(p, 0, 100) : null,
             Sent = (long)(Num(a, "sent") ?? 0),
             Completed = (long)(Num(a, "done") ?? 0),
@@ -369,6 +372,7 @@ public static class SessionJson
         Hist(w, "itl", m.Itl);
         Hist(w, "e2e", m.E2e);
         Hist(w, "prompt_len", m.PromptLength);
+        Hist(w, "gen_len", m.GenerationLength);
         Hist(w, "queue", m.QueueTime);
         if (m.NumGpuBlocks is int b) w.WriteNumber("blocks", b);
         if (m.BlockSize is int bs) w.WriteNumber("block_size", bs);
@@ -527,6 +531,7 @@ public static class SessionJson
             Itl = ReadHist(m, "itl"),
             E2e = ReadHist(m, "e2e"),
             PromptLength = ReadHist(m, "prompt_len"),
+            GenerationLength = ReadHist(m, "gen_len"),
             QueueTime = ReadHist(m, "queue"),
             NumGpuBlocks = Num(m, "blocks") is double b ? (int)b : null,
             BlockSize = Num(m, "block_size") is double bs ? (int)bs : null,

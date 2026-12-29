@@ -786,14 +786,16 @@ public sealed class ObservatoryPainter : IDisposable
         var parts = new List<string> { ap.Name };
         if (ap.Concurrency is int n) parts.Add(string.Create(Inv, $"concurrency {n}"));
         else if (ap.RequestRate is double rate) parts.Add(string.Create(Inv, $"{rate:0.#} requests/s"));
-        if (ap.Percent is double p) parts.Add(string.Create(Inv, $"{p:0} %"));
+        if (!ap.Profiling) parts.Add("warming up (not counted)");
+        else if (ap.Percent is double p) parts.Add(string.Create(Inv, $"{p:0} %"));
         if (ap.OutputTokensPerSecond is double t) parts.Add(string.Create(Inv, $"{t:#,0} tok/s"));
         if (ap.Errors > 0) parts.Add(string.Create(Inv, $"{ap.Errors} error{(ap.Errors == 1 ? "" : "s")}"));
         return string.Join(" · ", parts);
     }
 
     static string AiperfBrief(AiperfSnapshot ap) =>
-        ap.Name + (ap.Concurrency is int n ? string.Create(Inv, $" · c{n}") : "") + (ap.Percent is double p ? string.Create(Inv, $" · {p:0} %") : "");
+        ap.Name + (ap.Concurrency is int n ? string.Create(Inv, $" · c{n}") : "")
+        + (!ap.Profiling ? " · warmup" : ap.Percent is double p ? string.Create(Inv, $" · {p:0} %") : "");
 
     /// <summary>
     /// The same requests from both ends, since Observe found the run: AIPerf's TTFT, ITL, throughput and prompt length
@@ -835,6 +837,8 @@ public sealed class ObservatoryPainter : IDisposable
         else if (cmp.PromptGap is double pg && Math.Abs(pg) >= 3)
             insight = FirstFit(w, _fTiny, string.Create(Inv, $"The server counts {pg:+0;-0} prompt tokens per request: the chat template's role markers, or a tokenizer that isn't the model's."),
                 string.Create(Inv, $"Server counts {pg:+0;-0} prompt tokens: chat template or tokenizer."));
+        else if (cmp.ClientRequests < 2 * Math.Max(1, ap.Concurrency ?? 1))
+            insight = "Waiting for more requests to finish on both sides: a few rounds, so both means cover the same requests…";
         else if (ap.Simulated && cmp.Seconds >= 5)
             insight = FirstFit(w, _fTiny, "The simulator has no network, so both views agree. On a real server AIPerf's TTFT is higher: network, HTTP, API server.",
                 "No network in the simulator: both views agree.");

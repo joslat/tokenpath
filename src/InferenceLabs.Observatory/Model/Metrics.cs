@@ -82,6 +82,9 @@ public sealed record MetricsSnapshot
     /// <summary>Prompt tokens per finished request (vllm:request_prompt_tokens): exact, unlike prompt tokens ÷ requests,
     /// which counts a prompt when its prefill runs but its request only when it ends.</summary>
     public Histogram? PromptLength { get; init; }
+    /// <summary>Generated tokens per finished request (vllm:request_generation_tokens), counted when the request ends: the
+    /// moment a client such as AIPerf counts them too, unlike generation_tokens_total, which grows token by token.</summary>
+    public Histogram? GenerationLength { get; init; }
 
     /// <summary>From vllm:cache_config_info's labels.</summary>
     public int? NumGpuBlocks { get; init; }

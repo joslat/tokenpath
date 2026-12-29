@@ -73,6 +73,84 @@ public class AiperfFeedTests
         Assert.True(s.Benchmarks("qwen3-0.6b"));
         Assert.False(s.Benchmarks("Qwen/Qwen3-1.7B"));
         Assert.False(s.Benchmarks(""));
+        // Weights from a folder match their id's last part; two organisations' ids never match each other.
+        Assert.True(new AiperfSnapshot { Model = "/home/me/models/Qwen3-0.6B" }.Benchmarks("Qwen/Qwen3-0.6B"));
+        Assert.False(new AiperfSnapshot { Model = "meta/llama-3.1-8b-instruct" }.Benchmarks("meta-llama/Llama-3.1-8B-Instruct"));
+    }
+
+    /// <summary>AIPerf's /api/progress during its warmup: only a warmup phase, 60 % through its 32 requests.</summary>
+    static string WarmupProgress() =>
+        "{\"phases\":{\"warmup\":{\"phase\":\"warmup\",\"phase_kind\":\"warmup\",\"start_ns\":1000000000,\"last_update_ns\":3000000000," +
+        "\"total_expected_requests\":32,\"requests_sent\":24,\"requests_completed\":19,\"request_errors\":0}},\"system_state\":\"profiling\"}";
+
+    [Fact]
+    public void A_run_in_its_warmup_isnt_counted_and_the_comparison_starts_with_profiling()
+    {
+        var warm = AiperfFeed.Parse("{\"aiperf_version\":\"0.15.0\",\"benchmark_id\":\"b1\",\"model\":[\"Qwen/Qwen3-0.6B\"],\"concurrency\":4,\"metrics\":{}}",
+            WarmupProgress(), 10, 9300)!;
+        Assert.Equal("warmup", warm.Phase);
+        Assert.False(warm.Profiling);
+        Assert.Null(warm.Percent);                  // the warmup's 60 % isn't the run's
+        Assert.Equal(0, warm.Completed);
+        Assert.Equal("profiling", AiperfFeed.Parse(Fixture("metrics.json"), Fixture("progress.json"), 0, 9300)!.Phase);
+
+        var hub = new ObservatoryHub();
+        hub.Server = new ServerInfo { Mode = ObservatoryMode.Live, Model = "Qwen/Qwen3-0.6B", Connected = true };
+        hub.OnMetrics(Server(10, ttftSum: 0, ttftCount: 0, gen: 0, prompt: 0, done: 0));
+        hub.OnAiperf(warm with { BenchmarkId = "b1" });
+        Assert.NotNull(hub.Aiperf);
+        Assert.Null(hub.CompareAiperf());          // warming up: nothing to compare yet
+        // The warmup's 32 requests at 500 ms TTFT reach the server only.
+        hub.OnMetrics(Server(14, ttftSum: 32 * 0.5, ttftCount: 32, gen: 32 * 256, prompt: 32 * 200, done: 32));
+        hub.OnAiperf(Client(14, 0, 0, 0, 0) with { Phase = "profiling" });
+        hub.OnMetrics(Server(34, ttftSum: 32 * 0.5 + 80 * 0.050, ttftCount: 112, gen: 32 * 256 + 8_000, prompt: 32 * 200 + 80 * 200, done: 112));
+        hub.OnAiperf(Client(34, 80 * 54, 80, 8_000, 80 * 200) with { Phase = "profiling" });
+        var cmp = hub.CompareAiperf()!;
+        Assert.Equal(20, cmp.Seconds, 3);
+        Assert.Equal(50, cmp.ServerTtftMs!.Value, 3);   // the warmup's 500 ms requests are left out
+        Assert.Equal(400, cmp.ServerTokensPerSecond!.Value, 3);
+        Assert.Equal(0, cmp.TokensGapPercent!.Value, 3);
+        Assert.Equal(80, cmp.ClientRequests);
+    }
+
+    [Fact]
+    public void The_server_counts_tokens_when_requests_finish_as_AIPerf_does()
+    {
+        // A closed loop at concurrency 8, 1,000 tokens each: AIPerf and the server's histogram both count a request's
+        // tokens when it ends. Halfway through a wave the running count is 4,000 tokens ahead; the histogram isn't.
+        static Histogram Gen(double requests) => new([1000, double.PositiveInfinity], [requests, requests], requests * 1000, requests);
+        var hub = new ObservatoryHub();
+        hub.Server = new ServerInfo { Mode = ObservatoryMode.Live, Model = "Qwen/Qwen3-0.6B", Connected = true };
+        hub.OnMetrics(Server(0, 0, 0, gen: 0, prompt: 0, done: 0) with { GenerationLength = Gen(0) });
+        hub.OnAiperf(Client(0, 0, 0, 0, 0));
+        hub.OnMetrics(Server(20, 16 * 0.05, 16, gen: 16_000 + 4_000, prompt: 0, done: 16) with { GenerationLength = Gen(16) });
+        hub.OnAiperf(Client(20, 16 * 50, 16, 16_000, 0));
+        var cmp = hub.CompareAiperf()!;
+        Assert.Equal(800, cmp.ServerTokensPerSecond!.Value, 3);
+        Assert.Equal(0, cmp.TokensGapPercent!.Value, 3);
+    }
+
+    [Fact]
+    public void The_TTFT_card_stays_quiet_in_the_simulator_and_until_a_few_rounds_have_finished()
+    {
+        var narrator = new Narrator(NarrationScript.Load(Path.Combine(NarrationTests.ContentFolder(), "narration.json")));
+        ObservatoryHub Hub(ObservatoryMode mode, double requests)
+        {
+            var hub = new ObservatoryHub();
+            hub.Server = new ServerInfo { Mode = mode, Model = "Qwen/Qwen3-0.6B", Connected = true };
+            hub.OnMetrics(Server(0, 0, 0, 0, 0, 0));
+            hub.OnAiperf(Client(0, 0, 0, 0, 0) with { Simulated = mode == ObservatoryMode.Simulated });
+            // AIPerf sees 5 ms more TTFT than the server, over 30 s.
+            hub.OnMetrics(Server(30, requests * 0.050, requests, requests * 100, requests * 200, requests));
+            hub.OnAiperf(Client(30, requests * 55, requests, requests * 100, requests * 200) with { Simulated = mode == ObservatoryMode.Simulated });
+            return hub;
+        }
+        List<string> Fired(ObservatoryHub hub) => narrator.Evaluate(hub).Select(q => q.Id).ToList();
+        Assert.Contains("aiperf-ttft", Fired(Hub(ObservatoryMode.Live, 40)));
+        narrator = new Narrator(NarrationScript.Load(Path.Combine(NarrationTests.ContentFolder(), "narration.json")));
+        Assert.DoesNotContain("aiperf-ttft", Fired(Hub(ObservatoryMode.Simulated, 40)));   // no network to blame
+        narrator = new Narrator(NarrationScript.Load(Path.Combine(NarrationTests.ContentFolder(), "narration.json")));
+        Assert.DoesNotContain("aiperf-ttft", Fired(Hub(ObservatoryMode.Live, 6)));        // fewer than 2 rounds of 4
     }
 
     static MetricsSnapshot Server(double at, double ttftSum, double ttftCount, double gen, double prompt, double done) => new()
@@ -255,6 +333,24 @@ public class AiperfFeedTests
         for (int i = 0; i < AiperfFeed.MissesToEnd; i++) await feed.PollOnceAsync(ct);
         Assert.Null(feed.Port);
         Assert.Null(hub.Aiperf);
+    }
+
+    [Fact]
+    public async Task Of_two_runs_the_feed_reads_the_one_that_benchmarks_this_server()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        int first = FreePortBlock(4);
+        var hub = new ObservatoryHub();
+        hub.Server = new ServerInfo { Mode = ObservatoryMode.Live, Model = "mock-llm", Connected = true };
+        using var feed = new AiperfFeed(hub, TimeSpan.FromMilliseconds(50), first, 4);
+        var other = new FakeAiperf(first) { Metrics = Fixture("metrics.json").Replace("mock-llm", "meta/llama-3.1-8b-instruct") };
+        var ours = new FakeAiperf(first + 3) { Metrics = Fixture("metrics.json") };
+        try
+        {
+            for (int i = 0; i < 6 && feed.Port is null; i++) await feed.PollOnceAsync(ct);
+            Assert.Equal(first + 3, feed.Port);
+        }
+        finally { other.Dispose(); ours.Dispose(); }
     }
 
     [Fact]

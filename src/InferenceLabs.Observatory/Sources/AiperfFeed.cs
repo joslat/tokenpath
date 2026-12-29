@@ -112,24 +112,29 @@ public sealed class AiperfFeed : IDisposable
         _hub.OnAiperf(snap);
     }
 
+    /// <summary>The run to read: of the AIPerf runs answering, the lowest port whose run benchmarks this server's model,
+    /// else the lowest port (shown as "benchmarking another server").</summary>
     async Task<int?> FindAsync(CancellationToken ct)
     {
-        var probes = Enumerable.Range(_first, _count).Select(async p => await IsAiperfAsync(p, ct).ConfigureAwait(false) ? p : (int?)null);
-        foreach (var p in await Task.WhenAll(probes).ConfigureAwait(false))
-            if (p is not null) return p;
-        return null;
+        var probes = Enumerable.Range(_first, _count).Select(async p => (Port: p, Run: await ProbeAsync(p, ct).ConfigureAwait(false)));
+        var runs = (await Task.WhenAll(probes).ConfigureAwait(false)).Where(r => r.Run is not null).ToList();
+        if (runs.Count == 0) return null;
+        var model = _hub.Server.Model;
+        foreach (var r in runs)
+            if (r.Run!.Benchmarks(model)) return r.Port;
+        return runs[0].Port;
     }
 
-    async Task<bool> IsAiperfAsync(int port, CancellationToken ct)
+    async Task<AiperfSnapshot?> ProbeAsync(int port, CancellationToken ct)
     {
         try
         {
             using var r = await _http.GetAsync(Url(port, "/api/metrics"), ct).ConfigureAwait(false);
-            if (!r.IsSuccessStatusCode) return false;
+            if (!r.IsSuccessStatusCode) return null;
             var body = await r.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            return body.Contains("\"aiperf_version\"", StringComparison.Ordinal);
+            return body.Contains("\"aiperf_version\"", StringComparison.Ordinal) ? Parse(body, null, 0, port) : null;
         }
-        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return false; }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested) { return null; }
     }
 
     static string Url(int port, string path) => "http://127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture) + path;
@@ -194,16 +199,19 @@ public sealed class AiperfFeed : IDisposable
             if (root.ValueKind != JsonValueKind.Object) return snap;
             string state = Str(root, "system_state") ?? "";
             if (!root.TryGetProperty("phases", out var phases) || phases.ValueKind != JsonValueKind.Object) return snap with { State = state };
-            // The profiling phase when there is one (a warmup phase may run first), else the latest to start.
+            // Only the profiling phase counts. Before it, AIPerf warms the server up: the server counts those requests,
+            // AIPerf's metrics don't, so the run is "warmup" and its progress and counts stay empty.
             JsonElement? phase = null;
+            string other = "";
             double latest = double.MinValue;
             foreach (var p in phases.EnumerateObject())
             {
                 if (p.Value.ValueKind != JsonValueKind.Object) continue;
                 if (Str(p.Value, "phase_kind") == "profiling" || p.Name == "profiling") { phase = p.Value; break; }
-                if ((Num(p.Value, "start_ns") ?? 0) > latest) { latest = Num(p.Value, "start_ns") ?? 0; phase = p.Value; }
+                if ((Num(p.Value, "start_ns") ?? 0) > latest) { latest = Num(p.Value, "start_ns") ?? 0; other = Str(p.Value, "phase_kind") ?? p.Name; }
             }
-            if (phase is not { } ph) return snap with { State = state };
+            if (phase is not { } ph)
+                return snap with { State = state, Phase = other.Length > 0 ? other : "warmup", Completed = 0 };
             double? pct = null;
             if (Num(ph, "expected_duration_sec") is > 0 and double dur && Num(ph, "start_ns") is double s0 && Num(ph, "last_update_ns") is double s1)
                 pct = (s1 - s0) / 1e9 / dur * 100;
@@ -212,6 +220,7 @@ public sealed class AiperfFeed : IDisposable
             return snap with
             {
                 State = state,
+                Phase = "profiling",
                 Percent = pct is double v ? Math.Clamp(v, 0, 100) : null,
                 Sent = (long)(Num(ph, "requests_sent") ?? 0),
                 Completed = Math.Max(snap.Completed, (long)(Num(ph, "requests_completed") ?? 0)),

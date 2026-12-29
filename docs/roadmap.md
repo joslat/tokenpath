@@ -125,10 +125,12 @@ numbers into Observe, next to the server's and the GPU's. In stages, the first t
   - The anonymous "other client" becomes "AIPerf · concurrency 8 · 62 %".
   - A small panel puts the client's view beside the server's:
     - TTFT and ITL from AIPerf against vLLM's own histograms;
-    - AIPerf's throughput against `generation_tokens_total`;
+    - AIPerf's throughput against the tokens of the requests the server finished (`request_generation_tokens`);
     - AIPerf's token counts against the server's.
 
-    The gaps are network, queueing, streaming and tokenizer differences. When your agents share the server in the
+    The gaps are the network, HTTP and the API server's work before the engine (the server's own TTFT already includes
+    its queue), and tokenizer differences. The comparison starts when AIPerf's profiling phase does, because the server
+    also counts the warmup requests that AIPerf doesn't. When your agents share the server in the
     window, the panel says the server's means mix them in, instead of naming a cause.
   - It's recorded in sessions, so a replay shows it, and Simulated mode's **Other client** reports like AIPerf.
   - Narration cards explain each gap when it appears.

@@ -109,6 +109,7 @@ public sealed class Narrator
         _values["aiperf_conc"] = ap?.Concurrency ?? double.NaN;
         _values["aiperf_pct"] = ap?.Percent ?? double.NaN;
         _values["aiperf_secs"] = cmp?.Seconds ?? double.NaN;
+        _values["aiperf_rounds"] = cmp is null ? double.NaN : cmp.ClientRequests / Math.Max(1, ap?.Concurrency ?? 1);
         _values["aiperf_ttft_ms"] = cmp?.ClientTtftMs ?? double.NaN;
         _values["server_ttft_ms"] = cmp?.ServerTtftMs ?? double.NaN;
         _values["ttft_gap_ms"] = cmp?.TtftGapMs ?? double.NaN;

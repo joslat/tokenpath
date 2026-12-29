@@ -208,6 +208,7 @@ public static class VllmMetrics
             E2e = Hist("e2e_request_latency_seconds"),
             QueueTime = Hist("request_queue_time_seconds"),
             PromptLength = Hist("request_prompt_tokens"),
+            GenerationLength = Hist("request_generation_tokens"),
             NumGpuBlocks = blocks,
             BlockSize = blockSize,
             Found = found,
@@ -221,6 +222,6 @@ public static class VllmMetrics
         "vllm:prompt_tokens_total", "vllm:generation_tokens_total", "vllm:prefix_cache_queries_total", "vllm:prefix_cache_hits_total",
         "vllm:num_preemptions_total", "vllm:request_success_total", "vllm:time_to_first_token_seconds",
         "vllm:inter_token_latency_seconds (older: vllm:time_per_output_token_seconds)", "vllm:e2e_request_latency_seconds",
-        "vllm:request_queue_time_seconds", "vllm:request_prompt_tokens", "vllm:cache_config_info{num_gpu_blocks,block_size}",
+        "vllm:request_queue_time_seconds", "vllm:request_prompt_tokens", "vllm:request_generation_tokens", "vllm:cache_config_info{num_gpu_blocks,block_size}",
     ];
 }

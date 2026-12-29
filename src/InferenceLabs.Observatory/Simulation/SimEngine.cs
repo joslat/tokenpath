@@ -180,7 +180,7 @@ public sealed class SimEngine
     Step? _step;
 
     readonly SimHistogram _ttft = new(TtftBuckets), _itl = new(ItlBuckets), _e2e = new(LatencyBuckets), _queue = new(LatencyBuckets),
-        _promptLen = new(PromptBuckets);
+        _promptLen = new(PromptBuckets), _genLen = new(PromptBuckets);
     double _promptTokens, _generationTokens, _prefixQueries, _prefixHits, _preemptions;
     readonly Dictionary<string, double> _success = new() { ["stop"] = 0, ["length"] = 0, ["abort"] = 0 };
 
@@ -389,7 +389,7 @@ public sealed class SimEngine
         r.FinishReason = reason;
         r.FinishedAt = at;
         _success[reason] = _success.GetValueOrDefault(reason) + 1;
-        if (reason != "abort") { _e2e.Observe(at - r.ArrivedAt); _promptLen.Observe(r.PromptTokens); }
+        if (reason != "abort") { _e2e.Observe(at - r.ArrivedAt); _promptLen.Observe(r.PromptTokens); _genLen.Observe(r.Generated); }
         r.Sink.OnFinished(r, reason, at);
     }
 
@@ -547,6 +547,7 @@ public sealed class SimEngine
         _e2e.Render(sb, "e2e_request_latency_seconds", "Histogram of e2e request latency in seconds.", L);
         _queue.Render(sb, "request_queue_time_seconds", "Histogram of time spent in WAITING phase for request.", L);
         _promptLen.Render(sb, "request_prompt_tokens", "Number of prefill tokens processed.", L);
+        _genLen.Render(sb, "request_generation_tokens", "Number of generation tokens processed.", L);
         sb.Append("# HELP vllm:cache_config_info Information of the LLMEngine CacheConfig\n# TYPE vllm:cache_config_info gauge\n");
         sb.Append("vllm:cache_config_info{block_size=\"").Append(Spec.BlockSize).Append("\",cache_dtype=\"auto\",enable_prefix_caching=\"")
           .Append(Spec.PrefixCaching ? "True" : "False").Append("\",engine=\"0\",num_gpu_blocks=\"").Append(TotalBlocks).Append("\"} 1.0\n");

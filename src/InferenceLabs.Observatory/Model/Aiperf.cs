@@ -33,6 +33,13 @@ public sealed record AiperfSnapshot
     public double? RequestRate { get; init; }
     /// <summary>AIPerf's state: "profiling" while it measures; others while it starts or exports.</summary>
     public string State { get; init; } = "";
+    /// <summary>
+    /// The phase AIPerf is in: "warmup" (requests the server sees but AIPerf doesn't count), "profiling", or "" when it
+    /// didn't say (no /api/progress answer, or the simulator).
+    /// </summary>
+    public string Phase { get; init; } = "";
+    /// <summary>True once AIPerf counts what it sends: only then do its numbers and the server's cover the same requests.</summary>
+    public bool Profiling => Simulated || Phase is "" or "profiling";
     /// <summary>How far the run is (0–100), from its duration or its request count; null when it has neither.</summary>
     public double? Percent { get; init; }
     public long Sent { get; init; }
@@ -51,13 +58,18 @@ public sealed record AiperfSnapshot
     /// <summary>"AIPerf" or "simulated AIPerf".</summary>
     public string Name => Simulated ? "simulated AIPerf" : "AIPerf";
 
-    /// <summary>True when this run benchmarks a server serving <paramref name="model"/> (names compared loosely).</summary>
+    /// <summary>
+    /// True when this run benchmarks a server serving <paramref name="model"/>: the same name, or the same last part
+    /// when one side is a bare name or a local path (a served name such as "Qwen3-0.6B", or weights from a folder).
+    /// Two different organisations' ids (meta/llama-3.1-8b-instruct, meta-llama/Llama-3.1-8B-Instruct) don't match.
+    /// </summary>
     public bool Benchmarks(string? model)
     {
         if (string.IsNullOrWhiteSpace(model) || string.IsNullOrWhiteSpace(Model)) return false;
-        static string Tail(string m) => m[(m.LastIndexOf('/') + 1)..];
-        return string.Equals(Model, model, StringComparison.OrdinalIgnoreCase)
-            || string.Equals(Tail(Model), Tail(model), StringComparison.OrdinalIgnoreCase);
+        if (string.Equals(Model, model, StringComparison.OrdinalIgnoreCase)) return true;
+        static string Tail(string m) => m.TrimEnd('/')[(m.TrimEnd('/').LastIndexOf('/') + 1)..];
+        static bool Loose(string m) => !m.Contains('/') || m.StartsWith('/') || m.StartsWith('.') || m.StartsWith('~') || m.Contains('\\');
+        return (Loose(Model) || Loose(model)) && string.Equals(Tail(Model), Tail(model), StringComparison.OrdinalIgnoreCase);
     }
 }
 
@@ -73,6 +85,8 @@ public sealed record AiperfComparison(
     double? ClientTokensPerSecond, double? ServerTokensPerSecond,
     double? ClientPromptTokens, double? ServerPromptTokens)
 {
+    /// <summary>Requests AIPerf finished in the window (its TTFT count): too few, and the two sides' means cover different requests.</summary>
+    public double ClientRequests { get; init; }
     /// <summary>
     /// Observe's own agents used the server in this window too, so the server's means mix their requests with AIPerf's:
     /// only the throughput gap still means something.

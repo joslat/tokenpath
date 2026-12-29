@@ -339,3 +339,24 @@ KV pressure showed the free-blocks line every time. 4 medium and 7 low, all fixe
 | R4-10 | low | Saving the same card on the same day replaced the file silently. | The status says it replaced it. |
 | R4-11 | low | The script rewrote the README with LF on a Windows checkout; a test wrote into the repo's own `community/results`. | Line endings kept; the test saves into a temp folder. |
 
+### Review round 5: the round-4 fixes, AIPerf beside the server
+
+The reviewer confirmed the round-4 fixes, then ran a real AIPerf 0.15 against Lab 1's mock server and read its live API
+from Windows, warmup and a two-level sweep included. 1 high, 2 medium and 5 low; all but one low fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R5-1 | high | The comparison started during AIPerf's warmup. The server counted the warmup's requests, AIPerf didn't, so the token gap read +150–200 % and the "Someone else is here" card blamed another client that wasn't there. The progress shown was the warmup's. | AIPerf's phase is read from `/api/progress`. While it warms up the client layer says *warming up (not counted)* and there is no comparison; it starts on the first reading in the profiling phase, on both sides. |
+| R5-2 | medium | AIPerf counts a request's tokens when it ends; the server's tokens/s came from `generation_tokens_total`, which grows token by token. A closed loop finishes in waves, so the gap swung 0–94 % with AIPerf alone and the share card fired. | The server's side counts the tokens of finished requests too, from vLLM's `request_generation_tokens` histogram (now in the simulator and in recordings). Servers without it fall back to the count. The share card and the panel also wait for two rounds of requests. |
+| R5-3 | medium | The "Two clocks" TTFT card fired in Simulated, blaming the network the simulator doesn't have, after too few requests for the two means to cover the same ones. | Off in Simulated, and only after two rounds (requests finished ÷ concurrency ≥ 2). |
+| R5-4 | low | With two AIPerf runs, the lowest port won even when it benchmarked another server. | The run whose model matches the server's is read first. |
+| R5-5 | low | Matching names by their last part took `meta/llama-3.1-8b-instruct` for `meta-llama/Llama-3.1-8B-Instruct`. | Last parts are compared only when one side is a bare name or a local path. |
+| R5-6 | low | The run and its starting point were two separate fields, read and written from three threads. | One lock around both. |
+| R5-7 | low | A recording scrubbed AIPerf's model as text and the server's as a model, so a model served from a folder didn't match in a replay. | Both scrubbed as a model. |
+| R5-8 | low | The roadmap called queueing one of the client–server gaps; the server's own TTFT already includes its queue. | It names the network, HTTP and the API server's work. |
+| R5-9 | low (open) | A recording started mid-run doesn't keep where the live comparison started, so its replay compares from the recording's start. | The panel says how many seconds it covers. |
+
+The FP8 KV cache experiment for the next lab also turned up two vLLM 0.19.1 limits on an RTX 3070: FP8 weights
+quantized at load time (`--quantization fp8`) load and run but produce garbage text, and an FP8 KV cache doesn't start
+(FlashInfer needs the CUDA compiler; Triton accepts only E4M3, which Ampere can't run).
+

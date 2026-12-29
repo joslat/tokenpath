@@ -40,7 +40,9 @@ A real run: 16 agents against vLLM on an RTX 3070, recorded with **● Record** 
 
 When AIPerf benchmarks the server you're watching, Observe names it in the client layer ("AIPerf · concurrency 8 ·
 62 %") and the panel at the bottom left becomes **Two views of the same requests**: AIPerf's TTFT, ITL, tokens/s and
-prompt tokens beside the server's own, over the same seconds. The differences teach:
+prompt tokens beside the server's own, over the same seconds. The comparison starts when AIPerf starts counting:
+during its warmup the client layer says *warming up (not counted)*, because the server sees those requests and AIPerf
+doesn't. The differences teach:
 
 - **TTFT higher at the client:** the network, HTTP, the chat template and tokenizing, before the engine sees the request.
 - **The server generates more than AIPerf receives:** another client shares it, such as your agents.
