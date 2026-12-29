@@ -7,7 +7,8 @@ An agent on the left, the server it calls on the right: requests go down, tokens
 1. **Live or simulated:** the endpoint, and 1, 4 or 16 agents. With no server it runs a model of one, and says SIMULATED.
    **on RTX 3070 ▾** picks the card it models: the 3070 as the labs measured it, an L40S, A100, H100, H200 or B200 from
    `content/gpus/`, an imaginary card, or one you design with three sliders (**Design an imaginary card…**), which
-   predicts what you'll see before it runs. Only the card changes. On an H100, a 0.6B model reads its weights in
+   predicts what you'll see before it runs. Only the card changes, with vLLM's scheduler limits for it (1,024
+   sequences on a card of 70 GiB or more). On an H100, a 0.6B model reads its weights in
    0.36 ms, so the fixed ~1 ms per step becomes most of each token: a bigger card helps a small model less than its
    bandwidth suggests.
    **Scenario ▾** runs a classic situation on that card, after a card that says what to watch: KV cache pressure and

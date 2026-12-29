@@ -51,7 +51,7 @@ public sealed class ImaginaryCardPanel : Border
             Children =
             {
                 Text("Design an imaginary card", Palette.G, 15, FontWeight.SemiBold),
-                Text("Only the card changes. The model (Qwen3-0.6B), the scheduler and the fixed cost per step stay the RTX 3070's, so you see what the hardware alone buys.", Palette.Soft, 12.5),
+                Text("Only the card changes. The model (Qwen3-0.6B) and the fixed cost per step stay the RTX 3070's, so you see what the hardware alone buys; the scheduler takes vLLM's limits for the card's memory.", Palette.Soft, 12.5),
                 Row("Memory bandwidth", _bw, _bwText, "How fast the weights and the KV cache are read: it sets the pace of each decode step."),
                 Row("Memory", _mem, _memText, "Holds the weights and the KV cache: more of it, more users before vLLM queues or preempts."),
                 Row("Dense BF16 compute", _tf, _tfText, "Tensor throughput: it sets how fast prompts are read (prefill), so TTFT."),

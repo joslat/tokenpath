@@ -48,9 +48,10 @@ public sealed record SimSpec
     public const double ServerMemoryUtilization = 0.9;
 
     /// <summary>
-    /// The same replica on another card. Only the card changes: the model, the scheduler's limits and the fixed cost
-    /// per step stay the ones measured on the RTX 3070 (a server outside WSL may pay less of the latter).
+    /// The same replica on another card. The model and the fixed cost per step stay the ones measured on the RTX 3070
+    /// (a server outside WSL may pay less of the latter).
     /// <list type="bullet">
+    /// <item>the scheduler's limits are vLLM's defaults for the card (<see cref="VllmSchedulerDefaults"/>);</item>
     /// <item>bandwidth, memory and power are the card's;</item>
     /// <item>on a server card, the KV cache gets what vLLM's default 90% of memory leaves after weights, activations
     /// and the CUDA context; on a desktop card, the 3070's measured KV cache (the labs give vLLM free memory less
@@ -58,6 +59,14 @@ public sealed record SimSpec
     /// <item>prefill and the per-sequence compute scale with the dense BF16 rate (with bandwidth when it isn't known).</item>
     /// </list>
     /// </summary>
+    /// <summary>
+    /// vLLM's default scheduler limits for its API server on a GPU (vLLM 0.19, EngineArgs.get_batch_defaults): 70 GiB or
+    /// more and not an A100 gets 1,024 sequences and an 8,192-token budget per step; every other GPU 256 and 2,048 (a
+    /// larger budget slowed the A100 down, vLLM PR #17885).
+    /// </summary>
+    public static (int MaxNumSeqs, int MaxBatchedTokens) VllmSchedulerDefaults(string gpuName, double memoryGib) =>
+        memoryGib >= 70 && !gpuName.Contains("a100", StringComparison.OrdinalIgnoreCase) ? (1024, 8192) : (256, 2048);
+
     public static SimSpec ForCard(string gpuName, double bandwidthGbs, double memoryGb, double powerW = 0, double bf16Tflops = 0,
         bool desktop = false, bool imaginary = false)
     {
@@ -70,8 +79,11 @@ public sealed record SimSpec
         int kvTokens = Math.Max(b.BlockSize * 64, (int)Math.Min(int.MaxValue / 2, kvBytes / b.KvBytesPerToken) / b.BlockSize * b.BlockSize);
         double compute = bf16Tflops > 0 ? bf16Tflops / BaselineBf16Tflops : bandwidthGbs * 1e9 / b.BandwidthBytesPerSecond;
         double power = powerW > 0 ? powerW : b.PowerLimitW;
+        var (seqs, budget) = VllmSchedulerDefaults(gpuName, memoryGb);
         return b with
         {
+            MaxNumSeqs = seqs,
+            MaxBatchedTokens = budget,
             GpuName = gpuName,
             BandwidthBytesPerSecond = bandwidthGbs * 1e9,
             GpuMemoryBytes = memory,
@@ -100,7 +112,7 @@ public sealed record SimSpec
     /// <summary>The share of a one-user decode step spent reading the weights (the rest is the fixed cost).</summary>
     public double WeightsShare => WeightsReadSeconds / (WeightsReadSeconds + FixedStepSeconds);
     public string Describe() => string.Create(CultureInfo.InvariantCulture,
-        $"{WeightsBytes / 1e9:0.0} GB weights ÷ {BandwidthBytesPerSecond / 1e9:0} GB/s = {WeightsReadSeconds * 1000:0.0} ms per step + {FixedStepSeconds * 1000:0.00} ms fixed; prefill {PrefillTokensPerSecond:#,0} tok/s; KV {KvBlocks * BlockSize:#,0} tokens");
+        $"{WeightsBytes / 1e9:0.0} GB weights ÷ {BandwidthBytesPerSecond / 1e9:0} GB/s = {WeightsReadSeconds * 1000:0.0} ms per step + {FixedStepSeconds * 1000:0.00} ms fixed; prefill {PrefillTokensPerSecond:#,0} tok/s; KV {KvBlocks * BlockSize:#,0} tokens; up to {MaxNumSeqs:#,0} sequences and {MaxBatchedTokens:#,0} tokens a step");
 }
 
 /// <summary>A card Observe can simulate: what its GPU ▾ menu lists.</summary>

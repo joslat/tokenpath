@@ -86,7 +86,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
         _sim = Btn("Simulated", "ghost", SimulatedTip(Controller.SimulatedSpec));
         _sim.Click += (_, _) => Connect(ObservatoryMode.Simulated);
         _gpuPick = Btn("on RTX 3070 ▾", "ghost",
-            "Which card the simulator models: your RTX 3070 as measured, or a data-center card. Only the card changes: the model, the scheduler and the fixed cost per step stay the 3070's. Picking one starts Simulated on it.");
+            "Which card the simulator models: your RTX 3070 as measured, or a data-center card. Only the card changes: the model and the fixed cost per step stay the 3070's, and the scheduler takes vLLM's default limits for the card. Picking one starts Simulated on it.");
         _gpuPick.Name = "TourObserveGpu";
         _gpuPick.Click += (_, _) => OpenGpuMenu();
         _agentButtons = AgentChoices.Select(n =>

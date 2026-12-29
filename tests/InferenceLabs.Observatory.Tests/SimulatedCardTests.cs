@@ -26,13 +26,27 @@ public class SimulatedCardTests
         Assert.Equal(0, H100.KvCapacityTokens % b.BlockSize);
         // Prefill scales with dense BF16: 989 ÷ 40.6 TFLOPS.
         Assert.Equal(b.PrefillTokensPerSecond * 989 / 40.6, H100.PrefillTokensPerSecond, 6);
-        // The model, the scheduler and the fixed cost per step stay the 3070's.
+        // The model and the fixed cost per step stay the 3070's.
         Assert.Equal(b.Model, H100.Model);
         Assert.Equal(b.WeightsBytes, H100.WeightsBytes);
         Assert.Equal(b.FixedStepSeconds, H100.FixedStepSeconds);
-        Assert.Equal(b.MaxNumSeqs, H100.MaxNumSeqs);
-        Assert.Equal(b.MaxBatchedTokens, H100.MaxBatchedTokens);
+        // vLLM raises its scheduler limits on a GPU of 70 GiB or more: 1,024 sequences, 8,192 tokens a step.
+        Assert.Equal(1024, H100.MaxNumSeqs);
+        Assert.Equal(8192, H100.MaxBatchedTokens);
         Assert.False(H100.Imaginary);
+    }
+
+    [Fact]
+    public void The_scheduler_limits_follow_vLLMs_rule_by_memory_except_on_the_A100()
+    {
+        Assert.Equal((256, 2048), SimSpec.VllmSchedulerDefaults("NVIDIA GeForce RTX 3070", 8));
+        Assert.Equal((256, 2048), SimSpec.VllmSchedulerDefaults("L40S", 48));
+        Assert.Equal((256, 2048), SimSpec.VllmSchedulerDefaults("A100 SXM 80GB", 80));   // a bigger budget slowed the A100
+        Assert.Equal((1024, 8192), SimSpec.VllmSchedulerDefaults("H100 SXM", 80));
+        Assert.Equal((1024, 8192), SimSpec.VllmSchedulerDefaults("B200", 180));
+        // The 3070 itself keeps the measured spec's limits.
+        Assert.Equal(256, new SimSpec().MaxNumSeqs);
+        Assert.Equal(2048, SimSpec.ForCard("NVIDIA GeForce RTX 3070", 448, 8, desktop: true).MaxBatchedTokens);
     }
 
     [Fact]

@@ -4,8 +4,8 @@ namespace InferenceLabs.Observatory.Simulation;
 
 /// <summary>
 /// A card you design from three numbers (bandwidth, memory and dense BF16 compute) for Observe's simulator, and what
-/// the simulator predicts for it before it runs. The model, the scheduler and the fixed cost per step stay the ones
-/// measured on the RTX 3070, as for every simulated card.
+/// the simulator predicts for it before it runs. The model and the fixed cost per step stay the ones measured on the
+/// RTX 3070, as for every simulated card; the scheduler takes vLLM's default limits for the card's memory.
 /// </summary>
 public static class ImaginaryCard
 {
@@ -23,7 +23,7 @@ public static class ImaginaryCard
         string nums = string.Create(CultureInfo.InvariantCulture, $"{bw:#,0} GB/s · {mem:0} GB · {tf:#,0} TFLOPS");
         var spec = SimSpec.ForCard("Imaginary card: " + nums, bw, mem, powerW, tf, imaginary: true);
         return new SimCard(Id, "Imaginary: " + nums, spec,
-            "A card you designed: made-up numbers, no such card exists. The model, the scheduler and the fixed cost per step stay the RTX 3070's.");
+            "A card you designed: made-up numbers, no such card exists. The model and the fixed cost per step stay the RTX 3070's; the scheduler takes vLLM's limits for its memory.");
     }
 
     /// <summary>The context one agent's call carries on average in Observe's scripted run (system prompt and history).</summary>
@@ -53,7 +53,7 @@ public static class ImaginaryCard
                 ? F($"Reading memory is {share * 100:0}% of a step: memory still sets the pace, so more bandwidth still helps.")
                 : F($"Reading memory is only {share * 100:0}% of a step: the fixed cost dominates, so more bandwidth barely helps this small model. Each extra agent adds its own KV read."),
             byKv > s.MaxNumSeqs
-                ? F($"KV cache: {kvTokens:#,0} tokens, room for {byKv:#,0} contexts of {LongPrompt:#,0} tokens, but vLLM runs at most {s.MaxNumSeqs} sequences at once: the batch limit binds first.")
+                ? F($"KV cache: {kvTokens:#,0} tokens, room for {byKv:#,0} contexts of {LongPrompt:#,0} tokens, but vLLM runs at most {s.MaxNumSeqs:#,0} sequences at once: the batch limit binds first.")
                 : F($"KV cache: {kvTokens:#,0} tokens, room for about {byKv:#,0} contexts of {LongPrompt:#,0} tokens before vLLM queues or preempts. Sized as on a server: 90% of memory less the weights (the measured 3070 keeps {baseline.KvCapacityTokens:#,0}, after Windows' share)."),
             F($"Prefill: about {s.PrefillTokensPerSecond:#,0} prompt tokens/s. A {LongPrompt:#,0}-token prompt alone takes {chunks} chunk{(chunks == 1 ? "" : "s")} of up to {s.MaxBatchedTokens:#,0}: TTFT about {ttft:#,0} ms."),
             F($"Power limit: {s.PowerLimitW:0} W, kept from the card you started from: energy per token on a made-up card is a guess."),

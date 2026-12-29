@@ -23,8 +23,10 @@ public class ImaginaryCardTests
         var fast = ImaginaryCard.Explain(ImaginaryCard.Make(20_000, 80, 1_000).Spec, baseline);
         Assert.Contains("the fixed cost dominates", fast[2]);
         Assert.Contains("for 44.6× its bandwidth", fast[1]);
-        // 1,000 TFLOPS: 4,000 prompt tokens in two chunks of 2,048, each a step with its fixed cost, then the compute.
-        Assert.Contains("takes 2 chunks of up to 2,048", fast[4]);
+        // 80 GB: vLLM's budget is 8,192 tokens a step, so 4,000 prompt tokens are one chunk.
+        Assert.Contains("takes 1 chunk of up to 8,192", fast[4]);
+        // 48 GB keeps 2,048: two chunks, each a step with its fixed cost, then the compute.
+        Assert.Contains("takes 2 chunks of up to 2,048", ImaginaryCard.Explain(ImaginaryCard.Make(864, 48, 362).Spec, baseline)[4]);
         Assert.Contains("kept from the card you started from", fast[5]);
     }
 
@@ -32,7 +34,7 @@ public class ImaginaryCardTests
     public void A_huge_KV_cache_says_the_batch_limit_binds_first()
     {
         var lines = ImaginaryCard.Explain(ImaginaryCard.Make(8_000, 512, 2_000).Spec, new SimSpec());
-        Assert.Contains("vLLM runs at most 256 sequences at once: the batch limit binds first", lines[3]);
+        Assert.Contains("vLLM runs at most 1,024 sequences at once: the batch limit binds first", lines[3]);
         var small = ImaginaryCard.Explain(ImaginaryCard.Make(448, 8, 40.6).Spec, new SimSpec());
         Assert.Contains("the measured 3070 keeps 20,000", small[3]);
     }
