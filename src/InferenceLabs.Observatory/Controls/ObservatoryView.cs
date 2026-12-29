@@ -500,13 +500,37 @@ public sealed class ObservatoryView : UserControl, IDisposable
     List<MenuItem> GpuMenuItems()
     {
         var current = Controller.SimulatedCard ?? Options.SimulatedCards.FirstOrDefault();
-        return Options.SimulatedCards.Select(card =>
+        var cards = Options.SimulatedCards.ToList();
+        if (current is not null && !cards.Contains(current)) cards.Add(current);   // a card you designed
+        var items = cards.Select(card =>
         {
             var mi = new MenuItem { Header = (ReferenceEquals(card, current) ? "✓ " : "") + card.Label };
             ToolTip.SetTip(mi, card.Note);
             mi.Click += (_, _) => PickGpu(card);
             return mi;
         }).ToList();
+        var design = new MenuItem { Header = "Design an imaginary card…" };
+        ToolTip.SetTip(design, "Set a card's bandwidth, memory and compute, see what the simulator predicts, and run the agents on it.");
+        design.Click += (_, _) => Dispatcher.UIThread.Post(() => OpenCardDesigner());
+        items.Add(design);
+        return items;
+    }
+
+    Flyout? _designer;
+
+    /// <summary>Opens the imaginary-card designer under the card button, starting from the card in use.</summary>
+    public ImaginaryCardPanel? OpenCardDesigner()
+    {
+        if (_disposed) return null;
+        var start = (Controller.SimulatedCard ?? Options.SimulatedCards.FirstOrDefault())?.Spec ?? new SimSpec();
+        var panel = new ImaginaryCardPanel(start, Options.SimulatedCards.FirstOrDefault()?.Spec ?? new SimSpec());
+        var flyout = new Flyout { Content = panel, Placement = PlacementMode.BottomEdgeAlignedLeft };
+        panel.Chosen += card => { flyout.Hide(); PickGpu(card); };
+        panel.Cancelled += () => flyout.Hide();
+        flyout.Closed += (_, _) => { if (ReferenceEquals(_designer, flyout)) _designer = null; };
+        _designer = flyout;
+        flyout.ShowAt(_gpuPick);
+        return panel;
     }
 
     /// <summary>

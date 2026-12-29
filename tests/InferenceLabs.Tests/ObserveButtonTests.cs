@@ -172,4 +172,36 @@ public class ObserveButtonTests
         Assert.StartsWith("✓ H100 SXM", ov.GpuChoices().Single(c => c.Contains("H100", StringComparison.Ordinal)));
         w.Close();
     }
+
+    [AvaloniaFact]
+    public void An_imaginary_card_designed_with_the_sliders_is_predicted_and_simulated()
+    {
+        using var tmp = new TempRuns();
+        var (w, ov) = OpenObserve(1500, 1000);
+        Assert.Equal("Design an imaginary card…", ov.GpuChoices()[^1]);
+        var panel = ov.OpenCardDesigner()!;
+        Dispatcher.UIThread.RunJobs();
+        // It starts from the card in use: the 3070's 448 GB/s and 8 GB.
+        Assert.InRange(panel.Card.Spec.BandwidthBytesPerSecond / 1e9, 447, 449);
+        // Ten times the bandwidth: the fixed cost per step now dominates for this small model.
+        panel.Set(4_480, 48, 400);
+        Dispatcher.UIThread.RunJobs();
+        var lines = panel.Explanation;
+        Assert.Contains(lines, l => l.Contains("the fixed cost dominates", StringComparison.Ordinal));
+        Assert.Contains(lines, l => l.Contains("× the RTX 3070 at one user, for 10.0× its bandwidth", StringComparison.Ordinal));
+        if (Environment.GetEnvironmentVariable("TOKENPATH_SHOTS") is { Length: > 0 } shots)
+        {
+            Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+            w.CaptureRenderedFrame()?.Save(Path.Combine(shots, "observe-imaginary-designer.png"));
+        }
+
+        var go = panel.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ImaginarySimulate");
+        Click(w, go);
+        Assert.True(PumpUntil(() => ov.Controller.Simulator?.Spec.Imaginary == true && ov.Hub.Server.Connected, 20000), "Simulated didn't start on the imaginary card");
+        Assert.Equal(4_480, ov.Controller.Simulator!.Spec.BandwidthBytesPerSecond / 1e9, 3);
+        // The menu now lists it, ticked, before the designer.
+        var choices = ov.GpuChoices();
+        Assert.StartsWith("✓ Imaginary: 4,480 GB/s · 48 GB · 400 TFLOPS", choices[^2]);
+        w.Close();
+    }
 }

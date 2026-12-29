@@ -178,7 +178,10 @@ shipped tour has such a stop yet.
   - Narration quotes the serving card's bandwidth and decode floor, in Live too (the card Setup found), and a
     recording keeps them.
   - The imaginary card (a B200 with twice the bandwidth) says "Imaginary" in the menu and on the GPU layer.
-  - Next: more imaginary cards from sliders, and the scheduler's limits per card (vLLM raises them on big cards).
+  - **Design an imaginary card…** at the end of the menu sets a card's bandwidth, memory and BF16 compute with three
+    sliders. As you drag, it predicts one user's step (weight reads against the fixed cost), the speed-up over the
+    3070, the KV cache room and prefill speed. Then it runs the agents on that card.
+  - Next: the scheduler's limits per card (vLLM raises them on big cards).
 - **Scenarios (built):** **Scenario ▾** runs scripted situations on the card picked, from
   `content/observe/scenarios.json`. Each changes the simulated server (KV capacity, prefix caching, token budget,
   sequence limit), sets the agents and other traffic, and opens with a card saying what to watch; Narrate turns on.
