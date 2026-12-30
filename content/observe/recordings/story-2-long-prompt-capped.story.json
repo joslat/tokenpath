@@ -9,7 +9,7 @@
       "target": "TourAgentPane",
       "pause": true,
       "title": "The same run, with long prefills capped",
-      "text": "Again another client sent 12,000 random tokens 0.3 s before the four agents. This server runs with --long-prefill-token-threshold 1024: a prompt longer than that gets at most 1,024 tokens of a step, which leaves the other 1,024 of the step's 2,048 for other requests."
+      "text": "Again another client sent 12,000 random tokens 0.3 s before the four agents. This server runs with --long-prefill-token-threshold 1024: a request with more than 1,024 tokens still to prefill gets at most 1,024 of a step's 2,048, which leaves room in every step for others. The agents' prompts are over 1,024 tokens too, but almost all of each is in the prefix cache, so only a few tokens are left to compute."
     },
     {
       "id": "cap-ttft",
@@ -17,7 +17,7 @@
       "target": "TourSpans",
       "pause": true,
       "title": "First token after {ttft_ms:0} ms",
-      "text": "It was 807 ms without the cap. Each step now prefills 1,024 tokens of the long prompt and still has room for the agents' prompts, which need only a few tokens each: as before, they are almost all in the prefix cache."
+      "text": "It was 528 ms without the cap: about half. Each step still carries 1,024 of the long prompt's tokens, and late in a 12,000-token prompt such a step takes about 0.1 s, because each chunk also attends to all the tokens before it. The agents' few tokens wait for the step under way, then go in the next one."
     },
     {
       "id": "cap-decode",
@@ -25,7 +25,7 @@
       "target": "TourEngineNumbers",
       "pause": true,
       "title": "Tokens come slower: {itl_ms:0} ms apart",
-      "text": "Without the cap, the agents' tokens came about 8 to 10 ms apart. Now every step also carries 1,024 tokens of the long prompt's prefill, so each step, and each token, takes longer. The cap moved the agents' wait from before their first token to between their tokens."
+      "text": "While the long prompt is prefilled, every step also carries 1,024 of its tokens, so each step, and each of the agents' tokens, takes longer. Over a whole plan call the tokens came 12 to 19 ms apart, against 7 to 10 without the cap. The cap moved part of the agents' wait from before their first token to between their tokens."
     },
     {
       "id": "cap-done",
@@ -33,7 +33,7 @@
       "target": "TourSplit",
       "pause": true,
       "title": "What the cap bought",
-      "text": "The run took {batch_s:0.0} s, against 2.4 s without the cap: the agents saw their first token 4 to 5× sooner, but their plan calls ended no sooner. The other client's answer took 1.58 s instead of 1.45 s, since its prefill now takes 12 steps instead of 6. The cap suits streaming chat, where the first word matters most; it adds no throughput."
+      "text": "The run took {batch_s:0.0} s, against 2.3 s without the cap: the agents saw their first token about twice as soon, and their plan calls ended at about the same time. The other client's answer took 1.21 s instead of 1.17 s (timed by that client), as its prefill takes 12 steps instead of 6. The cap suits streaming chat, where the first word matters most; it doesn't make the server do more work per second."
     }
   ]
 }

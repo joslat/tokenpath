@@ -44,6 +44,25 @@ Lab 2's report saves a card result to `community/results/` (**Share your card's 
 request**). Run `python tools/community/make_table.py` to add it to the table in `community/README.md`, and send both in
 a pull request. The content checks validate every result file and that the table is up to date.
 
+## Writing a story
+
+A story is a recording that Observe replays with its own narration cards: a session file in
+`content/observe/recordings/` with a `.story.json` beside it. **Replay ▾** lists it as "Story · title".
+
+1. Record the run: **● Record** in Observe, or a test like `RecordTheLongPromptStory` in
+   `tests/InferenceLabs.Observatory.Tests/RealServerTests.cs` for a run that needs exact timing. Send the server one
+   warm-up run first: a fresh vLLM's first requests are slow.
+2. Copy the session to `content/observe/recordings/` with a name that sorts where it should go in the menu
+   (`story-3-….jsonl`).
+3. Read its timeline: `python tools/observe/story_timeline.py content/observe/recordings/story-3-….jsonl`. Times are
+   the recording's own, what a card's `clock_s` reads. Add `--skeleton` to write the story file with three cards to fill in.
+4. Write the cards. Each has an `id`, a `when` condition, a `target` region, a `title` and a `text`, as in
+   `content/observe/narration.json`, whose `_values` list the names a condition or a `{placeholder}` can use. Cards that
+   hold the replay until Continue have `"pause": true`. `"general": false` leaves out the usual cards.
+5. Quote only numbers the recording shows, and say where one comes from when it isn't on the screen.
+
+`StoryTests` checks that every bundled story parses and that each of its cards shows, in order, when its recording plays.
+
 ## Planning a lab for more memory
 
 `content/plans/tiers.json` says what the labs run on bigger cards. A card gets the plan of the largest memory tier it

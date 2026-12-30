@@ -89,6 +89,7 @@ public sealed class ObservatoryController : IDisposable
     CancellationTokenSource? _connectCts;
     Task? _agentsTask;
     int _generation;
+    int _replayPicks, _connects;     // replays and Connects asked for: the later one wins, whichever is ready first
     bool _paused;
     volatile bool _disposed;
     // Replay and recording.
@@ -300,6 +301,7 @@ public sealed class ObservatoryController : IDisposable
         }
 
         int gen = Interlocked.Increment(ref _generation);
+        Interlocked.Increment(ref _connects);
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         TryCancel(Interlocked.Exchange(ref _connectCts, cts));     // a newer Connect overtakes an older one
         try { await _switch.WaitAsync(cts.Token).ConfigureAwait(false); }
@@ -589,37 +591,35 @@ public sealed class ObservatoryController : IDisposable
 
     /// <summary>
     /// The sessions a picker offers: the bundled sample first, then the bundled stories (by file name), then the user's
-    /// recordings, newest first. A story whose narration doesn't parse is left out (its replay would say why).
+    /// recordings, newest first. A bundled story whose narration can't be read or parsed is left out (its replay would
+    /// say why). A user's recording with a story file beside it is labelled with the story's title.
     /// </summary>
     public IReadOnlyList<SessionListing> ListSessions(int max = 30)
     {
         var list = new List<SessionListing>();
         if (SampleSessionPath is { } sp && ObserveSession.ReadHeader(sp) is { } h) list.Add(new SessionListing(sp, h, Bundled: true));
         if (StoriesFolder is { } stories)
-        {
-            try
-            {
-                foreach (var file in new DirectoryInfo(stories).GetFiles("*.jsonl").OrderBy(x => x.Name, StringComparer.Ordinal))
-                {
-                    SessionStory? story;
-                    try { story = SessionStory.For(file.FullName); }
-                    catch (NarrationException) { continue; }
-                    if (story is not null && ObserveSession.ReadHeader(file.FullName) is { } sh)
-                        list.Add(new SessionListing(file.FullName, sh, Bundled: true, Story: story.Title));
-                }
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }
+            foreach (var file in Files(stories).OrderBy(x => x.Name, StringComparer.Ordinal))
+                if (StoryTitle(file.FullName) is { } title && ObserveSession.ReadHeader(file.FullName) is { } sh)
+                    list.Add(new SessionListing(file.FullName, sh, Bundled: true, Story: title));
         if (SessionsFolder is { } f && Directory.Exists(f))
-        {
-            try
-            {
-                foreach (var file in new DirectoryInfo(f).GetFiles("*.jsonl").OrderByDescending(x => x.LastWriteTimeUtc).Take(max))
-                    if (ObserveSession.ReadHeader(file.FullName) is { } hh) list.Add(new SessionListing(file.FullName, hh, Bundled: false));
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }
+            foreach (var file in Files(f).OrderByDescending(x => x.LastWriteTimeUtc).Take(max))
+                if (ObserveSession.ReadHeader(file.FullName) is { } hh)
+                    list.Add(new SessionListing(file.FullName, hh, Bundled: false, Story: StoryTitle(file.FullName)));
         return list;
+
+        static FileInfo[] Files(string folder)
+        {
+            try { return new DirectoryInfo(folder).GetFiles("*.jsonl"); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+        }
+
+        // One file that can't be read leaves out only its own story.
+        static string? StoryTitle(string session)
+        {
+            try { return SessionStory.For(session)?.Title; }
+            catch (Exception e) when (e is NarrationException or IOException or UnauthorizedAccessException) { return null; }
+        }
     }
 
     // ---- replay ---------------------------------------------------------------------------------
@@ -634,19 +634,25 @@ public sealed class ObservatoryController : IDisposable
     public async Task StartReplayAsync(string sessionPath, double speed = 0.25, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        int pick = Interlocked.Increment(ref _replayPicks), connects = Volatile.Read(ref _connects);
         var session = await Task.Run(() => ObserveSession.Load(sessionPath), ct).ConfigureAwait(false);
-        // Its story, if it has one: read before anything stops, so a broken story fails the replay cleanly.
+        // Its story, if it has one, combined with the usual cards: before anything stops, so a broken story or a
+        // card id that clashes with a usual one fails the replay and leaves the page as it was.
         var story = await Task.Run(() => SessionStory.For(sessionPath), ct).ConfigureAwait(false);
-        Interlocked.Increment(ref _generation);
+        NarrationScript? storyScript = null;
+        if (story is not null) lock (_narration) { EnsureScriptLocked(); storyScript = story.ScriptWith(_script); }
+        // A replay or a Connect asked for while this file loaded wins, even if it was ready first.
+        if (_disposed || pick != Volatile.Read(ref _replayPicks) || connects != Volatile.Read(ref _connects)) return;
+        int gen = Interlocked.Increment(ref _generation);
         TryCancel(_connectCts);                  // a Connect still probing gives up and starts nothing
         await _switch.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_disposed) return;
+            if (Stale(gen)) return;
             await StopAgentsAsync().ConfigureAwait(false);
             lock (_gate)
             {
-                if (_disposed) return;
+                if (Stale(gen)) return;
                 SaveRecordingQuietly();
                 TearDown();
                 _scenario = null;
@@ -659,9 +665,9 @@ public sealed class ObservatoryController : IDisposable
                 lock (_narration)
                 {
                     _cues.Clear();
-                    if (_narrateReplay || story is not null) EnsureScriptLocked();
+                    if (_narrateReplay) EnsureScriptLocked();
                     _story = story;
-                    _storyNarrator = story is null ? null : new Narrator(story.ScriptWith(_script));
+                    _storyNarrator = storyScript is null ? null : new Narrator(storyScript);
                     _player = player;
                     player.Begin();
                     _narrator?.Reset(Hub);       // the player's first tick waits for this lock

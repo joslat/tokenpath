@@ -60,6 +60,27 @@ public class StoryTests
         Assert.StartsWith("Sample · ", list[0].Label);
         Assert.Equal("Story · One agent, told", list[1].Label);
         Assert.True(list[1].Bundled);
+
+        // A story file that can't be read leaves out only its own story.
+        string first = Path.Combine(content, "recordings", "a-first.jsonl");
+        File.Copy(session, first);
+        File.WriteAllText(SessionStory.PathFor(first), Story.Replace("One agent, told", "Locked"));
+        using (new FileStream(SessionStory.PathFor(first), FileMode.Open, FileAccess.Read, FileShare.None))
+            Assert.Equal(["Story · One agent, told"], c.ListSessions().Where(s => s.Story is not null).Select(s => s.Label));
+        Assert.Equal(["Story · Locked", "Story · One agent, told"], c.ListSessions().Where(s => s.Story is not null).Select(s => s.Label));
+    }
+
+    [Fact]
+    public void A_story_beside_your_own_recording_is_labelled_and_compare_still_takes_it_as_yours()
+    {
+        var (content, session) = Folder(Story);
+        string sessions = ReplayTests.TempFolder();
+        string mine = Path.Combine(sessions, "mine.jsonl");
+        File.Copy(session, mine);
+        File.WriteAllText(SessionStory.PathFor(mine), Story.Replace("One agent, told", "My draft"));
+        using var c = new ObservatoryController(ReplayTests.Sim(sessions, content: content));
+        var own = Assert.Single(c.ListSessions(), s => !s.Bundled);
+        Assert.Equal("Story · My draft", own.Label);
     }
 
     [Fact]
@@ -81,6 +102,8 @@ public class StoryTests
         {
             Assert.Contains(cues, x => x.Id == "story-token" && x.Title == "This run's first token" && x.Text == "After 100 ms.");
             Assert.Contains(cues, x => x.Id == "tool");
+            // The story's card first: its cards come before the usual ones (the tool starts after the first token).
+            Assert.True(cues.FindIndex(x => x.Id == "story-token") < cues.FindIndex(x => x.Id == "tool"));
         }
 
         // The same session from the user's own folder has no story: the usual cues only.
@@ -97,17 +120,20 @@ public class StoryTests
         }
     }
 
-    [Fact]
-    public async Task A_story_that_does_not_parse_fails_its_replay_before_anything_stops()
+    [Theory]
+    [InlineData("""{ "title": "x", "cues": [ { "id": "a", "when": "first_token", "target": "Nowhere", "title": "t", "text": "t" } ] }""", ".story.json")]
+    [InlineData("""{ "title": "x", "cues": [ { "id": "tool", "when": "first_token", "target": "TourSpans", "title": "t", "text": "t" } ] }""", "in both")]
+    public async Task A_story_that_does_not_parse_or_clashes_fails_its_replay_before_anything_stops(string story, string said)
     {
         var ct = TestContext.Current.CancellationToken;
-        var (content, session) = Folder("""{ "title": "x", "cues": [ { "id": "a", "when": "first_token", "target": "Nowhere", "title": "t", "text": "t" } ] }""");
+        var (content, session) = Folder(story);
         using var c = new ObservatoryController(ReplayTests.Sim(ReplayTests.TempFolder(), content: content));
         await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
         var e = await Assert.ThrowsAsync<NarrationException>(() => c.StartReplayAsync(session, speed: 2, ct));
-        Assert.Contains(".story.json", e.Message);
+        Assert.Contains(said, e.Message);
         Assert.Null(c.Player);
         Assert.Equal(ObservatoryMode.Simulated, c.Mode);            // still simulating: nothing was torn down
+        Assert.NotNull(c.Simulator);
     }
 
     /// <summary>Every bundled story parses against the shipped narration, has a session beside it, and names its card.</summary>
@@ -123,13 +149,15 @@ public class StoryTests
             Assert.True(File.Exists(session), $"{Path.GetFileName(file)} has no session beside it");
             var story = SessionStory.For(session)!;
             Assert.NotEmpty(story.Script.Cues);
+            Assert.DoesNotContain("TODO", File.ReadAllText(file));           // a skeleton from story_timeline.py, filled in
             Assert.NotNull(ObserveSession.ReadHeader(session));
             _ = story.ScriptWith(usual);                            // no id clashes
         }
     }
 
-    /// <summary>Each bundled story's cards all show when its recording plays, in the file's order: a card whose
-    /// condition the recording never meets would be dead text.</summary>
+    /// <summary>Each bundled story's cards all show when its recording plays at 1×, in the file's order: a card whose
+    /// condition the recording never meets, or meets for less than about three narration ticks (0.1 s each), would be
+    /// dead text or a card that shows only sometimes.</summary>
     [Fact]
     public async Task Every_card_of_every_bundled_story_shows_in_order()
     {
@@ -147,7 +175,7 @@ public class StoryTests
             c.CueChanged += OnCue;
             try
             {
-                await c.StartReplayAsync(listing.Path, speed: 4, ct);
+                await c.StartReplayAsync(listing.Path, speed: 1, ct);
                 var player = c.Player!;
                 var deadline = DateTime.UtcNow.AddSeconds(90);
                 while (!player.Completion.IsCompleted || shown.CurrentCount > 0)
@@ -161,5 +189,86 @@ public class StoryTests
             }
             finally { c.CueChanged -= OnCue; }
         }
+    }
+
+    /// <summary>What a recording shows, for checking the numbers a story's cards quote.</summary>
+    sealed record Recorded(double[] PlanTtftMs, double[] AnswerTtftMs, double[] PlanMsPerToken, double[] PlanEndsAfterStart,
+        double RunSeconds, (double Hits, double Lookups) PlanPrefix)
+    {
+        public static Recorded From(string path)
+        {
+            var calls = new Dictionary<long, (double T, string Step)>();
+            var first = new Dictionary<long, double>();
+            var last = new Dictionary<long, double>();
+            var plan = new List<double>(); var answer = new List<double>(); var perToken = new List<double>(); var ends = new List<double>();
+            double start = double.NaN, end = double.NaN, pq = double.NaN, ph = double.NaN;
+            (double, double) prefix = (0, 0);
+            foreach (var line in File.ReadLines(path).Skip(1))
+            {
+                using var d = System.Text.Json.JsonDocument.Parse(line);
+                var e = d.RootElement;
+                double t = e.GetProperty("t").GetDouble();
+                switch (e.GetProperty("e").GetString())
+                {
+                    case "batch": if (double.IsNaN(start)) start = t; break;
+                    case "end_batch": end = t; break;
+                    case "call": calls[e.GetProperty("id").GetInt64()] = (t, e.GetProperty("step").GetString()!); break;
+                    case "tok":
+                        long id = e.GetProperty("id").GetInt64();
+                        last[id] = t;
+                        if (calls.TryGetValue(id, out var c) && first.TryAdd(id, t)) (c.Step == "plan" ? plan : answer).Add((t - c.T) * 1000);
+                        break;
+                    case "done":
+                        long di = e.GetProperty("id").GetInt64();
+                        if (calls.TryGetValue(di, out var dc) && dc.Step == "plan" && first.TryGetValue(di, out var f))
+                        {
+                            int n = e.GetProperty("usage").GetProperty("completion").GetInt32();
+                            perToken.Add((last[di] - f) * 1000 / (n - 1));
+                            ends.Add(t - start);
+                        }
+                        break;
+                    case "metrics":
+                        var m = e.GetProperty("m");
+                        if (!m.TryGetProperty("pq", out var q) || q.ValueKind != System.Text.Json.JsonValueKind.Number) break;
+                        double nq = q.GetDouble(), nh = m.GetProperty("ph").GetDouble();
+                        // The poll that counted the plan calls' lookups: the first after the run starts with a cache hit.
+                        if (!double.IsNaN(pq) && !double.IsNaN(start) && prefix == (0, 0) && nh > ph) prefix = (nh - ph, nq - pq);
+                        pq = nq; ph = nh;
+                        break;
+                }
+            }
+            return new([.. plan], [.. answer], [.. perToken], [.. ends], end - start, prefix);
+        }
+    }
+
+    static string Texts(string story) => string.Join(" ", SessionStory.For(Path.Combine(NarrationTests.ContentFolder(), "recordings", story + ".jsonl"))!
+        .Script.Cues.Select(c => c.Text.Source + " " + c.Title.Source));
+
+    /// <summary>The long-prompt stories quote numbers from their recordings and from each other's: recording either
+    /// again must update its cards. (The other client's answer times come from the client, not the recording.)</summary>
+    [Fact]
+    public void The_long_prompt_stories_quote_their_recordings()
+    {
+        string folder = Path.Combine(NarrationTests.ContentFolder(), "recordings");
+        var plain = Recorded.From(Path.Combine(folder, "story-1-long-prompt.jsonl"));
+        var capped = Recorded.From(Path.Combine(folder, "story-2-long-prompt-capped.jsonl"));
+        string one = Texts("story-1-long-prompt"), two = Texts("story-2-long-prompt-capped");
+        static string N(double x) => x.ToString("#,0", System.Globalization.CultureInfo.InvariantCulture);
+        static string D(double x) => x.ToString("0.0", System.Globalization.CultureInfo.InvariantCulture);
+
+        Assert.Equal(4, plain.PlanTtftMs.Length);
+        Assert.Equal(4, capped.PlanTtftMs.Length);
+        // Story 1: the answer calls' first tokens, how much later the plan calls' came, and the prefix-cache hits.
+        Assert.Contains($"in {N(Math.Round(plain.AnswerTtftMs.Min() / 10) * 10)} to {N(Math.Round(plain.AnswerTtftMs.Max() / 10) * 10)} ms", one);
+        double ttft = plain.PlanTtftMs.Max();
+        Assert.Contains($"{N(Math.Round(ttft / plain.AnswerTtftMs.Max()))} to {N(Math.Round(ttft / plain.AnswerTtftMs.Min()))}× later", one);
+        Assert.Contains($"{N(plain.PlanPrefix.Hits)} of their {N(plain.PlanPrefix.Lookups)} prompt tokens", one);
+        // Story 2 against story 1.
+        Assert.Contains($"It was {N(ttft)} ms without the cap", two);
+        Assert.InRange(capped.PlanTtftMs.Max() / ttft, 0.4, 0.6);                                  // "about half"
+        Assert.Contains($"came {N(Math.Round(capped.PlanMsPerToken.Min()))} to {N(Math.Round(capped.PlanMsPerToken.Max()))} ms apart, against " +
+            $"{N(Math.Round(plain.PlanMsPerToken.Min()))} to {N(Math.Round(plain.PlanMsPerToken.Max()))} without the cap", two);
+        Assert.Contains($"against {D(plain.RunSeconds)} s without the cap", two);
+        Assert.InRange(capped.PlanEndsAfterStart.Max() - plain.PlanEndsAfterStart.Max(), -0.1, 0.1);   // "at about the same time"
     }
 }

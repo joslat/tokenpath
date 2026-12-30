@@ -57,7 +57,8 @@ public class RealServerTests
     /// <summary>
     /// Records the story "One long prompt on a real RTX 3070": opt in with OBSERVE_LIVE and OBSERVE_STORY_TO (the session
     /// file to write). Another client sends one prompt of OBSERVE_LONG random tokens (default 12,000), and 4 agents start
-    /// while it is prefilled. The server needs a max model length above it (Lab 5's vllm step with max_len 16384).
+    /// 0.3 s later, while it is prefilled. The server needs a max model length above it (Lab 5's vllm step with max_len
+    /// 16384). The agents run once and one long prompt goes first, so the recording starts on a warm cache and a busy GPU.
     /// </summary>
     [Fact]
     public async Task RecordTheLongPromptStory()
@@ -78,16 +79,26 @@ public class RealServerTests
         Assert.True(rig.Hub.Server.Connected);
         string model = rig.Hub.Server.Model is { Length: > 0 } m ? m : throw new InvalidOperationException("the server named no model");
 
-        rig.Controller.StartRecording();
-        rig.RunFor(1.5);                                            // a quiet start: three metrics polls
-
-        // The other client: random token ids, new each run, so nothing is in the prefix cache; and a short answer.
+        // The other client: random token ids, new each prompt, so nothing is in the prefix cache; and a short answer.
         var rnd = new Random();
-        var ids = Enumerable.Range(0, longTokens).Select(_ => rnd.Next(1_000, 100_000)).ToArray();
         using var http = new HttpClient { BaseAddress = new Uri(endpoint), Timeout = TimeSpan.FromMinutes(2) };
-        var body = System.Text.Json.JsonSerializer.Serialize(new { model, prompt = ids, max_tokens = 32, ignore_eos = true });
+        StringContent LongPrompt() => new(System.Text.Json.JsonSerializer.Serialize(new
+        {
+            model, prompt = Enumerable.Range(0, longTokens).Select(_ => rnd.Next(1_000, 100_000)).ToArray(), max_tokens = 32, ignore_eos = true,
+        }), System.Text.Encoding.UTF8, "application/json");
+
+        // Warm up, and keep the GPU busy up to the recording. The agents run once, so their prompts are in the prefix
+        // cache as on a server that served them before. Then one long prompt, whose answer comes just before the
+        // recorded one is sent: an idle RTX 3070 drops its clocks within a second or two, and a prefill that starts
+        // from idle runs slower while they come back up (about 0.25 s slower over this one).
+        var warm = rig.Controller.RunAgentsAsync(4);
+        Assert.True(rig.RunUntil(() => warm.IsCompleted, 180), "the warm-up agents never finished");
+        await warm;
+        using (var w = await http.PostAsync("/v1/completions", LongPrompt(), ct)) Assert.True(w.IsSuccessStatusCode, "the warm-up long prompt was refused");
+
+        rig.Controller.StartRecording();
         var sent = System.Diagnostics.Stopwatch.StartNew();
-        var other = http.PostAsync("/v1/completions", new StringContent(body, System.Text.Encoding.UTF8, "application/json"), ct);
+        var other = http.PostAsync("/v1/completions", LongPrompt(), ct);
         var otherMs = other.ContinueWith(_ => sent.Elapsed.TotalMilliseconds, TaskScheduler.Default);
         rig.RunFor(0.3);                                            // it is in the server, prefilling, before the agents start
         var run = rig.Controller.RunAgentsAsync(4);

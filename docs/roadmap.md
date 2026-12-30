@@ -208,13 +208,22 @@ on with nvidia-smi's number, so vLLM's own error explains what is wrong.
   "Story · title", after the sample. Its replay narrates with the story's cards, and with the usual ones too unless
   the story says `"general": false`. Cards can use `clock_s`, the recording's own time.
   - Two ship, both real runs on the 3070 (Qwen3 0.6B in vLLM): the "One long prompt" scenario for real. Another
-    client sends 12,000 random tokens and four agents start 0.3 s later. Their first token comes after 807 ms, though
-    their prompts were almost all in the prefix cache, because each prefill step goes to the long prompt.
-  - The second is the same run with `--long-prefill-token-threshold 1024`: first tokens after 148–213 ms, but the
-    agents' tokens come 19–34 ms apart instead of 8–10 while the long prompt is prefilled, so their plan calls end no
-    sooner, and the long prompt's answer takes 1.58 s instead of 1.45 s.
-  - Tests check that every card of every bundled story shows, in order, when its recording plays.
-  - Next: more stories (preemption on a real card, a burst), and **● Record** writing a story file to fill in.
+    client sends 12,000 random tokens and four agents start 0.3 s later. Their first token comes after 528 ms, 6 to 8×
+    later than with nothing ahead, though their prompts were almost all in the prefix cache: every prefill step goes to
+    the long prompt.
+  - The second is the same run with `--long-prefill-token-threshold 1024`: the first token comes after 263 ms, about
+    half. Late in the long prompt each step takes about 0.1 s, and the agents' plan calls average 12–19 ms per token
+    instead of 7–10, so they end at about the same time. The long prompt's answer takes 1.21 s instead of 1.17 s.
+  - Both are recorded on a busy GPU. An idle RTX 3070 drops its clocks within a second or two, and a first recording
+    that started from idle measured 807 ms and 1.45 s: the clocks coming back up, not the scheduler.
+  - Tests check that every card of every bundled story shows, in order, when its recording plays, and recompute from
+    the recordings the numbers the long-prompt cards quote.
+  - `tools/observe/story_timeline.py` prints a recording's timeline in the time a card's `clock_s` reads (polls with
+    prefix-cache hits, each call's TTFT and time per token, tools), and `--skeleton` writes a story file to fill in.
+    CONTRIBUTING.md has the steps.
+  - Next: more stories (preemption on a real card, a burst). And a calibration the stories showed: a 2,200-token
+    chat call spends about 45 ms outside vLLM's engine (the chat template, tokenizing, HTTP), where the simulator
+    allows 8 ms, Lab 11's figure for prompts sent as token ids.
 - **Assist mode (built):** **Assist** turns narration on, slows the simulator to ¼× (0.1×, ¼×, ½× and 1× are there
   in Simulated as well as in replays), and adds a **Now:** line under the buttons that explains the moment: a queue
   and its cause (KV cache full, or the token budget), a preemption, prefill, decode with its floor, a tool call. The

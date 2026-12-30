@@ -531,3 +531,18 @@ or high findings; four lows and four nits, all fixed:
 Observe's stories (recorded scenarios) were built after round 18. Recording them found a test bug: the AIPerf
 narration test connected without naming a mode, so with a vLLM listening on port 8000 it went Live and its simulated
 AIPerf never started. It names Simulated now.
+
+Round 19 checked the stories and the round-18 fixes. It recomputed every number on the cards from the recordings, checked
+the scheduler claims against vLLM 0.19.1's code, reproduced both runs on the GPU, and probed the replay's lifecycle.
+One medium finding and five lows, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R19-1 | medium | The stories' headline numbers included the GPU waking up: the recording left it idle for 1.5 s, an idle RTX 3070 drops to 210 MHz, and the long prefill ran while the clocks came back. 807 ms to the agents' first token was 523–548 ms on a busy GPU; "1.58 s instead of 1.45 s" was mostly the same effect. | The recording test runs the agents and one long prompt first, so the recorded one starts on a busy GPU. Both stories were recorded again (528 ms; 263 ms with the cap; 1.17 s against 1.21 s) and their cards rewritten. A test recomputes the cards' numbers from the recordings. |
+| R19-2 | low | A story whose card id clashed with a usual card failed only after the page had been torn down. | The story's cards are combined with the usual ones before anything stops; a test covers the clash. |
+| R19-3 | low | One story file that couldn't be read hid every story. | Each file is read on its own; a test locks one. |
+| R19-4 | low | The cap's card said a prompt longer than 1,024 tokens gets at most 1,024 a step. vLLM counts the tokens still to compute after prefix-cache hits: the agents' 2,000-token prompts escape the cap because only a few tokens of each are left. | The card says so. |
+| R19-5 | low | The docs said the agents' tokens came 19–34 ms apart while the long prompt was prefilled; that is each call's average, and during the prefill they came about 100 ms apart. | The card shows the poll's spacing and gives the per-call averages as such. |
+| R19-6 | low | Two quick picks in Replay: the slower file to load won. A story beside your own recording narrated it without the menu saying so. | The later pick wins; such a recording is listed as a story. |
+
+Calibration, for later: a 2,200-token chat call spends about 45 ms outside vLLM's engine, where the simulator allows 8 ms.

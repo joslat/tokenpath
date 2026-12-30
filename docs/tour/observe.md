@@ -37,8 +37,8 @@ A real run: 16 agents against vLLM on an RTX 3070, recorded with **● Record** 
 - Your own recordings go to `runs/observe/sessions/`. The app ships with this one, so the replay works without a GPU.
 - **Stories:** recordings with their own narration, listed in **Replay ▾** as "Story · …". Two ship, both real runs on
   the 3070: four agents arriving just after another client's 12,000-token prompt, and the same run with
-  `--long-prefill-token-threshold 1024`. The first shows head-of-line blocking (807 ms to a first token); the second
-  shows what the cap trades for it. A story is a session file plus a `.story.json` beside it in
+  `--long-prefill-token-threshold 1024`. The first shows head-of-line blocking (528 ms to a first token, 6 to 8× later
+  than with nothing ahead); the second shows what the cap trades for it. A story is a session file plus a `.story.json` beside it in
   `content/observe/recordings/`.
 - **● GIF**, during a replay, records the scene as an animated GIF in `runs/observe/sessions/gifs/`, for a README, a
   post or a slide. It stops by itself at the replay's end, or when you start another replay; pressed after the end,
