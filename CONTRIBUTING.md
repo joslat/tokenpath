@@ -121,6 +121,17 @@ first appears, and say what a number means rather than only what it is.
 only for a pull request into `main` that touches code or content, or when started by hand from the Actions tab. Pushes
 to a branch start nothing.
 
+## Making a release
+
+`python tools/release/package.py --version 0.3.0` builds `dist/tokenpath-0.3.0-win-x64.zip`: the app published
+self-contained for Windows x64 (no .NET install needed), with `content/`, the lab tools and `community/` beside it,
+and `Tokenpath.cmd` to open it. The app finds `content/` by walking up from its own folder, so the zip runs from
+wherever it's unzipped.
+
+Pushing a tag such as `v0.3.0` runs `.github/workflows/release.yml`: the content checks, then the same script on
+GitHub, and a release with the zip and notes generated from the pull requests since the last one. Run by hand from the
+Actions tab, the workflow builds the zip as a run artifact only, with no release.
+
 ## Licence
 
 Contributions are under the [Apache License 2.0](LICENSE), like the rest of the project (its section 5).

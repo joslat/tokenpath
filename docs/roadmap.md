@@ -359,7 +359,10 @@ The order follows demand and testers: whoever has the card and runs the labs mak
 
 - The app is Avalonia, so it runs on Linux and macOS; only the lab runner assumes `wsl.exe`. A runner that calls
   `bash` directly would make Linux a first-class platform, and macOS possible for the parts that don't need a GPU.
-- Releases: a self-contained build attached to each GitHub release, so trying Tokenpath doesn't need the .NET SDK.
+- **Releases (built):** `tools/release/package.py` publishes the app self-contained for Windows x64 and zips it with
+  the content, the lab tools, the community folder and a `Tokenpath.cmd` launcher. Pushing a version tag runs
+  `.github/workflows/release.yml`, which attaches that zip to a GitHub release, so trying Tokenpath doesn't need the
+  .NET SDK. Linux and macOS builds wait for the native runner above.
 
 ## 12. Learning features
 
