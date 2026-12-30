@@ -28,6 +28,11 @@ public sealed partial class ReportView
                 case "compare": _root.Children.Add(Section(title, sub, CompareBlock(b, title))); break;
                 case "sweeps": _root.Children.Add(Section(title, sub, SweepsBlock(b, title))); break;
                 case "csv": _root.Children.Add(Section(title, sub, CsvBlock(b))); break;
+                case "share" when b.Share is { } share:
+                    var result = LabResultFrom(share);
+                    _root.Children.Add(ShareSection(title, sub, result.Problem(share), result.ToJson(), LabResult.Folder(_ctx.Lab.Id),
+                        $"community/results/{_ctx.Lab.Id}", result.FileName(), Fill(share.Summary)));
+                    break;
                 default:
                     var text = Fill(b.Text);
                     _root.Children.Add(Section(title, sub, Ui.Card(RichText.Build(text, _ctx.Glossary, 15), 16)));
@@ -36,6 +41,73 @@ public sealed partial class ReportView
             }
         }
         return Fill(_ctx.Lab.Say);
+    }
+
+    // ---------------------------------------------------------- the card's result, for community/results
+
+    /// <summary>
+    /// The result a "share" block declares, from your runs: the card and driver Setup read with nvidia-smi, vLLM's
+    /// version from the Ready check, the model as the server ran it, the settings and the numbers.
+    /// </summary>
+    LabResult LabResultFrom(ReportShare sh)
+    {
+        var reading = InferenceSizer.Core.GpuReading.Parse(_ctx.App.Ready.Gpu);
+        var card = reading is null ? null : _ctx.App.Gpus.Match(reading);
+        var steps = sh.Results.SelectMany(f => StepsOf(f.Value)).Distinct().ToList();
+        var runs = steps.Select(s => _ctx.Notebook.Latest(s)).OfType<RunRecord>().ToList();
+        string modelStep = sh.Server ?? steps.FirstOrDefault() ?? "";
+
+        var settings = new SortedDictionary<string, double>(StringComparer.Ordinal);
+        foreach (var f in sh.Settings)
+            if (Val(f.Value).n is double v && double.IsFinite(v)) settings[f.Key] = Math.Round(v, 3);
+        var results = new SortedDictionary<string, double>(StringComparer.Ordinal);
+        foreach (var f in sh.Results)
+            if (Val(f.Value).n is double v && double.IsFinite(v)) results[f.Key] = Math.Round(v, 3);
+
+        return new LabResult
+        {
+            Lab = _ctx.Lab.Id,
+            Card = reading?.Name ?? "",
+            CardId = card?.Id,
+            MemoryGb = reading is { MemoryMiB: > 0 } r ? Math.Round(r.MemoryMiB / 1024, 1) : 0,
+            Driver = reading?.Driver ?? "",
+            Engine = CardResult.EngineFrom(_ctx.MeasureText(@"out:^vLLM (\S+)", sh.EngineStep), null),
+            Date = (runs.Count > 0 ? runs.Min(x => x.StartedUtc).ToLocalTime() : DateTime.Now).ToString("yyyy-MM-dd", Inv),
+            Model = _ctx.ParamAtRun(sh.Model, modelStep).Trim(),
+            Settings = settings,
+            Results = results,
+            Missing = WrongServer(sh, steps),
+        };
+    }
+
+    /// <summary>The steps a named value reads, through the values it's computed from.</summary>
+    IEnumerable<string> StepsOf(string name, int depth = 0)
+    {
+        if (depth > 8 || !_ctx.Lab.Values.TryGetValue(name, out var d)) yield break;
+        if (d.Op is { Length: > 0 })
+        {
+            foreach (var s in StepsOf(d.A ?? "", depth + 1)) yield return s;
+            foreach (var s in StepsOf(d.B ?? "", depth + 1)) yield return s;
+        }
+        else if (d.Step is { Length: > 0 } st && d.Param is not { Length: > 0 }) yield return st;
+    }
+
+    /// <summary>When the share block names a server: a measured run that a rival served instead (the last server ready
+    /// before it was the rival), or that no server served at all, as the reason the result isn't offered.</summary>
+    string? WrongServer(ReportShare sh, IEnumerable<string> steps)
+    {
+        if (sh.Server is not { Length: > 0 } server) return null;
+        var servers = sh.Rivals.Append(server).ToHashSet();
+        foreach (var step in steps.Where(s => !servers.Contains(s)))
+        {
+            if (_ctx.Notebook.Latest(step) is not RunRecord run) continue;
+            var by = _ctx.Notebook.Runs.Where(r => servers.Contains(r.StepId) && r.ExitCode == 0 && r.StartedUtc <= run.StartedUtc)
+                .MaxBy(r => r.StartedUtc);
+            string Name(string id) => $"step {_ctx.StepNumber(id)} ({_ctx.Lab.Step(id)?.Title.ToLowerInvariant()})";
+            if (by is null) return $"{Name(step)} ran with no server of this lab ready before it: start {Name(server)}, then run it again";
+            if (by.StepId != server) return $"{Name(step)} ran against {Name(by.StepId)}, not {Name(server)}: start {Name(server)}, then run it again";
+        }
+        return null;
     }
 
     // ---------------------------------------------------------- values

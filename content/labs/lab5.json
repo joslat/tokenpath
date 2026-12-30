@@ -1393,6 +1393,90 @@
           "fmt": "0"
         }
       ]
+    },
+    {
+      "type": "share",
+      "title": "Share your card's result",
+      "sub": "The card and driver Setup read, the vLLM version, the model, the settings and the numbers above. No names, paths or keys. Only a sweep against vLLM (station 6) counts: NIM's profiles differ by GPU.",
+      "share": {
+        "model": "model",
+        "engineStep": "check",
+        "server": "vllm",
+        "rivals": [
+          "nim"
+        ],
+        "settings": [
+          {
+            "key": "ttftTargetMs",
+            "value": "ttft_slo",
+            "label": "TTFT target",
+            "unit": "ms"
+          },
+          {
+            "key": "itlTargetMs",
+            "value": "itl_slo",
+            "label": "ITL target",
+            "unit": "ms"
+          }
+        ],
+        "results": [
+          {
+            "key": "kvTokens",
+            "value": "kv",
+            "label": "KV cache",
+            "unit": "tokens",
+            "fmt": "#,0"
+          },
+          {
+            "key": "itlOneUserMs",
+            "value": "i1",
+            "label": "ITL p50 at 1 user",
+            "unit": "ms",
+            "fmt": "0.00"
+          },
+          {
+            "key": "floorMs",
+            "value": "floor",
+            "label": "Bandwidth floor",
+            "unit": "ms",
+            "fmt": "0.00",
+            "optional": true
+          },
+          {
+            "key": "kneeUsers",
+            "value": "knee",
+            "label": "Knee",
+            "unit": "users",
+            "fmt": "0",
+            "optional": true
+          },
+          {
+            "key": "topLevelUsers",
+            "value": "toplevel",
+            "label": "Top of the sweep",
+            "unit": "users",
+            "fmt": "0",
+            "column": false
+          },
+          {
+            "key": "peakThroughputTokS",
+            "value": "top",
+            "label": "Peak throughput",
+            "unit": "tok/s",
+            "fmt": "#,0"
+          },
+          {
+            "key": "peakGoodputReqS",
+            "value": "good",
+            "label": "Best goodput",
+            "unit": "req/s",
+            "fmt": "0.00",
+            "optional": true,
+            "column": false
+          }
+        ],
+        "summary": "{=i1:0.00} ms per token at one user and {=top:#,0} tokens a second at the peak of a sweep to {=toplevel:0} users. Saved to community/results/lab5, it joins a table of serving curves, card by card."
+      }
     }
   ],
   "say": "\"I tried NVIDIA's model-free NIM on my own workstation: {=nimres}. That check, before any download, is the first thing I'd do on a customer's GPU hosts. Then I benchmarked the engine inside it, vLLM, with AIPerf. The curve: ITL {=i1:0.0} ms at one user, {=over:0.0}× the bandwidth floor, because real reads fall short of peak bandwidth and a step this short carries a large share of fixed costs. {=kneesay}\"",

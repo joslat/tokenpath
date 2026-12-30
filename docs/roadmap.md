@@ -16,7 +16,7 @@ welcome: the items marked **good first contribution** need no deep knowledge of 
 | 6 | [Observe: simulated GPUs, scenarios and assist mode](#6-observe-simulated-gpus-scenarios-and-assist-mode) | P2 | M | See an H100 or a B200 serve the same agents; replay classic situations slowly, explained |
 | 7 | [Energy and cost per token](#7-energy-and-cost-per-token) | P2 | S | Joules and money per million tokens, from your own measurements, in the reports and the Calculator |
 | 8 | [New labs](#8-new-labs) | P2 | M–L | Quantization, long context, engines compared, structured output, LoRA |
-| 9 | [Share a card's results](#9-share-a-cards-results) | P2 | S | A community table of decode floors and knees, card by card (built for Lab 2) |
+| 9 | [Share a card's results](#9-share-a-cards-results) | P2 | S | Community tables of decode floors, prefix caching and knees, card by card (built for Labs 2, 3 and 5) |
 | 10 | [AMD, Intel and Apple](#10-amd-intel-and-apple) | P3 | L | The vendor-neutral half of the labs on other GPUs |
 | 11 | [Native Linux and macOS, and releases](#11-native-linux-and-macos-and-releases) | P3 | M | No WSL on Linux; a download instead of a build |
 | 12 | [Learning features](#12-learning-features) | P3 | S–M | Spaced repetition, progress export |
@@ -323,8 +323,14 @@ engine version, fixed cost per token, effective bandwidth, each model's ITL, the
 targets. *Save for a pull request* writes it to `community/results/`; `tools/community/make_table.py` turns those files
 into the table in [community/README.md](https://github.com/joslat/tokenpath/blob/main/community/README.md), and the content checks keep it valid and up to date.
 
-**Still to do:** the same for Labs 3 and 5 (prefix-cache hit rates, the NIM knee), and a first result from each card
-family.
+**Built for Labs 3 and 5:** a lab's report can declare a `share` block that names which of its values a result holds,
+so any lab can offer one without new code. Lab 3's holds the KV cache, the TTFT with and without the prefix cache,
+the hit rates with one prefix and with many, and the settings they depend on; Lab 5's holds the ITL at one user, the
+bandwidth floor, the knee and the peak throughput, and counts only when the last server ready before the sweep was
+vLLM, not NIM. The card and driver come from Setup's reading. Each lab has its own folder in `community/results/`
+and its own table.
+
+**Still to do:** a first result from each card family.
 
 ## 10. AMD, Intel and Apple
 

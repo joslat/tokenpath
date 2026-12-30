@@ -58,10 +58,10 @@ public sealed record CardResult
         JsonSerializer.Deserialize<CardResult>(json, Json) ?? throw new JsonException("empty card result");
 
     // What may appear in a shared result: a Hugging Face id (org/name, never a path), a pinned vLLM release, plain text.
-    static readonly System.Text.RegularExpressions.Regex ModelId = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$");
-    static readonly System.Text.RegularExpressions.Regex PinnedEngine = new(@"^vllm==\d+\.\d+\.\d+([.+-][A-Za-z0-9.]+)?$");
-    static readonly System.Text.RegularExpressions.Regex PlainText = new(@"^[A-Za-z0-9 ._()-]+$");
-    static readonly string[] Platforms = ["wsl2", "linux"];
+    internal static readonly System.Text.RegularExpressions.Regex ModelId = new(@"^[A-Za-z0-9][A-Za-z0-9_.-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$");
+    internal static readonly System.Text.RegularExpressions.Regex PinnedEngine = new(@"^vllm==\d+\.\d+\.\d+([.+-][A-Za-z0-9.]+)?$");
+    internal static readonly System.Text.RegularExpressions.Regex PlainText = new(@"^[A-Za-z0-9 ._()-]+$");
+    internal static readonly string[] Platforms = ["wsl2", "linux"];
     static readonly string[] Variants = ["bf16", "bf16-eager", "awq-int4"];
 
     /// <summary>
@@ -93,7 +93,7 @@ public sealed record CardResult
     /// <summary>Set by the report when the card step 1 read isn't the card whose bandwidth the lab used. Never saved.</summary>
     [JsonIgnore] public string? Mismatch { get; init; }
 
-    static bool LooksLikePath(string s) => s.StartsWith('/') || s.StartsWith('~') || s.StartsWith('.') || s.Contains('\\') || s.Contains(':') || s.Count(c => c == '/') > 1;
+    internal static bool LooksLikePath(string s) => s.StartsWith('/') || s.StartsWith('~') || s.StartsWith('.') || s.Contains('\\') || s.Contains(':') || s.Count(c => c == '/') > 1;
 
     /// <summary>Where "Save for a pull request" writes: community/results in this clone (tests point it elsewhere).</summary>
     public static Func<string> Folder { get; set; } = () => Path.Combine(Paths.Root, "community", "results");

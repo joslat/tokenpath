@@ -324,10 +324,15 @@ public sealed partial class ReportView
     /// Lab 2's result as a small JSON for community/results: save it into this clone for a pull request, or copy it.
     /// Offered once the fit has its two BF16 models; it holds the card and the numbers, nothing personal.
     /// </summary>
-    Control ShareSection(CardResult r)
+    Control ShareSection(CardResult r) =>
+        ShareSection(H("Share your card's result"), "The card, its driver and engine, and the numbers above. No names, paths or keys.",
+            r.Problem(), r.ToJson(), CardResult.Folder(), "community/results", r.FileName(),
+            $"Your {InferenceSizer.Core.GpuProfile.ShortName(r.Card)}: {r.FixedCostMs:0.00} ms fixed per token, {r.EffectiveBandwidthGbs:0} GB/s effective ({r.EffectiveBandwidthGbs / Math.Max(r.SpecBandwidthGbs, 1e-9) * 100:0}% of {r.SpecBandwidthGbs:0}). Added to community/results, it joins a table of decode floors card by card, all measured the same way.");
+
+    /// <summary>A result as a small JSON for community/results: saved into this clone for a pull request, or copied.
+    /// Lab 2's card result and the share blocks of the other labs' reports (Labs 3 and 5) both show it this way.</summary>
+    Control ShareSection(string h, string sub, string? problem, string json, string folder, string shownFolder, string fileName, string summary)
     {
-        var h = H("Share your card's result");
-        string? problem = r.Problem();
         var status = Ui.T("", 13, Skin.Soft);
         status.Name = "CardResultStatus";
         Control body;
@@ -335,17 +340,15 @@ public sealed partial class ReportView
             body = Ui.T($"Not yet: {problem}.", 14, Skin.Soft);
         else
         {
-            string json = r.ToJson();
-            string folder = CardResult.Folder();
             var save = Ui.Btn("Save for a pull request", () =>
             {
                 try
                 {
                     Directory.CreateDirectory(folder);
-                    string file = Path.Combine(folder, r.FileName());
+                    string file = Path.Combine(folder, fileName);
                     bool replaced = File.Exists(file);
                     File.WriteAllText(file, json);
-                    status.Text = (replaced ? $"Replaced the earlier result from the same day: community/results/{r.FileName()}." : $"Saved community/results/{r.FileName()}.")
+                    status.Text = (replaced ? $"Replaced the earlier result from the same day: {shownFolder}/{fileName}." : $"Saved {shownFolder}/{fileName}.")
                         + " Commit it on a branch and open a pull request: community/README.md says how.";
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { status.Text = "Couldn't save it: " + e.Message; }
@@ -355,14 +358,14 @@ public sealed partial class ReportView
             var copy = Ui.Btn("Copy the JSON", () => { _ = TopLevel.GetTopLevel(this)?.Clipboard?.SetTextAsync(json); status.Text = "Copied."; });
             var code = new SelectableTextBlock { Text = json, FontFamily = Skin.Mono, FontSize = 12.5, Foreground = Skin.CodeInk, TextWrapping = TextWrapping.Wrap };
             body = Ui.V(10,
-                Ui.T($"Your {InferenceSizer.Core.GpuProfile.ShortName(r.Card)}: {r.FixedCostMs:0.00} ms fixed per token, {r.EffectiveBandwidthGbs:0} GB/s effective ({r.EffectiveBandwidthGbs / r.SpecBandwidthGbs * 100:0}% of {r.SpecBandwidthGbs:0}). Added to community/results, it joins a table of decode floors card by card, all measured the same way.", 14, Skin.Ink),
+                Ui.T(summary, 14, Skin.Ink),
                 Ui.H(10, save, copy),
                 status,
                 new Border { Child = code, Background = Skin.Code, Padding = new Thickness(12, 10), CornerRadius = new CornerRadius(8) });
         }
         _md.AppendLine($"## {MdH(h)}").AppendLine();
-        _md.AppendLine(problem is null ? "```json\n" + r.ToJson() + "```" : $"Not yet: {problem}.").AppendLine();
-        return Section(h, "The card, its driver and engine, and the numbers above. No names, paths or keys.", body);
+        _md.AppendLine(problem is null ? "```json\n" + json + "```" : $"Not yet: {problem}.").AppendLine();
+        return Section(h, sub, body);
     }
 
     double ParamNum(string id, double def) =>

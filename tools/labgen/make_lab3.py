@@ -205,6 +205,8 @@ lab = {
         "prefix": {"param": "prefix"},
         "new": {"param": "new"},
         "pool": {"param": "pool", "step": "many"},
+        "users": {"param": "users", "step": "shared-cache"},
+        "osl": {"param": "osl", "step": "shared-cache"},
         "fit": {"op": "ratio", "a": "kv", "b": "prefix"},
     },
     "report": [
@@ -229,6 +231,28 @@ lab = {
          "bar": {"label": "TTFT p50 (ms): lower is better", "metric": "time_to_first_token.p50", "unit": "ms", "fmt": "#,0"}},
         {"type": "text", "title": "If a run shows seconds-long outliers",
          "text": "A TTFT p95 of many seconds while p50 is small means a few requests stalled. In testing that happened when Windows needed GPU memory while vLLM was running: the driver pauses the GPU to make room. Open the step's run on the Run tab: if the slow requests arrived together, rerun the step with more headroom and fewer apps open."},
+        {"type": "share", "title": "Share your card's result",
+         "sub": "The card and driver Setup read, the vLLM version, the model, the settings and the numbers above. No names, paths or keys.",
+         "share": {
+             "model": "model", "engineStep": "check",
+             "settings": [
+                 {"key": "prefixTokens", "value": "prefix", "label": "Shared prefix", "unit": "tokens"},
+                 {"key": "newTokens", "value": "new", "label": "New tokens per request", "unit": "tokens"},
+                 {"key": "outputTokens", "value": "osl", "label": "Output tokens", "unit": "tokens"},
+                 {"key": "users", "value": "users", "label": "Users at once"},
+                 {"key": "prefixPool", "value": "pool", "label": "Different prefixes (step 4)"},
+             ],
+             "results": [
+                 {"key": "kvTokens", "value": "kv", "label": "KV cache", "unit": "tokens", "fmt": "#,0"},
+                 {"key": "prefixesFit", "value": "fit", "label": "Prefixes that fit", "fmt": "0.0", "column": False},
+                 {"key": "ttftCachedMs", "value": "ttft_c", "label": "TTFT p50, cache on", "unit": "ms", "fmt": "#,0", "column": False},
+                 {"key": "ttftUncachedMs", "value": "ttft_nc", "label": "TTFT p50, cache off", "unit": "ms", "fmt": "#,0", "column": False},
+                 {"key": "ttftSpeedup", "value": "speedup", "label": "TTFT speed-up", "fmt": "x0.0"},
+                 {"key": "hitRateOnePrefixPct", "value": "hit1", "label": "From the cache, one prefix", "fmt": "%0"},
+                 {"key": "hitRateManyPct", "value": "hitN", "label": "From the cache, many prefixes", "fmt": "%0"},
+                 {"key": "throughputGainPct", "value": "tput_gain", "label": "Throughput, cache versus none", "fmt": "+%0"},
+             ],
+             "summary": "With the cache on, first tokens came {=speedup:0.0}× faster; with {=pool:0} prefixes competing for room for about {=fit:0.0}, {=hitN:0}% of prompt tokens still came from the cache. Saved to community/results/lab3, it joins a table of prefix caching, card by card."}},
     ],
     "say": ("\"With one shared {=prefix:#,0}-token prefix, prefix caching cut median TTFT from {=ttft_nc:0} ms to {=ttft_c:0} ms on my {=gpu}, "
             "{=speedup:0.0}× faster, because only the {=new:0} new tokens were prefilled: {=hit1:0}% of prompt tokens came from the cache. "

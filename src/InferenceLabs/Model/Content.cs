@@ -251,10 +251,47 @@ public sealed class ReportChart
     public string TargetLabel { get; set; } = "target";
 }
 
+/// <summary>One number in a shared lab result: a key in the saved file, the named value it comes from, and how the
+/// report and the community table show it.</summary>
+public sealed class ShareField
+{
+    /// <summary>The key in the file: camelCase letters and digits ("kvTokens").</summary>
+    public string Key { get; set; } = "";
+    /// <summary>A name in the lab's Values.</summary>
+    public string Value { get; set; } = "";
+    public string Label { get; set; } = "";
+    public string Unit { get; set; } = "";
+    public string Fmt { get; set; } = "";
+    /// <summary>The result can be shared without it (a step that may be skipped).</summary>
+    public bool Optional { get; set; }
+    /// <summary>Shown as a column of the community table (tools/community/make_table.py); false keeps it in the file only.</summary>
+    public bool Column { get; set; } = true;
+}
+
+/// <summary>A "share" block: what a lab's result for community/results holds, beyond the card, driver and engine.</summary>
+public sealed class ReportShare
+{
+    /// <summary>The parameter that names the served model.</summary>
+    public string Model { get; set; } = "model";
+    /// <summary>The step whose output says vLLM's version ("vLLM 0.19.1").</summary>
+    public string EngineStep { get; set; } = "check";
+    /// <summary>The conditions the numbers depend on (parameters, as named values): all required.</summary>
+    public List<ShareField> Settings { get; set; } = new();
+    /// <summary>The measured numbers.</summary>
+    public List<ShareField> Results { get; set; } = new();
+    /// <summary>The server step the measured runs must have used, when the lab has others (Rivals) that could have
+    /// served them instead: Lab 5's sweep counts only against vLLM, not against NIM.</summary>
+    public string? Server { get; set; }
+    public List<string> Rivals { get; set; } = new();
+    /// <summary>The line above the buttons, a report template ({=name}).</summary>
+    public string Summary { get; set; } = "";
+}
+
 /// <summary>
 /// A report section. Type "tiles" (Tiles), "compare" (Rows × Cols, plus a bar chart of Bar), "sweeps" (Series of
 /// concurrency sweeps: Charts and a table of Cols per level, with Ratio between the first two series), "csv" (Series
-/// of CSV files from the steps' runs, column X against column Y) or "text" (Text).
+/// of CSV files from the steps' runs, column X against column Y), "share" (Share: the card's result for
+/// community/results) or "text" (Text).
 /// </summary>
 public sealed class ReportBlock
 {
@@ -275,6 +312,7 @@ public sealed class ReportBlock
     public string Y { get; set; } = "";
     public string XTitle { get; set; } = "";
     public string YTitle { get; set; } = "";
+    public ReportShare? Share { get; set; }
 }
 
 sealed class CatalogEntry
