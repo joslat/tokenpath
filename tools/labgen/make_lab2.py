@@ -1,5 +1,6 @@
 """Writes content/labs/lab2.json. Kept as a script so the commands' quoting stays readable."""
 import json, sys
+from common import UTIL, CUDA_ANN, FREE_BUBBLE   # the memory budget, shared with every lab that starts vLLM
 
 OUT = sys.argv[1]
 
@@ -10,13 +11,14 @@ AWK_GB = "'BEGIN { printf \"%s: %.2f GB of weights (%.2f GiB)\\n\", m, b / 1e9, 
 PY_CHECK = "\"import torch, vllm; print('vllm', vllm.__version__, '| torch', torch.__version__, '| CUDA', torch.version.cuda, '| GPU visible:', torch.cuda.is_available())\""
 
 UTIL_ANN = {
+    **CUDA_ANN,
     "--query-gpu": "Ask nvidia-smi for specific fields: free memory, then total memory.",
     "--format": "csv,noheader,nounits: just the number in MiB, no header and no unit.",
     "FREE=$(nvidia-smi": "$( ) runs a command and captures its output: FREE becomes the free memory in MiB.",
     "TOTAL=$(nvidia-smi": "The card's total memory in MiB.",
     "UTIL=$(awk": "Bash can't do decimals, so awk computes the fraction.",
     "-v": "awk: set a variable before its program runs.",
-    "f=$FREE": "awk's f: the free memory.",
+    "f=$FREE": "awk's f: the free memory, the smaller of the two readings.",
     "t=$TOTAL": "awk's t: the total memory.",
     "h={{headroom}}": "awk's h: the headroom parameter, in MiB.",
     '"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL"': "Print the budget, so you see it, and start the server log with it: the report reads it back from there.",
@@ -38,12 +40,6 @@ UTIL_ANN = {
 UTIL_SELF = {k: v for k, v in UTIL_ANN.items() if not k.startswith("-a ")}
 UTIL_SELF[">>"] = "Append the server's output to the log, after the budget line."
 
-UTIL = (
-    "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\n"
-    "TOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\n"
-    "UTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} " + AWK_UTIL + "\n"
-    "echo \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\n"
-)
 NOSTATS = "export HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n"
 
 
@@ -88,7 +84,7 @@ def bench_c1(model):
 
 SERVER_BUBBLES = [
     {"pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)", "kind": "info",
-     "title": "Budget: {3} of the GPU", "text": "{1} MiB were free, minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."},
+     "title": "Budget: {3} of the GPU", "text": "{1} MiB were free (the smaller reading), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."},
     {"pattern": "pin_memory=False.*WSL", "kind": "info", "title": "WSL detected", "text": "vLLM turns off pinned host memory under WSL. It only slows copies between CPU and GPU, which decode doesn't do."},
     {"pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)", "kind": "insight", "title": "Weights: {1} GiB", "text": "This is what every decode step has to read. Divide by your bandwidth for the floor: {1} GiB × 1.074 GB/GiB ÷ {{bandwidth}} GB/s."},
     {"pattern": "torch\\.compile (?:takes|took) ([\\d.]+) ?s in total", "kind": "info", "title": "Compiled in {1} s", "text": "torch.compile fuses the model's small operations into fewer kernels. It's cached, so the next start is faster."},
@@ -101,6 +97,7 @@ SERVER_BUBBLES = [
     {"pattern": "(?i)CUDA out of memory|OutOfMemoryError", "kind": "error", "title": "Out of GPU memory", "text": "The budget was too small for weights plus working memory. Lower the max model length, raise free memory by closing apps, then start again."},
     {"pattern": "(?i)(larger than the available KV cache memory|No available memory for the cache blocks)", "kind": "error", "title": "No room for even one full request", "text": "The KV cache can't hold one request of the max model length. Lower the max model length parameter, or free GPU memory."},
     {"pattern": "Address already in use", "kind": "error", "title": "Port taken", "text": "Another server is still running on this port: stop it (a running service step, or another lab's), then start again."},
+    FREE_BUBBLE,   # last, so the positions other labs pick by stay the same
 ]
 
 lab = {
@@ -365,7 +362,7 @@ lab = {
                     "annotations": {**UTIL_SELF, **SELF_ANN,
                         "--enforce-eager": "Run the model op by op (PyTorch eager mode): no torch.compile, no CUDA graphs.",
                     },
-                    "bubbles": [SERVER_BUBBLES[i] for i in (0, 2, 5, 6, 9, 10, 11, 12)],
+                    "bubbles": [SERVER_BUBBLES[i] for i in (0, 2, 5, 6, 9, 10, 11, 12)] + [FREE_BUBBLE],
                 },
                 {
                     "id": "q4",
@@ -387,7 +384,7 @@ lab = {
                         "2>/dev/null": "Hide the offline attempt's error when the model isn't cached yet; the online download after || then fetches it.",
                         "||": "Run what follows only if the command before it failed.",
                     },
-                    "bubbles": [SERVER_BUBBLES[i] for i in (0, 2, 5, 6, 9, 10, 11, 12)] + [
+                    "bubbles": [SERVER_BUBBLES[i] for i in (0, 2, 5, 6, 9, 10, 11, 12)] + [FREE_BUBBLE] + [
                         {"pattern": "(?i)(awq_marlin|marlin)", "kind": "insight", "title": "Marlin kernels", "text": "vLLM's 4-bit GEMM kernels for Ampere and newer: they stream 4-bit weights and unpack them to FP16 in registers."},
                     ],
                 },

@@ -165,12 +165,14 @@ end of life in May 2027; its successor, Zensical, reads the same `mkdocs.yml`.
 Setup rows in a narrow window, Home and End, and `--observe replay:0`. See
 [guide-review.md](guide-review.md#leftovers-fixed-on-the-improvements-branch).
 
+Also done: **vLLM could refuse to start while Windows' display was idle** (medium). The labs sized vLLM's memory from
+`nvidia-smi`'s free memory alone. In WSL, with the display asleep, `nvidia-smi` reported 7,737 MiB free while CUDA saw
+about 7,100, so vLLM asked for more than it could get and stopped ("Free memory on device … is less than desired GPU
+memory utilization"). Every step that starts vLLM (in Labs 2–5 and 10, and Observe's local server, which runs Lab 5's)
+now also asks CUDA through PyTorch (`torch.cuda.mem_get_info`, what vLLM's own check reads), prints both readings and
+sizes the budget from the smaller. It adds about 2 s to each start.
+
 **Still open:**
-- **vLLM can refuse to start when Windows' display is idle (medium).** The labs size vLLM's memory from `nvidia-smi`'s
-  free memory, less the headroom. In WSL, with the display asleep, `nvidia-smi` reported 7,737 MiB free while CUDA
-  itself saw 6.93 GiB, so vLLM asked for more than it could get and stopped ("Free memory on device … is less than
-  desired GPU memory utilization"). A headroom of 1,024 MiB works around it. Fix: read the free memory through CUDA in
-  the vLLM venv (`torch.cuda.mem_get_info`), as vLLM's own check does, and take the smaller of the two.
 - (Low) After a walkthrough stop that opens another page, Back can't return to the tour's own page. No shipped tour has such
   a stop yet.
 - (Low) `ReplayViewTests.RecordWithTheButtonThenReplayFromThePage` failed once while all three test projects ran at the same

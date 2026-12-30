@@ -82,7 +82,7 @@ def struct_step(step_id, title, backend, explain, watch, optional=False, model="
                             "guidance": "Compile schemas with llguidance, Microsoft's Rust engine behind the guidance library, which computes each mask on the fly instead of precomputing tables.",
                             "outlines": "Compile schemas with Outlines, which turns the schema into a regular expression and that into a state machine ahead of time.",
                         }[backend]},
-        "bubbles": [SERVER_BUBBLES[i] for i in (0, 1, 2, 5, 6, 7, 8, 9)] + STRUCT_BUBBLES,
+        "bubbles": [SERVER_BUBBLES[i] for i in (0, 1, 2, 5, 6, 7, 8, 9)] + [FREE_BUBBLE] + STRUCT_BUBBLES,
     }
     if optional:
         st["optional"] = True

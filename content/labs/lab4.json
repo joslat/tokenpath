@@ -120,15 +120,23 @@
           "readyPattern": "Application startup complete",
           "explain": "Lab 2's start-up, with smaller limits so a draft head fits later. Predict ITL at one user: your own Lab 2 report has it for this model (about 10.9 ms on the RTX 3070 this lab was built on).",
           "watch": "Weights about 3.2 GiB, the KV cache, then 'Application startup complete'.",
-          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\nexport VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --max-num-seqs 16 --max-cudagraph-capture-size 64 --disable-uvicorn-access-log 2>&1 | tee -a {{run_dir}}/server.log",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\nexport VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --max-num-seqs 16 --max-cudagraph-capture-size 64 --disable-uvicorn-access-log 2>&1 | tee -a {{run_dir}}/server.log",
           "annotations": {
+            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. In WSL it can be several hundred MiB below nvidia-smi's, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
+            "-c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)'": "python -c runs this one line: mem_get_info() returns (free, total) in bytes, and >> 20 divides by 2²⁰ to get MiB.",
+            "2>/dev/null)": "Hide PyTorch's warnings. If PyTorch can't load, CUDA stays empty and nvidia-smi's number is used.",
+            "\"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"": "Show both readings, so you see when they differ.",
+            "FREE=$(awk": "Keep the smaller reading: ask vLLM for more than CUDA sees and it refuses to start.",
+            "s=$FREE": "awk's s: nvidia-smi's free memory.",
+            "c=\"${CUDA:-0}\"": "awk's c: CUDA's free memory. ${CUDA:-0} is 0 when CUDA couldn't be read.",
+            "'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')": "c when CUDA's reading is a whole number (~ /^[0-9]+$/), above 0 and smaller than s; otherwise s. + 0 makes awk compare numbers, not text.",
             "--query-gpu": "Ask nvidia-smi for specific fields: free memory, then total memory.",
             "--format": "csv,noheader,nounits: just the number in MiB, no header and no unit.",
             "FREE=$(nvidia-smi": "$( ) runs a command and captures its output: FREE becomes the free memory in MiB.",
             "TOTAL=$(nvidia-smi": "The card's total memory in MiB.",
             "UTIL=$(awk": "Bash can't do decimals, so awk computes the fraction.",
             "-v": "awk: set a variable before its program runs.",
-            "f=$FREE": "awk's f: the free memory.",
+            "f=$FREE": "awk's f: the free memory, the smaller of the two readings.",
             "t=$TOTAL": "awk's t: the total memory.",
             "h={{headroom}}": "awk's h: the headroom parameter, in MiB.",
             "\"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\"": "Print the budget, so you see it, and start the server log with it: the report reads it back from there.",
@@ -154,7 +162,7 @@
               "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
               "kind": "info",
               "title": "Budget: {3} of the GPU",
-              "text": "{1} MiB were free, minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+              "text": "{1} MiB were free (the smaller reading), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
             },
             {
               "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
@@ -209,6 +217,12 @@
               "kind": "error",
               "title": "Port taken",
               "text": "Another server is still running on this port: stop it (a running service step, or another lab's), then start again."
+            },
+            {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB says CUDA",
+              "kind": "info",
+              "title": "Free memory: {1} MiB, or {2}",
+              "text": "Two readings of the same card. Under WSL they can differ by a few hundred MiB, more while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
             },
             {
               "pattern": "Running: (\\d+) reqs, Waiting: (\\d+) reqs, GPU KV cache usage: ([\\d.]+)%, Prefix cache hit rate: ([\\d.]+)%",
@@ -329,15 +343,23 @@
           "readyPattern": "Application startup complete",
           "explain": "The same server plus the head. Predict the KV cache: smaller than the baseline's, because the head's weights and its own KV take room.",
           "watch": "One 'Model loading' line, about 0.25 GiB more than the baseline's (the draft head), a smaller KV cache, then 'Application startup complete'.",
-          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\nexport VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --max-num-seqs 16 --max-cudagraph-capture-size 64 --disable-uvicorn-access-log --speculative-config '{\"method\":\"eagle3\",\"model\":\"{{draft}}\",\"num_speculative_tokens\":{{k}}}' 2>&1 | tee -a {{run_dir}}/server.log",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\nexport VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --max-num-seqs 16 --max-cudagraph-capture-size 64 --disable-uvicorn-access-log --speculative-config '{\"method\":\"eagle3\",\"model\":\"{{draft}}\",\"num_speculative_tokens\":{{k}}}' 2>&1 | tee -a {{run_dir}}/server.log",
           "annotations": {
+            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. In WSL it can be several hundred MiB below nvidia-smi's, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
+            "-c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)'": "python -c runs this one line: mem_get_info() returns (free, total) in bytes, and >> 20 divides by 2²⁰ to get MiB.",
+            "2>/dev/null)": "Hide PyTorch's warnings. If PyTorch can't load, CUDA stays empty and nvidia-smi's number is used.",
+            "\"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"": "Show both readings, so you see when they differ.",
+            "FREE=$(awk": "Keep the smaller reading: ask vLLM for more than CUDA sees and it refuses to start.",
+            "s=$FREE": "awk's s: nvidia-smi's free memory.",
+            "c=\"${CUDA:-0}\"": "awk's c: CUDA's free memory. ${CUDA:-0} is 0 when CUDA couldn't be read.",
+            "'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')": "c when CUDA's reading is a whole number (~ /^[0-9]+$/), above 0 and smaller than s; otherwise s. + 0 makes awk compare numbers, not text.",
             "--query-gpu": "Ask nvidia-smi for specific fields: free memory, then total memory.",
             "--format": "csv,noheader,nounits: just the number in MiB, no header and no unit.",
             "FREE=$(nvidia-smi": "$( ) runs a command and captures its output: FREE becomes the free memory in MiB.",
             "TOTAL=$(nvidia-smi": "The card's total memory in MiB.",
             "UTIL=$(awk": "Bash can't do decimals, so awk computes the fraction.",
             "-v": "awk: set a variable before its program runs.",
-            "f=$FREE": "awk's f: the free memory.",
+            "f=$FREE": "awk's f: the free memory, the smaller of the two readings.",
             "t=$TOTAL": "awk's t: the total memory.",
             "h={{headroom}}": "awk's h: the headroom parameter, in MiB.",
             "\"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\"": "Print the budget, so you see it, and start the server log with it: the report reads it back from there.",
@@ -364,7 +386,7 @@
               "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
               "kind": "info",
               "title": "Budget: {3} of the GPU",
-              "text": "{1} MiB were free, minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+              "text": "{1} MiB were free (the smaller reading), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
             },
             {
               "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
@@ -419,6 +441,12 @@
               "kind": "error",
               "title": "Port taken",
               "text": "Another server is still running on this port: stop it (a running service step, or another lab's), then start again."
+            },
+            {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB says CUDA",
+              "kind": "info",
+              "title": "Free memory: {1} MiB, or {2}",
+              "text": "Two readings of the same card. Under WSL they can differ by a few hundred MiB, more while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
             },
             {
               "pattern": "Running: (\\d+) reqs, Waiting: (\\d+) reqs, GPU KV cache usage: ([\\d.]+)%, Prefix cache hit rate: ([\\d.]+)%",
@@ -623,15 +651,23 @@
           "readyPattern": "Application startup complete",
           "explain": "No extra weights: predict a KV cache close to the baseline's.",
           "watch": "The KV cache, then 'Application startup complete'.",
-          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\nexport VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --max-num-seqs 16 --max-cudagraph-capture-size 64 --disable-uvicorn-access-log --speculative-config '{\"method\":\"ngram\",\"num_speculative_tokens\":{{k}},\"prompt_lookup_max\":4,\"prompt_lookup_min\":2}' 2>&1 | tee -a {{run_dir}}/server.log",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\nexport VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --max-num-seqs 16 --max-cudagraph-capture-size 64 --disable-uvicorn-access-log --speculative-config '{\"method\":\"ngram\",\"num_speculative_tokens\":{{k}},\"prompt_lookup_max\":4,\"prompt_lookup_min\":2}' 2>&1 | tee -a {{run_dir}}/server.log",
           "annotations": {
+            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. In WSL it can be several hundred MiB below nvidia-smi's, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
+            "-c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)'": "python -c runs this one line: mem_get_info() returns (free, total) in bytes, and >> 20 divides by 2²⁰ to get MiB.",
+            "2>/dev/null)": "Hide PyTorch's warnings. If PyTorch can't load, CUDA stays empty and nvidia-smi's number is used.",
+            "\"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"": "Show both readings, so you see when they differ.",
+            "FREE=$(awk": "Keep the smaller reading: ask vLLM for more than CUDA sees and it refuses to start.",
+            "s=$FREE": "awk's s: nvidia-smi's free memory.",
+            "c=\"${CUDA:-0}\"": "awk's c: CUDA's free memory. ${CUDA:-0} is 0 when CUDA couldn't be read.",
+            "'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')": "c when CUDA's reading is a whole number (~ /^[0-9]+$/), above 0 and smaller than s; otherwise s. + 0 makes awk compare numbers, not text.",
             "--query-gpu": "Ask nvidia-smi for specific fields: free memory, then total memory.",
             "--format": "csv,noheader,nounits: just the number in MiB, no header and no unit.",
             "FREE=$(nvidia-smi": "$( ) runs a command and captures its output: FREE becomes the free memory in MiB.",
             "TOTAL=$(nvidia-smi": "The card's total memory in MiB.",
             "UTIL=$(awk": "Bash can't do decimals, so awk computes the fraction.",
             "-v": "awk: set a variable before its program runs.",
-            "f=$FREE": "awk's f: the free memory.",
+            "f=$FREE": "awk's f: the free memory, the smaller of the two readings.",
             "t=$TOTAL": "awk's t: the total memory.",
             "h={{headroom}}": "awk's h: the headroom parameter, in MiB.",
             "\"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\"": "Print the budget, so you see it, and start the server log with it: the report reads it back from there.",
@@ -658,7 +694,7 @@
               "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
               "kind": "info",
               "title": "Budget: {3} of the GPU",
-              "text": "{1} MiB were free, minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+              "text": "{1} MiB were free (the smaller reading), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
             },
             {
               "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
@@ -713,6 +749,12 @@
               "kind": "error",
               "title": "Port taken",
               "text": "Another server is still running on this port: stop it (a running service step, or another lab's), then start again."
+            },
+            {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB says CUDA",
+              "kind": "info",
+              "title": "Free memory: {1} MiB, or {2}",
+              "text": "Two readings of the same card. Under WSL they can differ by a few hundred MiB, more while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
             },
             {
               "pattern": "Running: (\\d+) reqs, Waiting: (\\d+) reqs, GPU KV cache usage: ([\\d.]+)%, Prefix cache hit rate: ([\\d.]+)%",

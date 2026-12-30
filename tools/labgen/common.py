@@ -26,9 +26,18 @@ def write(lab):
 AWK_UTIL = "'BEGIN { printf \"%.2f\", (f - h) / t }')"
 TRAP = "'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true'"
 
+# CUDA's own reading of free memory, through PyTorch in vLLM's venv: the number vLLM's start-up check compares with.
+# In WSL it can be several hundred MiB below nvidia-smi's (seen while Windows' display was asleep: 7,737 MiB against
+# 7,096), and a budget sized from nvidia-smi alone then makes vLLM refuse to start. The budget takes the smaller.
+PY_FREE = "'import torch; print(torch.cuda.mem_get_info()[0] >> 20)'"
+AWK_MIN = "'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')"
+FREE_MSG = "\"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\""
 UTIL = (
     "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\n"
     "TOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\n"
+    f"CUDA=$(~/.venvs/vllm/bin/python -c {PY_FREE} 2>/dev/null)\n"
+    "echo " + FREE_MSG + "\n"
+    "FREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" " + AWK_MIN + "\n"
     "UTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} " + AWK_UTIL + "\n"
     "echo \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\n"
 )
@@ -36,14 +45,26 @@ UTIL = (
 # A stalled request to the Hub can otherwise hang the start for minutes.
 ENV = "export HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n"
 
+CUDA_ANN = {
+    "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. In WSL it can be several hundred MiB below nvidia-smi's, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
+    f"-c {PY_FREE}": "python -c runs this one line: mem_get_info() returns (free, total) in bytes, and >> 20 divides by 2²⁰ to get MiB.",
+    "2>/dev/null)": "Hide PyTorch's warnings. If PyTorch can't load, CUDA stays empty and nvidia-smi's number is used.",
+    FREE_MSG: "Show both readings, so you see when they differ.",
+    "FREE=$(awk": "Keep the smaller reading: ask vLLM for more than CUDA sees and it refuses to start.",
+    "s=$FREE": "awk's s: nvidia-smi's free memory.",
+    'c="${CUDA:-0}"': "awk's c: CUDA's free memory. ${CUDA:-0} is 0 when CUDA couldn't be read.",
+    AWK_MIN: "c when CUDA's reading is a whole number (~ /^[0-9]+$/), above 0 and smaller than s; otherwise s. + 0 makes awk compare numbers, not text.",
+}
+
 UTIL_ANN = {
+    **CUDA_ANN,
     "--query-gpu": "Ask nvidia-smi for specific fields: free memory, then total memory.",
     "--format": "csv,noheader,nounits: just the number in MiB, no header and no unit.",
     "FREE=$(nvidia-smi": "$( ) runs a command and captures its output: FREE becomes the free memory in MiB.",
     "TOTAL=$(nvidia-smi": "The card's total memory in MiB.",
     "UTIL=$(awk": "Bash can't do decimals, so awk computes the fraction.",
     "-v": "awk: set a variable before its program runs.",
-    "f=$FREE": "awk's f: the free memory.",
+    "f=$FREE": "awk's f: the free memory, the smaller of the two readings.",
     "t=$TOTAL": "awk's t: the total memory.",
     "h={{headroom}}": "awk's h: the headroom parameter, in MiB.",
     '"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL"': "Print the budget, so you see it, and start the server log with it: the report reads it back from there.",
@@ -97,9 +118,13 @@ def self_serve(model, max_len, extra="", grep="Model loading took|KV cache size|
             f"grep -E '{grep}' {{{{run_dir}}}}/server.log | cut -c1-160 || true\n")
 
 
+# Shown when the two readings of free memory come out; Lab 2 imports it too.
+FREE_BUBBLE = {"pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB says CUDA", "kind": "info",
+               "title": "Free memory: {1} MiB, or {2}", "text": "Two readings of the same card. Under WSL they can differ by a few hundred MiB, more while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."}
+
 SERVER_BUBBLES = [
     {"pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)", "kind": "info",
-     "title": "Budget: {3} of the GPU", "text": "{1} MiB were free, minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."},
+     "title": "Budget: {3} of the GPU", "text": "{1} MiB were free (the smaller reading), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."},
     {"pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)", "kind": "insight", "title": "Weights: {1} GiB", "text": "Loaded in {2} s. Everything left in the budget after the weights and working memory becomes KV cache."},
     {"pattern": "GPU KV cache size: ([\\d,]+) tokens", "kind": "success", "title": "KV cache: {1} tokens", "text": "The total context that fits across all requests at once."},
     {"pattern": "Maximum concurrency for ([\\d,]+) tokens per request: ([\\d.]+)x", "kind": "insight", "title": "{2} requests of {1} tokens fit at once", "text": "Shorter requests fit more."},
@@ -109,6 +134,7 @@ SERVER_BUBBLES = [
     {"pattern": "(?i)(larger than the available KV cache memory|No available memory for the cache blocks)", "kind": "error", "title": "No room for even one full request", "text": "The KV cache can't hold one request of the max model length. Lower the max model length parameter, or free GPU memory."},
     {"pattern": "(?i)IncompleteSnapshotError|We couldn't connect to|OfflineModeIsEnabled|Cannot find an appropriate cached snapshot", "kind": "error", "title": "Weights not in the cache", "text": "This step runs offline. Run this lab's check step first: it downloads anything missing. Then start again."},
     {"pattern": "Address already in use", "kind": "error", "title": "Port taken", "text": "Another server is still running on this port: stop it (a running service step, or another lab's), then start again."},
+    FREE_BUBBLE,   # last, so the positions other labs pick by stay the same
 ]
 
 # vLLM's periodic stats line, every 10 s while it's busy.

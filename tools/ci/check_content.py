@@ -61,6 +61,25 @@ def main() -> int:
     if r.returncode != 0:
         problems.append(f"community results:\n{(r.stdout + r.stderr).strip()[-1500:]}")
 
+    # 5. Every step that starts vLLM sizes its memory from the smaller of nvidia-smi's and CUDA's free memory (vLLM's
+    #    own check reads CUDA's; under WSL nvidia-smi can report hundreds of MiB more), and explains both readings.
+    for lab in sorted(LABS.glob("lab*.json")):
+        for sec in json.loads(lab.read_text(encoding="utf-8")).get("sections", []):
+            for st in sec.get("steps", []):
+                cmd = st.get("command", "")
+                if "vllm serve" not in cmd or "--gpu-memory-utilization $UTIL" not in cmd:
+                    continue
+                missing = [what for what, ok in (
+                    ("CUDA's reading (torch.cuda.mem_get_info)", "torch.cuda.mem_get_info" in cmd),
+                    ("the smaller of the two readings", "FREE=$(awk -v s=$FREE" in cmd and cmd.index("FREE=$(awk -v s=$FREE") < cmd.index("UTIL=$(awk")),
+                    ("the bubble on the two readings", any("says nvidia-smi" in b.get("pattern", "") for b in st.get("bubbles", []))),
+                ) if not ok]
+                if missing:
+                    problems.append(f"{lab.name} {st.get('id')}: starts vLLM without " + ", ".join(missing))
+                pats = [b.get("pattern") for b in st.get("bubbles", [])]
+                if len(pats) != len(set(pats)):
+                    problems.append(f"{lab.name} {st.get('id')}: the same bubble twice")
+
     for p in problems:
         print("✕", p, end="\n\n")
     print("content checks:", "FAILED" if problems else "all passed")
