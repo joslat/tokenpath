@@ -30,6 +30,35 @@ public class SimulatorTests
         Assert.False(e.HasWork, "the simulator never drained its work");
     }
 
+    /// <summary>
+    /// Lab 11's optional step: Qwen3-0.6B on the RTX 3070, one random prompt at a time, the median of three tries. The
+    /// measured TTFT also holds about 9 ms outside the engine (the fit's intercept: the request and the client), which the
+    /// simulator doesn't model, so it's added here.
+    /// </summary>
+    [Theory]
+    [InlineData(512, 26.7)]
+    [InlineData(2048, 87.5)]
+    [InlineData(8192, 477.3)]
+    [InlineData(15000, 1182.6)]
+    public void One_prompt_alone_takes_what_Lab_11_measured_on_the_3070(int tokens, double measuredMs)
+    {
+        var e = new SimEngine();
+        var r = e.Submit(tokens, Unique(tokens, 3), 1, Forever, new CountingSink(), 0);
+        RunToEnd(e);
+        double ms = (r.FirstTokenAt!.Value - r.ArrivedAt) * 1000 + 9.0;
+        Assert.InRange(ms, measuredMs * 0.9, measuredMs * 1.1);
+    }
+
+    [Fact]
+    public void A_cached_prefix_saves_its_compute_but_still_counts_in_attention()
+    {
+        var s = new SimSpec();
+        // 1,000 new tokens after 9,000 of context cost more than the same 1,000 at the start of a prompt.
+        Assert.True(s.PrefillSeconds(9_000, 1_000) > s.PrefillSeconds(0, 1_000) * 1.5);
+        // Chunks add up to the whole: attention is (o + n)² − o² per chunk.
+        Assert.Equal(s.PrefillSeconds(0, 6_000), s.PrefillSeconds(0, 2_048) + s.PrefillSeconds(2_048, 2_048) + s.PrefillSeconds(4_096, 1_904), 12);
+    }
+
     [Fact]
     public void TokensAreConserved()
     {

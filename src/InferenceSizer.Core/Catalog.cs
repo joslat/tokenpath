@@ -4,7 +4,15 @@ namespace InferenceSizer.Core;
 
 /// <summary>A model as the sizing formulas see it. Parameter counts are in billions.</summary>
 /// <param name="ActiveB">Parameters used per token. Smaller than TotalB for a mixture of experts.</param>
-public record ModelSpec(string Name, double TotalB, double ActiveB, int Layers, int KvHeads, int HeadDim, int Hidden);
+/// <param name="Heads">Query heads (the config's num_attention_heads). 0: the hidden size is the attention width.</param>
+public record ModelSpec(string Name, double TotalB, double ActiveB, int Layers, int KvHeads, int HeadDim, int Hidden, int Heads = 0)
+{
+    /// <summary>
+    /// Query heads × head size: the width attention works at. Usually the hidden size, but not always: Qwen3 0.6B has a
+    /// hidden size of 1,024 and 16 heads of 128, so its attention is 2,048 wide.
+    /// </summary>
+    public int AttentionWidth => Heads > 0 ? Heads * HeadDim : Hidden;
+}
 
 /// <summary>Spec-sheet numbers. TFLOPS are dense, and 0 means the tensor cores have no such format.</summary>
 public record GpuSpec(string Name, double MemoryGb, double BandwidthGbs, double Bf16Tflops, double Fp8Tflops, double Fp4Tflops);
@@ -30,7 +38,7 @@ public record Catalog(ModelSpec[] Models, GpuSpec[] Gpus)
         if (c?.Models is not { Length: > 0 } || c.Gpus is not { Length: > 0 })
             throw new InvalidDataException("The catalog needs at least one model and one GPU.");
         foreach (var m in c.Models)
-            if (string.IsNullOrWhiteSpace(m.Name) || m.TotalB <= 0 || m.ActiveB <= 0 || m.Layers <= 0 || m.KvHeads <= 0 || m.HeadDim <= 0 || m.Hidden <= 0)
+            if (string.IsNullOrWhiteSpace(m.Name) || m.TotalB <= 0 || m.ActiveB <= 0 || m.Layers <= 0 || m.KvHeads <= 0 || m.HeadDim <= 0 || m.Hidden <= 0 || m.Heads < 0)
                 throw new InvalidDataException($"Model '{m.Name}' has a missing or zero value.");
         foreach (var g in c.Gpus)
             if (string.IsNullOrWhiteSpace(g.Name) || g.MemoryGb <= 0 || g.BandwidthGbs <= 0 || g.Bf16Tflops <= 0)

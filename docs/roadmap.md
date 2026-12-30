@@ -207,6 +207,12 @@ sizes the budget from the smaller. It adds about 2 s to each start.
   and its cause (KV cache full, or the token budget), a preemption, prefill, decode with its floor, a tool call. The
   line holds a few seconds unless the situation changes, so it can be read. Tools wait in simulated time, so slow
   time keeps their length.
+- **Prefill as Lab 11 measured it (built):** the simulator timed prefill at a fixed 15,000 prompt tokens/s, so a
+  512-token prompt's first token came after 47 ms (Lab 11 measured 27) and a 15,000-token one's after 1,039 ms (Lab 11:
+  1,183), counting the 9 ms Lab 11 spends outside the engine. It now has Lab 11's two parts for Qwen3-0.6B on
+  the 3070: 29.7 µs a token through the weights, and attention, 3.12 ms per (1,000 tokens)², which grows with the
+  square of the context and counts cached tokens too. Both scale with the card's BF16 compute. A test checks the
+  simulated TTFT against Lab 11's at 512, 2,048, 8,192 and 15,000 tokens.
 - **Card-aware narration:** a card fires "Memory sets the pace" only where reading the weights is most of a step
   (the 3070, the L40S), and "The fixed cost sets the pace" where it isn't (A100 and up, for a 0.6B model).
 
@@ -245,7 +251,9 @@ Each follows the same pattern: predict, measure on one GPU, explain the gap.
   fitted as a + b·L + c·L², where attention was 43% of a 15,000-token prefill; ITL with a long context (9.5 to 13.6 ms,
   close to the time to read 1.72 GB of KV cache); and the pause a decoding user feels while another's long prompt is
   prefilled, with chunking off (1,765 ms), at vLLM's 2,048-token chunks (328 ms) and at 512 (92 ms). The total wait
-  stayed about 1.76 s each time; smaller chunks cost the long prompt up to 14% more TTFT.
+  stayed about 1.76 s each time; smaller chunks cost the long prompt up to 14% more TTFT. What it measured corrected
+  two tools: the Calculator now sizes attention by query heads × head size (Qwen3 0.6B's is 2,048 wide, twice its
+  hidden size, which gives Lab 11's 59% at 15,000 tokens), and Observe's simulator prefills as Lab 11 measured (item 6).
 - **Quantization (next, Lab 12):** BF16 against FP8 and 4-bit weights, and an FP8 KV cache. Bytes per token, decode
   speed and a small quality check. Written; waits for a 4.7 GB download of the quantized checkpoints to be measured.
 - **Engines compared:** SGLang's RadixAttention against vLLM's prefix cache on the same agent workload; llama.cpp for

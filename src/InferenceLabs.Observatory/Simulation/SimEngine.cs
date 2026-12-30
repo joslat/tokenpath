@@ -27,7 +27,19 @@ public sealed record SimSpec
     public double PerSequenceSeconds { get; init; } = 0.00003;
     public int KvCapacityTokens { get; init; } = 20_000;
     public int BlockSize { get; init; } = 16;
-    public double PrefillTokensPerSecond { get; init; } = 15_000;
+    /// <summary>
+    /// Prefill's part that grows with the prompt: each new token through the weights. Lab 11 measured Qwen3-0.6B on the
+    /// RTX 3070 with random prompts of 512 to 15,000 tokens: TTFT = 9.0 ms + 31.5 ms per 1,000 tokens + 3.12 ms per
+    /// (1,000 tokens)². With 2,048-token chunks, 1.8 µs of the 31.5 is each chunk's step (weights and fixed cost, timed
+    /// separately here), which leaves 29.7 µs a token.
+    /// </summary>
+    public double PrefillTokensPerSecond { get; init; } = 33_700;
+    /// <summary>
+    /// Prefill's part that grows with the square of the prompt: attention, each new token against every token before it.
+    /// A chunk from position <c>o</c> to <c>o + n</c> costs this × ((o + n)² − o²), so cached tokens still count as
+    /// context. Lab 11's fit: 3.12 ms per (1,000 tokens)², 59% of a 15,000-token TTFT.
+    /// </summary>
+    public double AttentionSecondsPerTokenSquared { get; init; } = 3.12e-9;
     public int MaxNumSeqs { get; init; } = 256;
     /// <summary>The scheduler's token budget per step (vLLM's max_num_batched_tokens; chunked prefill).</summary>
     public int MaxBatchedTokens { get; init; } = 2048;
@@ -90,6 +102,7 @@ public sealed record SimSpec
             OtherMemoryBytes = other,
             KvCapacityTokens = kvTokens,
             PrefillTokensPerSecond = b.PrefillTokensPerSecond * compute,
+            AttentionSecondsPerTokenSquared = b.AttentionSecondsPerTokenSquared / compute,
             PerSequenceSeconds = b.PerSequenceSeconds / compute,
             PowerLimitW = power,
             IdlePowerW = Math.Round(power * b.IdlePowerW / b.PowerLimitW),
@@ -107,12 +120,16 @@ public sealed record SimSpec
         foreach (int c in contexts) t += c * KvBytesPerToken / BandwidthBytesPerSecond + PerSequenceSeconds;
         return t;
     }
+    /// <summary>The compute of one prefill chunk of <paramref name="tokens"/> tokens after <paramref name="before"/> tokens
+    /// of context (cached or computed earlier): the tokens through the weights, and their attention to everything before.</summary>
+    public double PrefillSeconds(int before, int tokens) =>
+        tokens / PrefillTokensPerSecond + AttentionSecondsPerTokenSquared * ((double)(before + tokens) * (before + tokens) - (double)before * before);
     public double WeightsReadSeconds => WeightsBytes / BandwidthBytesPerSecond;
     public double KvReservedBytes => (double)KvBlocks * BlockSize * KvBytesPerToken;
     /// <summary>The share of a one-user decode step spent reading the weights (the rest is the fixed cost).</summary>
     public double WeightsShare => WeightsReadSeconds / (WeightsReadSeconds + FixedStepSeconds);
     public string Describe() => string.Create(CultureInfo.InvariantCulture,
-        $"{WeightsBytes / 1e9:0.0} GB weights ÷ {BandwidthBytesPerSecond / 1e9:0} GB/s = {WeightsReadSeconds * 1000:0.0} ms per step + {FixedStepSeconds * 1000:0.00} ms fixed; prefill {PrefillTokensPerSecond:#,0} tok/s; KV {KvBlocks * BlockSize:#,0} tokens; up to {MaxNumSeqs:#,0} sequences and {MaxBatchedTokens:#,0} tokens a step");
+        $"{WeightsBytes / 1e9:0.0} GB weights ÷ {BandwidthBytesPerSecond / 1e9:0} GB/s = {WeightsReadSeconds * 1000:0.0} ms per step + {FixedStepSeconds * 1000:0.00} ms fixed; prefill {PrefillTokensPerSecond:#,0} tok/s + attention {AttentionSecondsPerTokenSquared * 1e9:0.00} ms per (1,000 tokens)²; KV {KvBlocks * BlockSize:#,0} tokens; up to {MaxNumSeqs:#,0} sequences and {MaxBatchedTokens:#,0} tokens a step");
 }
 
 /// <summary>A card Observe can simulate: what its GPU ▾ menu lists.</summary>
@@ -171,7 +188,8 @@ public sealed class SimRequest
 /// under a token budget, a paged KV cache with prefix caching (blocks named by a hash chain, freed
 /// blocks kept until evicted), FIFO admission with head-of-line blocking when the KV cache is full,
 /// and recompute preemption when a running sequence needs a block and none is free.
-/// Step time = fixed + weights ÷ bandwidth + Σ (each sequence's KV bytes ÷ bandwidth + a small cost) + prefill tokens ÷ prefill rate.
+/// Step time = fixed + weights ÷ bandwidth + Σ (each sequence's KV bytes ÷ bandwidth + a small cost) + each prefill chunk's tokens ÷ prefill rate
+/// + its attention to the context before it.
 /// Not thread-safe: <see cref="SimulatedBackend"/> wraps it in a lock.
 /// </summary>
 public sealed class SimEngine
@@ -333,9 +351,7 @@ public sealed class SimEngine
         }
 
         double dur = Spec.StepSeconds(step.Decoders.Select(r => r.ContextTokens));
-        int prefillTokens = 0;
-        foreach (var (_, c) in step.Prefills) prefillTokens += c;
-        dur += prefillTokens / Spec.PrefillTokensPerSecond;
+        foreach (var (r, c) in step.Prefills) dur += Spec.PrefillSeconds(r.ContextTokens, c);
         step.End = now + dur;
         LastStepSeconds = dur;
         return step;

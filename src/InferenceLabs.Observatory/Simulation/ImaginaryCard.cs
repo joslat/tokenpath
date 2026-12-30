@@ -43,7 +43,8 @@ public static class ImaginaryCard
         double share = (read + kv) / step;
         // Prefill in chunks of the scheduler's token budget: each chunk is a step, with its fixed cost and weight read.
         int chunks = (int)Math.Ceiling(LongPrompt / (double)s.MaxBatchedTokens);
-        double ttft = chunks * (s.FixedStepSeconds + s.WeightsReadSeconds) * 1000 + LongPrompt / s.PrefillTokensPerSecond * 1000;
+        double attention = s.PrefillSeconds(0, LongPrompt) * 1000 - LongPrompt / s.PrefillTokensPerSecond * 1000;
+        double ttft = chunks * (s.FixedStepSeconds + s.WeightsReadSeconds) * 1000 + s.PrefillSeconds(0, LongPrompt) * 1000;
         int kvTokens = s.KvBlocks * s.BlockSize;
         int byKv = kvTokens / LongPrompt;
         return
@@ -56,7 +57,7 @@ public static class ImaginaryCard
             byKv > s.MaxNumSeqs
                 ? F($"KV cache: {kvTokens:#,0} tokens, room for {byKv:#,0} contexts of {LongPrompt:#,0} tokens, but vLLM runs at most {s.MaxNumSeqs:#,0} sequences at once: the batch limit binds first.")
                 : F($"KV cache: {kvTokens:#,0} tokens, room for about {byKv:#,0} contexts of {LongPrompt:#,0} tokens before vLLM queues or preempts. Sized as on a server: 90% of memory less the weights (the measured 3070 keeps {baseline.KvCapacityTokens:#,0}, after Windows' share)."),
-            F($"Prefill: about {s.PrefillTokensPerSecond:#,0} prompt tokens/s. A {LongPrompt:#,0}-token prompt alone takes {chunks} chunk{(chunks == 1 ? "" : "s")} of up to {s.MaxBatchedTokens:#,0}: TTFT about {ttft:#,0} ms."),
+            F($"Prefill: about {s.PrefillTokensPerSecond:#,0} prompt tokens/s, plus attention, which grows with the square of the prompt ({attention:#,0} ms of a {LongPrompt:#,0}-token prompt). Alone it takes {chunks} chunk{(chunks == 1 ? "" : "s")} of up to {s.MaxBatchedTokens:#,0}: TTFT about {ttft:#,0} ms."),
             F($"Power limit: {s.PowerLimitW:0} W, kept from the card you started from: energy per token on a made-up card is a guess."),
         ];
     }

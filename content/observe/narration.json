@@ -84,7 +84,7 @@
       "when": "first_token",
       "target": "TourSpans",
       "title": "First token after {ttft_ms:0} ms",
-      "text": "Before it, the engine ran prefill: the whole prompt in one pass, writing its keys and values into the KV cache. Time to first token is time in the queue plus prefill. From here on, decode makes one token per step.",
+      "text": "Before it, the engine ran prefill: the prompt's tokens processed together, in chunks of up to the step's token budget (2,048 on an 8 GB card), writing their keys and values into the KV cache. Time to first token is time in the queue plus prefill. From here on, decode makes one token per step.",
       "pause": true
     },
     {

@@ -26,6 +26,7 @@ public class SimulatedCardTests
         Assert.Equal(0, H100.KvCapacityTokens % b.BlockSize);
         // Prefill scales with dense BF16: 989 ÷ 40.6 TFLOPS.
         Assert.Equal(b.PrefillTokensPerSecond * 989 / 40.6, H100.PrefillTokensPerSecond, 6);
+        Assert.Equal(b.AttentionSecondsPerTokenSquared * 40.6 / 989 * 1e12, H100.AttentionSecondsPerTokenSquared * 1e12, 6);   // attention too
         // The model and the fixed cost per step stay the 3070's.
         Assert.Equal(b.Model, H100.Model);
         Assert.Equal(b.WeightsBytes, H100.WeightsBytes);

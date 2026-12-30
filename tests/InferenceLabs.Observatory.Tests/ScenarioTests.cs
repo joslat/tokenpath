@@ -108,7 +108,8 @@ public class ScenarioTests
         var (c, _, _, ttft, _) = await Run("long-prompt");
         using (c)
         {
-            // 12,000 tokens at 2,048 a step and 15,000 tokens/s: about 0.8 s before the agents' prompts get a turn.
+            // 12,000 tokens in 2,048-token chunks: 0.36 s through the weights and 0.45 s of attention, as Lab 11 measured
+            // Qwen3-0.6B, so about 0.8 s before the agents' prompts get a turn.
             Assert.True(ttft > 0.5, $"max TTFT {ttft * 1000:0} ms");
             Assert.Equal(0, c.Simulator!.ExternalUsers);
         }

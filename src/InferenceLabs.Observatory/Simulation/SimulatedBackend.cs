@@ -278,7 +278,7 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
             string last = request.Messages.Count > 0 ? request.Messages[^1].Content : "";
             if (last.Contains("Tool result", StringComparison.Ordinal)) return Split(Answer(last));
             if (last.Contains("plan", StringComparison.OrdinalIgnoreCase)) return Split(PlanText);
-            return Split("Prefill reads the whole prompt in one pass; decode then writes one token per step, and every step reads all the weights.");
+            return Split("Prefill processes the prompt's tokens together, a chunk per step; decode then writes one token per step, and every step reads all the weights.");
         }
 
         static string Answer(string toolMessage)

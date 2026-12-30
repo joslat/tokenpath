@@ -1,12 +1,12 @@
 {
   "models": [
-    { "name": "Llama 3.1 8B", "totalB": 8, "activeB": 8, "layers": 32, "kvHeads": 8, "headDim": 128, "hidden": 4096 },
-    { "name": "Llama 3.1 70B", "totalB": 70, "activeB": 70, "layers": 80, "kvHeads": 8, "headDim": 128, "hidden": 8192 },
-    { "name": "Llama 3.1 405B", "totalB": 405, "activeB": 405, "layers": 126, "kvHeads": 8, "headDim": 128, "hidden": 16384 },
-    { "name": "Qwen3 235B MoE (22B active)", "totalB": 235, "activeB": 22, "layers": 94, "kvHeads": 4, "headDim": 128, "hidden": 4096 },
-    { "name": "Qwen3 0.6B", "totalB": 0.6, "activeB": 0.6, "layers": 28, "kvHeads": 8, "headDim": 128, "hidden": 1024 },
-    { "name": "Qwen3 1.7B", "totalB": 1.7, "activeB": 1.7, "layers": 28, "kvHeads": 8, "headDim": 128, "hidden": 2048 },
-    { "name": "Qwen3 4B", "totalB": 4, "activeB": 4, "layers": 36, "kvHeads": 8, "headDim": 128, "hidden": 2560 }
+    { "name": "Llama 3.1 8B", "totalB": 8, "activeB": 8, "layers": 32, "kvHeads": 8, "headDim": 128, "hidden": 4096, "heads": 32 },
+    { "name": "Llama 3.1 70B", "totalB": 70, "activeB": 70, "layers": 80, "kvHeads": 8, "headDim": 128, "hidden": 8192, "heads": 64 },
+    { "name": "Llama 3.1 405B", "totalB": 405, "activeB": 405, "layers": 126, "kvHeads": 8, "headDim": 128, "hidden": 16384, "heads": 128 },
+    { "name": "Qwen3 235B MoE (22B active)", "totalB": 235, "activeB": 22, "layers": 94, "kvHeads": 4, "headDim": 128, "hidden": 4096, "heads": 64 },
+    { "name": "Qwen3 0.6B", "totalB": 0.6, "activeB": 0.6, "layers": 28, "kvHeads": 8, "headDim": 128, "hidden": 1024, "heads": 16 },
+    { "name": "Qwen3 1.7B", "totalB": 1.7, "activeB": 1.7, "layers": 28, "kvHeads": 8, "headDim": 128, "hidden": 2048, "heads": 16 },
+    { "name": "Qwen3 4B", "totalB": 4, "activeB": 4, "layers": 36, "kvHeads": 8, "headDim": 128, "hidden": 2560, "heads": 32 }
   ],
   "gpus": [
     { "name": "A100 80GB", "memoryGb": 80, "bandwidthGbs": 2040, "bf16Tflops": 312, "fp8Tflops": 0, "fp4Tflops": 0 },

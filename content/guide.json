@@ -771,7 +771,7 @@
           "step": "chunked",
           "when": "after",
           "to": "calculator",
-          "text": "The Calculator's KV per token step does this sum for any model, and the steps after it turn it into how many requests fit. Try Llama 3.1 70B: 320 KiB a token, so one 128,000-token context needs about 39 GiB."
+          "text": "The Calculator's KV per token step does this sum for any model, and the steps after it turn it into how many requests fit. Try Llama 3.1 70B: 320 KiB a token, so one 128,000-token context needs about 39 GiB. Its Prefill step adds attention as a share: Qwen3 0.6B with 15,000 input tokens gets +143%, 59% of the total, as this lab's optional step measures."
         }
       ],
       "recall": [
