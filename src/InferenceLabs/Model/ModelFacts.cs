@@ -60,8 +60,9 @@ public sealed class ModelFacts
 
     /// <summary>
     /// One fact about a model, as text: "3.4" for weights_gb. A model the file doesn't list gives what its id says: its
-    /// last part for its name, the size in it for params ("Qwen3-14B-AWQ": 14B) and the format for bits (AWQ, GPTQ,
-    /// w4a16 or int4: 4; FP8, int8 or w8a8: 8), and "?" for the rest. floor_ms needs the bandwidth in GB/s.
+    /// last part for its name, the size in it for params ("Qwen3-14B-AWQ": 14B, but not a mixture of experts' active
+    /// size such as Llama 4's "17B-16E") and the format for bits (AWQ, GPTQ, w4a16, w4a8, int4 or FP4: 4; FP8, int8 or
+    /// w8a8: 8; "unquantized" in the id: neither), and "?" for the rest. floor_ms needs the bandwidth in GB/s.
     /// </summary>
     public string Fact(string modelId, string fact, double? bandwidthGbs = null)
     {
@@ -71,8 +72,10 @@ public sealed class ModelFacts
             return fact switch
             {
                 "name" => last,
-                "params" when Regex.Match(last, @"(?<![\w.])(\d+(?:\.\d+)?)[Bb](?![A-Za-z0-9])") is { Success: true } p => p.Groups[1].Value + "B",
-                "bits" when Regex.IsMatch(last, @"(?i)awq|gptq|w4a16|int4|4bit|nvfp4") => "4",
+                "params" when !Regex.IsMatch(last, @"(?i)\d+b-\d+e(?![a-z])")
+                              && Regex.Match(last, @"(?<![\w.])(\d+(?:\.\d+)?)[Bb](?![A-Za-z0-9])") is { Success: true } p => p.Groups[1].Value + "B",
+                "bits" when Regex.IsMatch(last, @"(?i)unquantized") => Unknown,
+                "bits" when Regex.IsMatch(last, @"(?i)awq|gptq|w4a16|w4a8|int4|4bit|fp4") => "4",
                 "bits" when Regex.IsMatch(last, @"(?i)fp8|int8|w8a8|8bit") => "8",
                 _ => Unknown,
             };

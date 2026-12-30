@@ -164,7 +164,8 @@ public class ObserveButtonTests
         var mine = registry.ById("rtx-4090")!;
         var cards = SimulatedCards.From(registry, mine);
         Assert.Equal(["rtx-3070", "rtx-4090", "l40s"], cards.Take(3).Select(c => c.Id));
-        Assert.EndsWith("(your card)", cards[1].Label);
+        Assert.True(cards[1].Yours);
+        Assert.Equal("RTX 4090 · 24 GB · 1,008 GB/s (your card)", cards[1].MenuLabel);
         Assert.Contains("not measured on yours: the 3070's 20,000 KV tokens plus 90% of each GiB beyond its 8", cards[1].Note);
         Assert.Equal(1008e9, cards[1].Spec.BandwidthBytesPerSecond);
         Assert.Equal(450, cards[1].Spec.PowerLimitW);
@@ -183,11 +184,24 @@ public class ObserveButtonTests
             System.Text.Json.JsonSerializer.Serialize(new ReadyReport { Gpu = "NVIDIA GeForce RTX 4090, 24564 MiB, 572.16, 8.9" }));
         var (w, ov) = OpenObserve(1500, 1000);
         Assert.Contains(ov.GpuChoices(), c => c.StartsWith("RTX 4090", StringComparison.Ordinal) && c.EndsWith("(your card)", StringComparison.Ordinal));
+        Assert.StartsWith("✓ RTX 3070", ov.GpuChoices()[0]);
         w.State!.PickGpu("rtx-4060");                       // Observe stays open: its menu follows the card
         Pump(50);
         var choices = ov.GpuChoices();
         Assert.Contains(choices, c => c.StartsWith("RTX 4060", StringComparison.Ordinal) && c.EndsWith("(your card)", StringComparison.Ordinal));
-        Assert.DoesNotContain(choices, c => c.StartsWith("RTX 4090", StringComparison.Ordinal));
+        Assert.DoesNotContain(choices, c => c.Contains("RTX 4090", StringComparison.Ordinal));
+        Assert.StartsWith("✓ RTX 3070", choices[0]);         // the card in use keeps its ✓ in the new list
+
+        // Simulating your card, then the PC's card changes: the simulation stays on it, listed once, no longer "yours".
+        ov.PickGpu(ov.Options.SimulatedCards.Single(c => c.Yours));
+        Assert.True(PumpUntil(() => ov.Controller.Simulator?.Spec.GpuName == "RTX 4060" && ov.Hub.Server.Connected, 20000), "Simulated didn't start on the 4060");
+        w.State.PickGpu("rtx-5090");
+        Pump(50);
+        choices = ov.GpuChoices();
+        Assert.Single(choices, c => c.Contains("(your card)", StringComparison.Ordinal) && c.Contains("RTX 5090", StringComparison.Ordinal));
+        Assert.Equal("✓ RTX 4060 · 8 GB · 272 GB/s", Assert.Single(choices, c => c.StartsWith("✓", StringComparison.Ordinal)));
+        Assert.Equal("RTX 4060", ov.Controller.Simulator?.Spec.GpuName);
+
         w.State.PickGpu("rtx-3070");                        // the 3070 is listed once, as the labs measured it
         Pump(50);
         Assert.Single(ov.GpuChoices(), c => c.Contains("RTX 3070", StringComparison.Ordinal));

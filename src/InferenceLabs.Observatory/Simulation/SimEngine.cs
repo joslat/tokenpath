@@ -142,7 +142,12 @@ public sealed record SimSpec
 /// <param name="Id">The card file's id (rtx-3070, h100-sxm…), or a made-up id for an imaginary card.</param>
 /// <param name="Label">The menu's line, e.g. "H100 SXM · 80 GB · 3,350 GB/s".</param>
 /// <param name="Note">Where its numbers come from, for the tooltip.</param>
-public sealed record SimCard(string Id, string Label, SimSpec Spec, string Note);
+/// <summary>A card Simulated can model. <paramref name="Yours"/> marks the card in the PC: its menu line says so.</summary>
+public sealed record SimCard(string Id, string Label, SimSpec Spec, string Note, bool Yours = false)
+{
+    /// <summary>The card's line in the menu.</summary>
+    public string MenuLabel => Yours ? Label + " (your card)" : Label;
+}
 
 /// <summary>Receives what the engine produces for one request.</summary>
 public interface ISimSink

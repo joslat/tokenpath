@@ -33,7 +33,7 @@
       "id": "model_q4",
       "label": "4-bit model (optional step)",
       "default": "Qwen/Qwen3-4B-AWQ",
-      "help": "{{model_q4.params}} parameters stored in {{model_q4.bits}} bits (AWQ), {{model_q4.weights_gb}} GB of weights, against the bigger model's {{model_big.params}} parameters in {{model_big.weights_gb}} GB."
+      "help": "{{model_q4.params}} parameters stored in {{model_q4.bits}} bits, {{model_q4.weights_gb}} GB of weights, against the bigger model's {{model_big.params}} parameters in {{model_big.weights_gb}} GB."
     },
     {
       "id": "port",
@@ -196,8 +196,8 @@
           "id": "weights",
           "title": "Download the weights and weigh them",
           "kind": "setup",
-          "explain": "Downloads both models into the Hugging Face cache in your Linux home, then adds up their [[safetensors]] files. Predict it first: parameters × 2 bytes in [[BF16]]. For Qwen3 the files hold more than the GPU will read: they store the output matrix separately, but it is the same tensor as the input embedding (tied weights), so vLLM loads it once. Step 4's 'Model loading took' line is the number the floor uses.",
-          "watch": "The two sizes at the end: a bit more than the {{model_small.weights_gb}} GB and {{model_big.weights_gb}} GB that vLLM will load (the parameters, {{model_small.params}} and {{model_big.params}}, × 2 bytes), because the files store the output matrix too.",
+          "explain": "Downloads both models into the Hugging Face cache in your Linux home, then adds up their [[safetensors]] files. Predict it first: parameters × 2 bytes in [[BF16]]. For Qwen3 up to 4B the files hold more than the GPU will read: they store the output matrix separately, but it is the same tensor as the input embedding (tied weights), so vLLM loads it once. The 8B and bigger have their own output matrix, which the GPU reads too. Step 4's 'Model loading took' line is the number the floor uses.",
+          "watch": "The two sizes at the end, against the {{model_small.weights_gb}} GB and {{model_big.weights_gb}} GB that vLLM will load (the parameters, {{model_small.params}} and {{model_big.params}}, × 2 bytes): a bit more for a model whose files store its tied output matrix again, as Qwen3 up to 4B does.",
           "command": "export HF_HUB_DISABLE_TELEMETRY=1\nHF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model_small}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model_small}} --quiet\nHF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model_big}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model_big}} --quiet\nfor m in {{model_small}} {{model_big}}; do\n  d=~/.cache/huggingface/hub/models--${m/\\//--}\n  b=$(du -cbL \"$d\"/snapshots/*/*.safetensors | tail -1 | cut -f1)\n  awk -v m=$m -v b=$b 'BEGIN { printf \"%s: %.2f GB of weights (%.2f GiB)\\n\", m, b / 1e9, b / 2^30 }'\ndone",
           "annotations": {
             "HF_HUB_DISABLE_TELEMETRY=1": "Hugging Face's client sends no telemetry.",
@@ -715,7 +715,7 @@
           "group": "gpu",
           "optional": true,
           "aiperf": true,
-          "explain": "{{model_q4.params}} parameters in {{model_q4.bits}} bits ([[AWQ]]): {{model_q4.weights_gb}} GB of weights, against the bigger model's {{model_big.params}} parameters in {{model_big.weights_gb}} GB. If bytes, not parameters, set the floor, its ITL should land on your line at {{model_q4.weights_gb}} GB. The first run downloads it. Like step 9, this step starts and stops its own server.",
+          "explain": "{{model_q4.params}} parameters in {{model_q4.bits}} bits (the default is an [[AWQ]] build): {{model_q4.weights_gb}} GB of weights, against the bigger model's {{model_big.params}} parameters in {{model_big.weights_gb}} GB. If bytes, not parameters, set the floor, its ITL should land on your line at {{model_q4.weights_gb}} GB. The first run downloads it. Like step 9, this step starts and stops its own server.",
           "watch": "Weights (GiB) in the log, then ITL p50. Above your line means the 4-bit kernels cost extra: they must unpack the weights before multiplying.",
           "after": "In the test run on an RTX 3070, bytes, not parameters, set most of the decode time: the 4-bit 4B in 2.5 GiB ran faster than the 1.7B in 3.2 GiB. It still landed above the line (about 10 ms against 8.7 ms), because unpacking 4-bit weights costs work and the 4B has 36 layers to the 1.7B's 28, each with its own launches. That's the case for quantisation at low batch, with its fine print.",
           "command": "HF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model_q4}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model_q4}} --quiet\nFREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null || true)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model_q4}} --port {{port}} --max-model-len {{max_len_big}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|KV cache size|Maximum concurrency|Graph capturing finished|enforce' {{run_dir}}/server.log | cut -c1-160 || true\nHF_HUB_OFFLINE=1 aiperf profile --model {{model_q4}} --url http://127.0.0.1:{{port}} --endpoint-type chat --streaming --tokenizer {{model_q4}} --isl 128 --osl 256 --extra-inputs ignore_eos:true --concurrency 1 --request-count 16 --warmup-request-count 2 --gpu-telemetry pynvml --ui simple --artifact-dir {{run_dir}}",
@@ -916,7 +916,7 @@
   ],
   "cannotConclude": [
     "What an H100 would do: it reads 3,350 GB/s to your card's {{bandwidth}} GB/s, with different overheads. Your method transfers; your numbers don't.",
-    "Anything about a model too big for your card: in BF16 an 8B's weights alone take 16.4 GB, more than a 12 GB card has. Measure it where it fits.",
+    "Anything about a model too big for your card: in BF16 an 8B's weights alone take 16.4 GB, more than a 16 GB card has. Measure it where it fits.",
     "Compute-bound limits: these models are too small to keep the GPU's math units busy, so the curve bends at KV capacity, not compute.",
     "Production capacity: Windows shares the GPU, its memory use moves between runs, and 20 seconds per level is a short sample."
   ]

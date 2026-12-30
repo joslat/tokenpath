@@ -56,8 +56,10 @@ public class CardCatalogTests
             .WithGpus(cards.All.Select(g => g.ToGpuSpec()).OfType<GpuSpec>());
         Assert.True(merged.Gpus.Count(g => g.Name.StartsWith("RTX ", StringComparison.Ordinal)) >= 25);
         var surprise = InferenceLabs.Calculator.Guide.Presets.All.Single(p => p.Name.StartsWith("Surprise", StringComparison.Ordinal));
+        int made = 0;
         for (int i = 0; i < 40; i++)
-            if (surprise.Create(merged) is { } w) Assert.True(w.Gpu.MemoryGb >= 40, $"Surprise me picked {w.Gpu.Name}");
+            if (surprise.Create(merged) is { } w) { made++; Assert.True(w.Gpu.MemoryGb >= 40, $"Surprise me picked {w.Gpu.Name}"); }
+        Assert.True(made >= 30, $"Surprise me found a workable setup only {made} times in 40");
     }
 
     [Fact]

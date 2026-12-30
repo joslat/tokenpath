@@ -579,3 +579,14 @@ GeForce cards in Observe, and found one medium and six lows, all fixed:
 
 Left as it is: the simulator's full-load power is 85% of the board's limit for any model, which overstates energy per
 token for a small model on a big card. The own-card note now says so.
+
+Round 22 checked the round-21 fixes. It diffed all 3,726 chip explanations before and after: 49 change, each a
+placeholder now filled in, including 28 older ones in Labs 4, 5, 7, 8 and 9 that the fix also cured. No medium or high
+findings; three lows and a few nits, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R22-1 | low | After the PC's card changed, Observe's card menu lost its ✓, or listed the card being simulated twice as "your card": the rebuilt list held new cards, and the menu compared them by reference. | Cards are matched by id; a card in use that the list no longer has is listed once, no longer "yours" (a flag, not part of its label). The window test checks the ✓. |
+| R22-2 | low | The download step said every model's files hold its output matrix twice; Qwen3's 8B and bigger don't tie it. | It says Qwen3 up to 4B. |
+| R22-3 | low | The 4-bit step said "(AWQ)" whatever model was set; ids with FP4, MXFP4 or w4a8 gave no bits, a BF16 "qat-int4-unquantized" checkpoint gave 4, and Llama 4's "17B-16E" gave its active size. | "N bits (the default is an AWQ build)"; the id rules handle each case, with tests. |
+| R22-4 | nit | "More than a 12 GB card has" (16.4 GB doesn't fit 16 GB either); the Surprise me test passed with no setups found; the own-card note didn't say the power rule overstates a small model's energy. | Each fixed. |

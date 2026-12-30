@@ -37,6 +37,12 @@ public class ModelFactsTests
         Assert.Equal(["235B", "8"], new[] { "params", "bits" }.Select(x => f.Fact("Qwen/Qwen3-235B-A22B-FP8", x)));
         Assert.Equal(["30B", ModelFacts.Unknown], new[] { "params", "bits" }.Select(x => f.Fact("nvidia/nemotron-3.5-lightning-30b-a3b", x)));
         Assert.Equal(["8B", ModelFacts.Unknown], new[] { "params", "bits" }.Select(x => f.Fact("meta-llama/Llama-3.1-8B-Instruct", x)));
+        Assert.Equal(["1.7B", "4"], new[] { "params", "bits" }.Select(x => f.Fact("RedHatAI/Qwen3-1.7B-quantized.w4a16", x)));
+        Assert.Equal(["120B", "4"], new[] { "params", "bits" }.Select(x => f.Fact("openai/gpt-oss-120b-mxfp4", x)));
+        Assert.Equal("4", f.Fact("nvidia/Llama-3.1-8B-Instruct-NVFP4", "bits"));
+        // Not what they seem: a BF16 checkpoint of a 4-bit-trained model, and a mixture of experts' active size.
+        Assert.Equal(ModelFacts.Unknown, f.Fact("google/gemma-3-1b-it-qat-int4-unquantized", "bits"));
+        Assert.Equal(ModelFacts.Unknown, f.Fact("meta-llama/Llama-4-Scout-17B-16E-Instruct", "params"));
         Assert.Equal("4", f.Fact("Qwen/Qwen3-4B-AWQ", "bits"));
     }
 

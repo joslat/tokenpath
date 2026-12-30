@@ -512,10 +512,12 @@ public sealed class ObservatoryView : UserControl, IDisposable
     {
         var current = Controller.SimulatedCard ?? Options.SimulatedCards.FirstOrDefault();
         var cards = Options.SimulatedCards.ToList();
-        if (current is not null && !cards.Contains(current)) cards.Add(current);   // a card you designed
+        // Cards are matched by id: the app rebuilds the list when the card in the PC changes. A card in use that the
+        // list no longer has (one you designed, or the PC's previous card) is listed after the rest, no longer "yours".
+        if (current is not null && !cards.Any(c => c.Id == current.Id)) cards.Add(current with { Yours = false });
         var items = cards.Select(card =>
         {
-            var mi = new MenuItem { Header = (ReferenceEquals(card, current) ? "✓ " : "") + card.Label };
+            var mi = new MenuItem { Header = (card.Id == current?.Id ? "✓ " : "") + card.MenuLabel };
             ToolTip.SetTip(mi, card.Note);
             mi.Click += (_, _) => PickGpu(card);
             return mi;
