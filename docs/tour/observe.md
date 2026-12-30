@@ -36,7 +36,12 @@ A real run: 16 agents against vLLM on an RTX 3070, recorded with **● Record** 
 - **Narrate:** cards explain what just happened, next to the part it happened in. The important ones hold the replay until you press **Continue ▸**.
 - Your own recordings go to `runs/observe/sessions/`. The app ships with this one, so the replay works without a GPU.
 - **● GIF**, during a replay, records the scene as an animated GIF in `runs/observe/sessions/gifs/`, for a README, a
-  post or a slide. It stops by itself at the replay's end. Turn Narrate off to play straight through.
+  post or a slide. It stops by itself at the replay's end, or when you start another replay; pressed after the end,
+  it plays the replay again. Narration cards aren't in the GIF, so turn Narrate off to play straight through. Up to
+  90 s, pauses included; a busy 20 s clip is about 1.5 MB.
+- **Replay ▾ → Compare two runs…** puts two recordings on the same charts (tokens per second, requests waiting, KV
+  cache, each call's TTFT), with a table and a few sentences on what differs: one user against sixteen, or prefix
+  caching off against on.
 
 ## AIPerf beside the server
 

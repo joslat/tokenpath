@@ -193,6 +193,25 @@ public class GifWriterTests
         Assert.Equal(new byte[] { 240, 192, 80 }, d.Palette[(after[0] * 3)..(after[0] * 3 + 3)]);
     }
 
+    [Fact]
+    public void A_second_GIF_in_the_same_second_gets_its_own_name()
+    {
+        string folder = Path.Combine(Path.GetTempPath(), "observe-tests", "gifnames-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(folder);
+        try
+        {
+            var now = new DateTime(2026, 12, 30, 9, 15, 7);
+            string first = InferenceLabs.Observatory.Controls.GifCapture.NewPath(folder, "run", now);
+            Assert.Equal(Path.Combine(folder, "run-20261230-091507.gif"), first);
+            File.WriteAllBytes(first, [1]);
+            string second = InferenceLabs.Observatory.Controls.GifCapture.NewPath(folder, "run", now);
+            Assert.Equal(Path.Combine(folder, "run-20261230-091507-2.gif"), second);
+            File.WriteAllBytes(second, [1]);
+            Assert.EndsWith("-3.gif", InferenceLabs.Observatory.Controls.GifCapture.NewPath(folder, "run", now));
+        }
+        finally { Directory.Delete(folder, true); }
+    }
+
     [Theory]
     [InlineData(1, 1)]
     [InlineData(16, 16)]     // 256 pixels of distinct values: the code width changes right at the end

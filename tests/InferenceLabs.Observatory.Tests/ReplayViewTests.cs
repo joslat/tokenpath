@@ -65,6 +65,40 @@ public class ReplayViewTests
     }
 
     [Fact]
+    public async Task Two_runs_open_side_by_side_with_what_differs()
+    {
+        string sessions = ReplayTests.TempFolder();
+        await ViewTests.Session.Value.Dispatch(async () =>
+        {
+            var view = new ObservatoryView(ReplayTests.Sim(sessions, content: NarrationTests.ContentFolder()));
+            var w = new Window { Width = 1300, Height = 850, Content = view };
+            w.Show();
+            for (int i = 0; i < 400 && !view.Hub.Server.Connected; i++) await ViewTests.Pump(w, 0.05);
+            // One recording beside the bundled sample (16 agents on a real 3070).
+            ButtonNamed(view, "● Record").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            view.RunAgents(1);
+            for (int i = 0; i < 800 && view.IsRecording; i++) await ViewTests.Pump(w, 0.05);
+            Assert.Contains("Compare two runs…", view.ReplayChoices());
+
+            var compare = view.OpenCompare()!;
+            await ViewTests.Pump(w, 0.3);
+            var said = compare.Said;
+            Assert.Contains(said, l => l.StartsWith("Time to first token (p50):", StringComparison.Ordinal) && l.Contains("A (16 agents)") && l.Contains("B (1 agent)"));
+            Assert.Contains(said, l => l.StartsWith("Output tokens per second over the run:", StringComparison.Ordinal));
+            if (Environment.GetEnvironmentVariable("TOKENPATH_SHOTS") is { Length: > 0 } shots)
+            {
+                var cw = (Window)TopLevel.GetTopLevel(compare)!;
+                await ViewTests.Pump(cw, 0.3);
+                cw.CaptureRenderedFrame()!.Save(Path.Combine(shots, "observe-compare.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
+            }
+            ((Window)TopLevel.GetTopLevel(compare)!).Close();
+            w.Close();
+            view.Dispose();
+            return true;
+        }, TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
     public async Task A_replay_is_recorded_as_a_GIF_that_stops_at_its_end()
     {
         string sessions = ReplayTests.TempFolder();
@@ -93,8 +127,18 @@ public class ReplayViewTests
             gifPath = view.GifRecording!.Path;
             for (int i = 0; i < 800 && view.GifRecording is not null; i++) await ViewTests.Pump(w, 0.05);
             Assert.Null(view.GifRecording);                             // stopped by itself at the replay's end
-            for (int i = 0; i < 100 && !File.Exists(gifPath); i++) await ViewTests.Pump(w, 0.05);
+            for (int i = 0; i < 400 && !view.GifSaving.IsCompleted; i++) await ViewTests.Pump(w, 0.05);
+            Assert.True(view.GifSaving.IsCompleted, "the GIF is still being saved after 20 s");
+            await ViewTests.Pump(w, 0.1);
             Assert.Contains("GIF saved to", string.Join(" ", view.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text)));
+
+            // Pressed again after the end: the replay plays again from the start, and the second GIF gets its own name.
+            await view.ToggleGifAsync();
+            Assert.True(view.GifRecording?.Running);
+            Assert.False(view.IsReplayEnded);
+            Assert.NotEqual(gifPath, view.GifRecording!.Path);
+            await view.ToggleGifAsync();                                // stop: waits for the file
+            Assert.True(view.GifSaving.IsCompleted);
             w.Close();
             view.Dispose();
             return true;
@@ -109,6 +153,77 @@ public class ReplayViewTests
         Assert.True(d.Loops);
         Assert.True(d.Frames.Count >= 4, $"only {d.Frames.Count} frames");
         Assert.All(d.Frames, f => Assert.InRange(f.Delay, 2, 300));
+    }
+
+    [Fact]
+    public async Task A_GIF_keeps_its_size_when_the_page_is_resized_and_stops_on_another_replay()
+    {
+        string sessions = ReplayTests.TempFolder();
+        string content = NarrationTests.ContentFolder();
+        string sample = Path.Combine(content, "sample-session.jsonl");
+        string? gifPath = null;
+        await ViewTests.Session.Value.Dispatch(async () =>
+        {
+            var view = new ObservatoryView(ReplayTests.Sim(sessions, content: content));
+            var w = new Window { Width = 1300, Height = 850, Content = view };
+            w.Show();
+            for (int i = 0; i < 400 && !view.Hub.Server.Connected; i++) await ViewTests.Pump(w, 0.05);
+            await view.StartReplayAsync(sample, 1);
+            view.Narrate = false;
+            await ViewTests.Pump(w, 0.3);
+            await view.ToggleGifAsync();
+            gifPath = view.GifRecording!.Path;
+            await ViewTests.Pump(w, 0.6);
+            w.Height = 650;                                             // the scene loses about 200 px of height
+            await ViewTests.Pump(w, 0.8);
+            Assert.True(view.GifRecording?.Running, "a resize doesn't stop the GIF");
+
+            await view.StartReplayAsync(sample, 1);                     // another replay: this GIF ends here
+            await ViewTests.Pump(w, 0.2);
+            Assert.Null(view.GifRecording);
+            for (int i = 0; i < 400 && !view.GifSaving.IsCompleted; i++) await ViewTests.Pump(w, 0.05);
+            Assert.True(view.GifSaving.IsCompleted);
+            w.Close();
+            view.Dispose();
+            return true;
+        }, TestContext.Current.CancellationToken);
+
+        var d = GifWriterTests.Decode(File.ReadAllBytes(gifPath!));
+        Assert.Equal(1200, d.Width);
+        var first = d.Composite(0);
+        var last = d.Composite(d.Frames.Count - 1);
+        // After the resize the scene is drawn top left at the same scale, and the band below it is the background.
+        byte[] bg = [Rendering.Palette.Bg.Red, Rendering.Palette.Bg.Green, Rendering.Palette.Bg.Blue];
+        bool Background(byte index) => d.Palette.AsSpan(index * 3, 3).SequenceEqual(bg);
+        var bottom = Enumerable.Range((d.Height - 60) * d.Width, 60 * d.Width).ToList();
+        Assert.True(bottom.All(i => Background(last[i])), "the band below the resized scene isn't the background");
+        Assert.False(bottom.All(i => Background(first[i])), "the first frame's bottom rows were already all background");
+    }
+
+    [Fact]
+    public async Task A_GIF_that_cannot_be_written_fails_at_once_and_leaves_no_file()
+    {
+        string folder = ReplayTests.TempFolder();
+        string blocked = Path.Combine(folder, "taken.gif");
+        Directory.CreateDirectory(blocked);                             // a folder where the file should go
+        await ViewTests.Session.Value.Dispatch(async () =>
+        {
+            var target = new Border { Background = Avalonia.Media.Brushes.DarkGreen };
+            var w = new Window { Width = 300, Height = 200, Content = target };
+            w.Show();
+            await ViewTests.Pump(w, 0.2);
+            var gif = new InferenceLabs.Observatory.Controls.GifCapture(target, blocked);
+            bool failed = false;
+            gif.Failed += () => failed = true;
+            gif.Start();
+            for (int i = 0; i < 40 && !failed; i++) await ViewTests.Pump(w, 0.05);
+            Assert.True(failed, "the capture didn't notice the encoder failed");
+            await Assert.ThrowsAnyAsync<Exception>(() => gif.StopAsync());
+            w.Close();
+            return true;
+        }, TestContext.Current.CancellationToken);
+        Assert.True(Directory.Exists(blocked));                         // the folder is untouched, no file beside it
+        Assert.Empty(Directory.GetFiles(folder, "*.gif"));
     }
 
     [Fact]

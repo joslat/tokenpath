@@ -71,7 +71,9 @@ public class ObserveButtonTests
         var menu = w.GetVisualDescendants().OfType<MenuFlyoutPresenter>().SingleOrDefault();
         Assert.NotNull(menu);
         var items = menu.GetVisualDescendants().OfType<MenuItem>().Where(m => m.IsEffectivelyVisible).ToList();
-        Assert.Equal(2, items.Count);                                        // the bundled sample, then the recording
+        Assert.Equal(3, items.Count);                                        // the bundled sample, the recording, then Compare
+        Assert.Equal("Compare two runs…", items[^1].Header as string);
+        Assert.True(items[^1].IsEnabled);
         Assert.StartsWith("Sample · ", items[0].Header as string);
         Assert.Equal(ov.ReplayChoices(), items.Select(i => i.Header as string));
         Assert.True(menu.Bounds.Width > 200, $"the menu is {menu.Bounds.Width} px wide");

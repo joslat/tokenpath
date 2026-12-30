@@ -39,6 +39,8 @@ public sealed class ObservatoryView : UserControl, IDisposable
     readonly TextBox _endpoint;
     readonly Button _connect, _live, _sim, _gpuPick, _run, _stop, _scenario, _external, _record, _replay, _gifButton, _pause, _narrate, _assist;
     GifCapture? _gif;
+    SessionPlayer? _gifPlayer;          // the replay the GIF records: another one stops it
+    Task _gifSaving = Task.CompletedTask;
     readonly TextBlock _assistLine;
     readonly Button[] _agentButtons, _speedButtons;
     MenuFlyout? _replayMenu;      // the Replay ▾ menu now open, if any
@@ -111,7 +113,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
         _record.Click += (_, _) => ToggleRecording();
         _replay = Btn("Replay ▾", "ghost", "Play a recorded session back slowly, with narration that explains each moment: the bundled sample, or a session you recorded.");
         _replay.Click += (_, _) => OpenReplayMenu();
-        _gifButton = Btn("● GIF", "ghost", "Record this replay as an animated GIF, for a README, a post or a slide. Press it, let the replay play, and it stops by itself at the end (or press it again). Turn Narrate off to play straight through: a card that waits for Continue is held 3 s.");
+        _gifButton = Btn("● GIF", "ghost", "Record this replay's scene as an animated GIF, for a README, a post or a slide. Press it, let the replay play, and it stops by itself at the end (or press it again); pressed after the end, it plays the replay again from the start. Narration cards aren't in the GIF: turn Narrate off to play straight through (a wait for Continue is cut to 3 s). Up to 90 s, pauses included.");
         _gifButton.Click += (_, _) => _ = ToggleGifAsync();
         _speedButtons = SpeedChoices.Select(v =>
         {
@@ -263,6 +265,8 @@ public sealed class ObservatoryView : UserControl, IDisposable
 
     /// <summary>A replay is playing or paused (false once it reached its end, where the page holds the last frame).</summary>
     public bool IsReplaying => Controller.IsReplaying;
+    /// <summary>A replay is on the page and has played to its end.</summary>
+    public bool IsReplayEnded => Controller.Player is { Ended: true };
 
     /// <summary>The page shows a replay (playing, paused or at its end) until Live or Simulated is pressed.</summary>
     public bool ShowsReplay => Controller.ReplayActive;
@@ -578,6 +582,12 @@ public sealed class ObservatoryView : UserControl, IDisposable
                 Header = Controller.SessionsFolder is null ? "No sessions: recording is off on this page" : "No sessions yet: press ● Record, then Run agents",
                 IsEnabled = false,
             });
+        var compare = new MenuItem { Header = "Compare two runs…", IsEnabled = list.Count >= 2 };
+        ToolTip.SetTip(compare, list.Count >= 2
+            ? "Two recordings on the same charts, with what differs in plain words: one user against sixteen, prefix caching off against on."
+            : "Record a second run first: comparing needs two sessions.");
+        compare.Click += (_, _) => Dispatcher.UIThread.Post(() => OpenCompare());
+        items.Add(compare);
         return items;
 
         void Add(string header, string path)
@@ -586,6 +596,18 @@ public sealed class ObservatoryView : UserControl, IDisposable
             mi.Click += (_, _) => Guard(() => StartReplayAsync(path, _speed), "play the session");
             items.Add(mi);
         }
+    }
+
+    /// <summary>Opens "Compare two runs" in its own window: A is the first session listed (the sample), B the next (your
+    /// newest recording).</summary>
+    public CompareRunsView? OpenCompare()
+    {
+        var list = Controller.ListSessions(30);
+        if (list.Count < 2 || _disposed) return null;
+        var view = new CompareRunsView(list, 0, 1);
+        var window = new Window { Title = "Compare two runs", Width = 1180, Height = 900, Content = view };
+        if (TopLevel.GetTopLevel(this) is Window owner) window.Show(owner); else window.Show();
+        return view;
     }
 
     public ObservatoryOptions Options { get; }
@@ -786,7 +808,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
 
         _replay.IsEnabled = !_connecting && !running;
         // GIF: only while a replay is on screen; it stops by itself when the replay ends or the page leaves it.
-        if (_gif is { Running: true } && (!replay || player!.Ended)) _ = StopGifAsync();
+        if (_gif is { Running: true } && (!replay || player!.Ended || !ReferenceEquals(player, _gifPlayer))) StopGif();
         _gifButton.IsVisible = replay && Controller.SessionsFolder is not null;
         _gifButton.Content = _gif is { Running: true } g
             ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"■ Stop GIF · {g.Seconds:0} s")
@@ -931,16 +953,25 @@ public sealed class ObservatoryView : UserControl, IDisposable
     /// <summary>Starts recording the replay on screen as a GIF in the sessions folder's gifs/, or stops and saves it.</summary>
     public async Task ToggleGifAsync()
     {
-        if (_gif is { Running: true }) { await StopGifAsync(); return; }
+        if (_gif is { Running: true }) { StopGif(); await _gifSaving; return; }
         if (Controller.Player is not { } player || Controller.SessionsFolder is not { } folder) return;
+        // After the end there's nothing left to record: play it again from the start, at the same speed.
+        if (player.Ended && player.Session.Path is { Length: > 0 } again)
+        {
+            await StartReplayAsync(again, player.Speed);
+            if (Controller.Player is not { Ended: false } fresh) return;
+            player = fresh;
+        }
         string name = player.Session.Path is { Length: > 0 } sp ? System.IO.Path.GetFileNameWithoutExtension(sp) : "replay";
-        string path = System.IO.Path.Combine(folder, "gifs", $"{name}-{DateTime.Now:yyyyMMdd-HHmmss}.gif");
+        string path = GifCapture.NewPath(System.IO.Path.Combine(folder, "gifs"), name, DateTime.Now);
         var gif = new GifCapture(_host, path);     // the scene, without the toolbar
-        gif.LimitReached += () => _ = StopGifAsync();
+        gif.LimitReached += StopGif;
+        gif.Failed += StopGif;
         try
         {
             gif.Start();
             _gif = gif;
+            _gifPlayer = player;
             _note = "Recording a GIF of the replay: it stops by itself at the end.";
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
@@ -951,10 +982,21 @@ public sealed class ObservatoryView : UserControl, IDisposable
         Refresh();
     }
 
-    async Task StopGifAsync()
+    /// <summary>Finishing the last GIF: done when its file is written (or its error shown).</summary>
+    public Task GifSaving => _gifSaving;
+
+    void StopGif()
     {
         if (_gif is not { } gif) return;
         _gif = null;
+        _gifPlayer = null;
+        _note = "Saving the GIF…";
+        _gifSaving = SaveGifAsync(gif);
+        if (!_disposed) Refresh();
+    }
+
+    async Task SaveGifAsync(GifCapture gif)
+    {
         try
         {
             var saved = await gif.StopAsync();
@@ -962,7 +1004,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
                 ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"GIF saved to {s.Path} ({s.Frames} frames, {gif.Seconds:0} s).")
                 : "The GIF had no frames, so nothing was saved.";
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _note = "Couldn't save the GIF: " + ex.Message; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { _note = "Couldn't save the GIF: " + ex.Message; }
         if (!_disposed) Refresh();
     }
 

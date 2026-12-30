@@ -447,3 +447,18 @@ The FP8 KV cache experiment for the next lab also turned up two vLLM 0.19.1 limi
 quantized at load time (`--quantization fp8`) load and run but produce garbage text, and an FP8 KV cache doesn't start
 (FlashInfer needs the CUDA compiler; Triton accepts only E4M3, which Ampere can't run).
 
+Round 14 reviewed the replay GIF export (roadmap item 13). Pillow decoded every frame of six noisy 1200×700 test
+frames exactly as the tests' own decoder did, including the LZW table resets and code-width edges; the palette is off
+by about one level on a real Observe frame. No medium or high findings. Its six lows are fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R14-1 | low | A page resized mid-GIF froze the GIF, though the note said it was saved. | The GIF keeps its first size; the resized scene is drawn top left on the background. |
+| R14-2 | low | Picking another session kept recording, under the first one's name. | The GIF stops when the replay on the page changes. |
+| R14-3 | low | ● GIF after the end saved a 1-frame still. | It plays the replay again from the start, then records. |
+| R14-4 | low | An encoder error (a full disk) showed only at Stop, up to 90 s later, and left a partial file. | The capture stops at once, says "Couldn't save the GIF", and deletes the file. |
+| R14-5 | low | Two GIFs started in the same second got the same name. | The second gets -2, the next -3. |
+| R14-6 | low | The docs said a clip is "a few hundred KB" (a busy 20 s clip is about 1.6 MB) and implied narration cards show. | Sizes corrected; the docs say cards aren't in the GIF and the 90 s cap includes pauses. |
+
+The GIF test also failed once: it checked the "GIF saved" note before the encoder had finished. The page now says
+"Saving the GIF…" until the file is written, and the test waits for that.
