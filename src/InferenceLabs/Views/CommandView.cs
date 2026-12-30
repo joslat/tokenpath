@@ -205,11 +205,19 @@ public sealed class CommandView : StackPanel
 
     void Explain(Chip c)
     {
-        var (title, text) = Explainer.Explain(c, _s, _ctx.Glossary, Expand, _ctx.ParamDefs);
+        var (title, text) = Explanation(_ctx, _s, c);
         _expTitle.IsVisible = true;
         _expTitle.Text = title.Length > 140 ? title[..137] + "…" : title;
         _expText.Text = text;
         _expText.Foreground = Skin.Ink;
+    }
+
+    /// <summary>What clicking a chip shows. Annotations and parameter help can quote values and model facts
+    /// ({{model_big.weights_gb}}), so the text is filled in as the page's prose is.</summary>
+    public static (string Title, string Text) Explanation(LabContext ctx, StepDef step, Chip chip)
+    {
+        var (title, text) = Explainer.Explain(chip, step, ctx.Glossary, s => ctx.Expand(s, ctx.PlaceholderRunDir(step.Id)), ctx.ParamDefs);
+        return (title, ctx.Prose(text));
     }
 
     void Copy()

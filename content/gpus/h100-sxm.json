@@ -1,0 +1,19 @@
+{
+  "name": "H100 SXM",
+  "vendor": "nvidia",
+  "kind": "datacenter",
+  "arch": "Hopper",
+  "computeCapability": "9.0",
+  "memoryGb": 80,
+  "memoryType": "HBM3",
+  "busBits": 5120,
+  "memoryGbps": 5.2344,
+  "bandwidthGbs": 3350,
+  "powerW": 700,
+  "bf16Tflops": 989,
+  "match": [
+    "H100 80GB HBM3"
+  ],
+  "source": "NVIDIA's H100 datasheet (SXM): 80 GB HBM3, 3.35 TB/s, up to 700 W; BF16 989 TFLOPS dense (1,979 with sparsity)",
+  "notes": "The PCIe and NVL versions have less bandwidth and power: not this file."
+}

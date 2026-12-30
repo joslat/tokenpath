@@ -21,6 +21,7 @@ public sealed class SessionRecorder
     readonly double _t0;
     readonly ObservatoryHub _hub;
     string? _gpu;
+    double? _bandwidthGbs;
     string _model;
     int _agents, _batches;
     double _last;
@@ -37,6 +38,7 @@ public sealed class SessionRecorder
         _model = server.Model;
         Server = server.Kind + (server.Version is null ? "" : " " + server.Version);
         _gpu = hub.Gpu?.Name;
+        _bandwidthGbs = hub.ServingBandwidth > 0 ? hub.ServingBandwidth / 1e9 : null;
 
         // The state the replay starts from.
         Record(new ServerEvent(_t0, server));
@@ -45,6 +47,7 @@ public sealed class SessionRecorder
         Record(new ToolPauseEvent(_t0, hub.ToolPause));
         if (hub.Gpu is { } g) Record(new GpuEvent(_t0, g));
         if (hub.Metrics is { } m) Record(new MetricsEvent(_t0, m, hub.External));
+        if (hub.Aiperf is { } a) Record(new AiperfEvent(_t0, a));
     }
 
     public DateTimeOffset StartedAt { get; }
@@ -96,6 +99,7 @@ public sealed class SessionRecorder
                 Model = _model,
                 Server = Server,
                 Gpu = _gpu,
+                BandwidthGbs = _bandwidthGbs,
                 Agents = _agents,
                 Batches = _batches,
                 DurationSeconds = Math.Max(_last, Duration),

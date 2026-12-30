@@ -1,11 +1,90 @@
 using System.Text.RegularExpressions;
+using InferenceSizer.Core;
 
 namespace InferenceLabs;
 
 /// <summary>State shared by the whole app: glossary, keys, WSL.</summary>
 public sealed class AppState
 {
-    public AppState(Glossary glossary) => Glossary = glossary;
+    public AppState(Glossary glossary)
+    {
+        Glossary = glossary;
+        GpuProbes = new IGpuProbe[] { new PickedGpuProbe(), new SetupGpuProbe(() => Ready) }.OrderByDescending(p => p.Priority).ToList();
+        Planners = LoadPlanners(out var planError).OrderByDescending(p => p.Priority).ToList();
+        PlanError = planError;
+        (Gpu, GpuFrom) = FindGpu();
+    }
+
+    // ---- the GPU the labs measure
+
+    /// <summary>The described cards, from content/gpus.</summary>
+    public GpuRegistry Gpus { get; } = GpuRegistry.Load(Path.Combine(Paths.Content, "gpus"));
+    /// <summary>Facts about the labs' models, for text such as {{model_big.weights_gb}}. A broken file shows "?" in the
+    /// labs (the tests read it strictly).</summary>
+    public ModelFacts Models { get; } = LoadModels();
+
+    static ModelFacts LoadModels()
+    {
+        try { return ModelFacts.Load(Paths.Content); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+        { return ModelFacts.Empty; }
+    }
+    /// <summary>Where the card comes from, highest priority first: picked by hand, then found by Setup.</summary>
+    public IReadOnlyList<IGpuProbe> GpuProbes { get; }
+    /// <summary>The card in this PC, as the labs use it, or null when none is known yet.</summary>
+    public GpuProfile? Gpu { get; private set; }
+    /// <summary>The probe that found <see cref="Gpu"/>.</summary>
+    public IGpuProbe? GpuFrom { get; private set; }
+    public event Action? GpuChanged;
+
+    /// <summary>
+    /// What each lab runs on the card, highest priority first: today the memory tiers of content/plans/tiers.json.
+    /// A planner for one card would go first. A broken tiers file plans nothing and says why in <see cref="PlanError"/>.
+    /// </summary>
+    public IReadOnlyList<ILabPlanner> Planners { get; }
+    public string? PlanError { get; }
+
+    static IReadOnlyList<ILabPlanner> LoadPlanners(out string? error)
+    {
+        error = null;
+        try { return [TierPlanner.Load(Path.Combine(Paths.Content, "plans", "tiers.json"))]; }
+        catch (FormatException e) { error = e.Message; return []; }
+    }
+
+    /// <summary>The plan for a lab on the card the labs use (empty when no card is known or nothing applies).</summary>
+    public LabPlan PlanFor(string labId) => LabPlanners.PlanFor(Planners, Gpu, labId);
+
+    (GpuProfile?, IGpuProbe?) FindGpu()
+    {
+        foreach (var p in GpuProbes)
+            if (p.Find(Gpus) is { } g) return (g, p);
+        return (null, null);
+    }
+
+    /// <summary>
+    /// When the card picked by hand can't be the one Setup found (their memory differs), what to say; else null.
+    /// Labs 2 and 5 measure the card in this PC, so a picked card must be that card.
+    /// </summary>
+    public string? GpuWarning =>
+        GpuFrom is PickedGpuProbe && Gpu is { } g && GpuReading.Parse(Ready.Gpu) is { } r && Math.Abs(g.MemoryGb - r.MemoryMiB / 1024.0) > 1
+            ? $"Setup found a card with {r.MemoryMiB / 1024.0:0.#} GB ({GpuProfile.ShortName(r.Name)}); the {g.Name} has {g.MemoryGb:0.#} GB. " +
+              "Labs 2 and 5 measure the card in this PC, so their numbers would mix the two: pick the card that's in this PC."
+            : null;
+
+    /// <summary>Use a card picked by hand (its id), or null to use what Setup found.</summary>
+    public void PickGpu(string? id)
+    {
+        GpuPick.Save(id);
+        RefreshGpu();
+    }
+
+    void RefreshGpu()
+    {
+        var (g, from) = FindGpu();
+        bool changed = g != Gpu || from != GpuFrom;
+        (Gpu, GpuFrom) = (g, from);
+        if (changed) GpuChanged?.Invoke();
+    }
 
     public Glossary Glossary { get; }
     public string Distro => Paths.Distro;
@@ -64,6 +143,10 @@ public sealed class AppState
     /// where it came from) into the Calculator and opens it.</summary>
     public Action<double, string>? UseInCalculator { get; set; }
 
+    /// <summary>Set by the main window when the Calculator is there: hands it a measured run with its lengths, GPUs
+    /// and energy, so the Calculator's Cost step can price it beside its estimate, and opens it.</summary>
+    public Action<InferenceLabs.Calculator.Measurement>? PriceInCalculator { get; set; }
+
     /// <summary>Lab 1's current model, tokenizer and endpoint, for the online checks.</summary>
     public Func<(string model, string tokenizer, string url)>? Lab1Params { get; set; }
 
@@ -74,15 +157,16 @@ public sealed class AppState
         ReadyChanged?.Invoke();
         try
         {
-            var localTask = Readiness.LocalAsync(Distro);
+            var localTask = Readiness.LocalAsync(Distro, Gpus);
             Task<List<ReadyCheck>>? onlineTask = null;
             if (online && Lab1Params != null)
             {
                 var (model, tokenizer, url) = Lab1Params();
                 onlineTask = Readiness.OnlineAsync(Distro, model, tokenizer, url);
             }
-            var local = await localTask;
-            var next = new ReadyReport { LocalAt = DateTime.UtcNow, OnlineAt = Ready.OnlineAt, Rows = local };
+            var (local, gpu) = await localTask;
+            // When Ubuntu didn't run, the last reading of the card still stands.
+            var next = new ReadyReport { LocalAt = DateTime.UtcNow, OnlineAt = Ready.OnlineAt, Rows = local, Gpu = gpu ?? Ready.Gpu };
             if (onlineTask != null)
             {
                 next.Rows.AddRange(await onlineTask);
@@ -98,6 +182,7 @@ public sealed class AppState
         finally
         {
             Checking = false;
+            RefreshGpu();
             ReadyChanged?.Invoke();
         }
         await RefreshKeysAsync();
@@ -132,6 +217,10 @@ public sealed class LabContext
         Notebook = Notebook.Load(lab.Id);
         Budget = new RateBudget(lab.RateLimitRpm);
         ParamDefs = lab.Params.ToDictionary(p => p.Id);
+        // Values that come from the card, or from its plan, follow it, in the commands and the text, unless you've
+        // typed your own.
+        app.GpuChanged += () => { Plan = app.PlanFor(lab.Id); ParamsChanged?.Invoke(); PlanChanged?.Invoke(); };
+        Plan = app.PlanFor(lab.Id);
         // Seed the budget with hosted runs from the last minute (e.g. after a restart).
         foreach (var r in Notebook.Runs.Where(r => r.Kind == "hosted" && (DateTime.UtcNow - r.StartedUtc).TotalSeconds < 60))
             Budget.Add(r.Requests, r.StartedUtc);
@@ -147,15 +236,77 @@ public sealed class LabContext
     public StepView? Exclusive { get; set; }
 
     public event Action? ParamsChanged;
+    /// <summary>The card changed, so the plan may have: its values and ideas.</summary>
+    public event Action? PlanChanged;
+
+    /// <summary>What this lab runs on the card: values that replace defaults, and ideas to choose.</summary>
+    public LabPlan Plan { get; private set; } = LabPlan.None;
     public event Action<string>? RunCompleted;
     public event Action? PredictionsChanged;
 
     public string Param(string id) =>
-        Notebook.Params.TryGetValue(id, out var v) && v.Length > 0 ? v : ParamDefs.TryGetValue(id, out var p) ? p.Default : "";
+        Notebook.Params.TryGetValue(id, out var v) && v.Length > 0 ? v : DefaultFor(id);
+
+    /// <summary>A parameter's value when you haven't typed one: the card's (bus width, bandwidth) when the lab takes
+    /// it from the card and the card knows it, else the card's plan (a longer sweep on a bigger card), else the lab's
+    /// default.</summary>
+    public string DefaultFor(string id) =>
+        ParamDefs.TryGetValue(id, out var p)
+            ? GpuText.Value(App.Gpu, p.Gpu) ?? (Plan.Values.TryGetValue(id, out var pv) ? pv.Value : p.Default)
+            : "";
+
+    /// <summary>Every parameter's current value, kept with a run.</summary>
+    public Dictionary<string, string> ParamSnapshot() => Lab.Params.ToDictionary(p => p.Id, p => Param(p.Id));
+
+    /// <summary>A parameter's value as the latest run of <paramref name="stepId"/> used it, or the current value when
+    /// that run didn't keep it (or there is none).</summary>
+    public string ParamAtRun(string id, string? stepId) =>
+        stepId is { Length: > 0 } && Notebook.Latest(stepId)?.Params is { } ps && ps.TryGetValue(id, out var v) ? v : Param(id);
+
+    /// <summary>The plan's value for a parameter and why, when the current value is the plan's; else null.</summary>
+    public PlanValue? FromPlan(string id) =>
+        Plan.Values.TryGetValue(id, out var pv) && ParamDefs.TryGetValue(id, out var p) && GpuText.Value(App.Gpu, p.Gpu) is null && Param(id) == pv.Value
+            ? pv : null;
+
+    /// <summary>Apply an idea of the plan: its values become yours, as if typed (clear a box to go back).</summary>
+    public void ApplyIdea(PlanIdea idea)
+    {
+        foreach (var (k, v) in idea.Values)
+            if (ParamDefs.ContainsKey(k)) { if (v == DefaultFor(k)) Notebook.Params.Remove(k); else Notebook.Params[k] = v; }
+        Notebook.Save();
+        ValuesApplied?.Invoke();
+        ParamsChanged?.Invoke();
+        PlanChanged?.Invoke();
+    }
+
+    /// <summary>Values were set for you (an idea applied): the boxes show them.</summary>
+    public event Action? ValuesApplied;
+
+    /// <summary>
+    /// When your own value for a parameter is an idea for cards with more memory than this one (a bigger model kept
+    /// after switching to a smaller card), that tier; else null.
+    /// </summary>
+    public MemoryTier? IdeaFromBiggerCard(string id)
+    {
+        if (!Notebook.Params.TryGetValue(id, out var own) || own.Length == 0 || App.Gpu is not { MemoryGb: > 0 } g) return null;
+        var offering = App.Planners.OfType<TierPlanner>().SelectMany(tp => tp.Tiers)
+            .Where(t => t.Labs.TryGetValue(Lab.Id, out var lp) && lp.Ideas.Any(i => i.Values.TryGetValue(id, out var v) && v == own))
+            .ToList();
+        // A tier this card belongs to (or a smaller one) offers it too: it's meant for this card.
+        if (offering.Any(t => t.MinMemoryGb <= g.MemoryGb)) return null;
+        return offering.OrderBy(t => t.MinMemoryGb).FirstOrDefault();
+    }
+
+    /// <summary>True when every value of the idea is in use.</summary>
+    public bool IdeaInUse(PlanIdea idea) => idea.Values.All(kv => ParamDefs.ContainsKey(kv.Key) && Param(kv.Key) == kv.Value);
+
+    /// <summary>True when a parameter's current value is the card's.</summary>
+    public bool FromCard(string id) =>
+        ParamDefs.TryGetValue(id, out var p) && GpuText.Value(App.Gpu, p.Gpu) is { } v && Param(id) == v;
 
     public void SetParam(string id, string value)
     {
-        if (ParamDefs.TryGetValue(id, out var p) && value == p.Default) Notebook.Params.Remove(id);
+        if (ParamDefs.ContainsKey(id) && value == DefaultFor(id)) Notebook.Params.Remove(id);
         else Notebook.Params[id] = value;
         Notebook.Save();
         ParamsChanged?.Invoke();
@@ -171,7 +322,7 @@ public sealed class LabContext
     }
 
     public string Expand(string text, string runDir) =>
-        Regex.Replace(text, @"\{\{(\w+)\}\}", m =>
+        Regex.Replace(Facts(text), @"\{\{(\w+)\}\}", m =>
         {
             var id = m.Groups[1].Value;
             if (id == "run_dir") return runDir;
@@ -189,7 +340,7 @@ public sealed class LabContext
 
     /// <summary>Explanations may name parameters ({{prefix}}); they show the current values, with thousands separators.</summary>
     public string Prose(string text) =>
-        Regex.Replace(text ?? "", @"\{\{(\w+)\}\}", m =>
+        Regex.Replace(Facts(text ?? ""), @"\{\{(\w+)\}\}", m =>
         {
             var id = m.Groups[1].Value;
             if (!ParamDefs.ContainsKey(id)) return m.Value;
@@ -198,6 +349,21 @@ public sealed class LabContext
             return long.TryParse(v, out var n) && n >= 10000 ? n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
                  : long.TryParse(v, out var n4) && n4 >= 1000 ? n4.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) : v;
         });
+
+    static readonly Regex FactRef = new(@"\{\{(\w+)\.(\w+)\}\}", RegexOptions.Compiled);
+
+    /// <summary>{{model_big.weights_gb}}: a fact about the model a parameter names (see <see cref="ModelFacts"/>).
+    /// floor_ms divides by the lab's bandwidth parameter, or the card's when the lab has none.</summary>
+    public string Facts(string text) =>
+        !text.Contains("{{", StringComparison.Ordinal) ? text : FactRef.Replace(text, m =>
+            ParamDefs.ContainsKey(m.Groups[1].Value) && ModelFacts.Names.Contains(m.Groups[2].Value)
+                ? App.Models.Fact(Param(m.Groups[1].Value).Trim(), m.Groups[2].Value, Bandwidth())
+                : m.Value);
+
+    double? Bandwidth() =>
+        ParamDefs.ContainsKey("bandwidth")
+            ? double.TryParse(Param("bandwidth"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var b) && b > 0 ? b : null
+            : App.Gpu is { BandwidthGbs: > 0 } g ? g.BandwidthGbs : null;
 
     public string PlaceholderRunDir(string stepId) => $"runs/{Lab.Id}/{stepId}/<time>";
 

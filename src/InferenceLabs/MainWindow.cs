@@ -11,6 +11,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 namespace InferenceLabs;
 
@@ -21,6 +22,8 @@ namespace InferenceLabs;
 public sealed class MainWindow : Window
 {
     readonly AppState? _app;
+    /// <summary>The app's state (cards, keys, labs' shared values), for tests that change it while a page is open.</summary>
+    public AppState? State => _app;
     readonly List<LabDef> _labs = new();
     readonly List<string> _pages = new();
     readonly Dictionary<string, Control> _views = new();
@@ -97,6 +100,11 @@ public sealed class MainWindow : Window
             Navigate("calculator", null);
             if (_views.GetValueOrDefault("calculator") is CalculatorView cv) cv.SetMeasured(rps, source);
         };
+        _app.PriceInCalculator = run =>
+        {
+            Navigate("calculator", null);
+            if (_views.GetValueOrDefault("calculator") is CalculatorView cv) cv.SetMeasured(run);
+        };
 
         // Pages: Start here and Setup, then the tools that span every lab, then the labs by stage of the route.
         _pages.Add("start");
@@ -150,6 +158,8 @@ public sealed class MainWindow : Window
         _coach.CueHide += () => { if (_host.Content is ObservatoryView ov) ov.Narrate = false; };
         Content = new Panel { Children = { root, _coach } };
         AddHandler(KeyDownEvent, OnTourKey, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        // Home and End scroll the page, when nothing focused used them (a text box or a list keeps them).
+        AddHandler(KeyDownEvent, OnPageKey, Avalonia.Interactivity.RoutingStrategies.Bubble);
 
         // Start where it makes sense: the page asked for, else Setup while something blocks Lab 1, else Start here.
         // Setup's headline is about what blocks Lab 1, so once Lab 1 is done it no longer decides the first page.
@@ -394,7 +404,12 @@ public sealed class MainWindow : Window
                     ContentFolder = Path.Combine(Paths.Content, "observe"),
                     LocalServer = server,
                     Mode = _observeSimulated ? ObservatoryMode.Simulated : null,
+                    // Simulated can model a data-center card or yours; Live's decode floor uses the card in this PC.
+                    SimulatedCards = SimulatedCards.From(_app.Gpus, _app.Gpu),
+                    LiveBandwidth = () => _app.Gpu is { BandwidthGbs: > 0 } g ? g.BandwidthGbs * 1e9 : null,
                 });
+                // The menu lists your own card: follow Setup and the card you pick, while the page stays open.
+                _app.GpuChanged += () => ov.Options.SimulatedCards = SimulatedCards.From(_app.Gpus, _app.Gpu);
                 // Narration cards are drawn by the walkthrough overlay, next to the part they explain.
                 ov.CueInStatusLine = false;
                 ov.CueChanged += cue => ShowObserveCue(ov, cue);
@@ -404,7 +419,11 @@ public sealed class MainWindow : Window
                 view = new CalculatorView(new CalculatorOptions(
                     Path.Combine(Paths.Content, "calculator", "catalog.json"),
                     // Kept with your runs (git ignores them); a snapshot that runs nothing remembers nothing.
-                    Notebook.ReadOnly ? null : Path.Combine(Paths.Runs, "calculator", "last-workload.json")));
+                    Notebook.ReadOnly ? null : Path.Combine(Paths.Runs, "calculator", "last-workload.json"))
+                {
+                    // A card file with BF16 TFLOPS is listed too, so a card is added in one place for every tool.
+                    MoreGpus = _app.Gpus.All.Select(g => g.ToGpuSpec()).OfType<InferenceSizer.Core.GpuSpec>().ToList(),
+                });
             else
             {
                 var lab = _labs.First(l => l.Id == id);
@@ -458,14 +477,45 @@ public sealed class MainWindow : Window
         return true;
     }
 
+    /// <summary>A list whose items stack top to bottom: it moves with Up and Down only.</summary>
+    static bool IsVerticalList(Control? c)
+    {
+        var list = c as ListBox ?? c?.FindAncestorOfType<ListBox>();
+        return list?.ItemsPanelRoot switch
+        {
+            StackPanel sp => sp.Orientation == Orientation.Vertical,
+            VirtualizingStackPanel vp => vp.Orientation == Orientation.Vertical,
+            null => true, // not laid out yet: the default panel is vertical
+            _ => false,
+        };
+    }
+
+    void OnPageKey(object? sender, KeyEventArgs e)
+    {
+        if (e.Handled || e.KeyModifiers != KeyModifiers.None || e.Key is not (Key.Home or Key.End)) return;
+        if (FocusManager?.GetFocusedElement() is TextBox) return;
+        if (PageScroller() is not { } sv) return;
+        e.Handled = true;
+        if (e.Key == Key.Home) sv.ScrollToHome(); else sv.ScrollToEnd();
+    }
+
+    /// <summary>The current page's main scroller: the tallest visible one that has something to scroll.</summary>
+    ScrollViewer? PageScroller() =>
+        (_host.Content as Visual)?.GetSelfAndVisualDescendants().OfType<ScrollViewer>()
+            .Where(v => v.IsEffectivelyVisible && v.Extent.Height > v.Viewport.Height + 1)
+            .OrderByDescending(v => v.Viewport.Height)
+            .FirstOrDefault();
+
     void OnTourKey(object? sender, KeyEventArgs e)
     {
         if (e.Key == Key.F1) { e.Handled = true; if (_coach.IsTourActive) _coach.Stop(); else StartTour(); return; }
         if (!_coach.IsTourActive) return;
         var focus = FocusManager?.GetFocusedElement();
         if (focus is TextBox) return; // typing: Esc and the arrows are the text box's
-        // Controls that use the arrows themselves keep them (a slider, a list, a drop-down, tabs).
-        bool typing = focus is Slider or ListBox or ListBoxItem or ComboBox or ComboBoxItem or NumericUpDown or TabItem or Avalonia.Controls.Primitives.ScrollBar;
+        // Controls that use the arrows themselves keep them (a slider, a list, a drop-down, tabs). A vertical list uses
+        // only Up and Down, so Left and Right still move the tour.
+        bool typing = focus is Slider or ComboBox or ComboBoxItem or NumericUpDown or TabItem or Avalonia.Controls.Primitives.ScrollBar
+            || (focus is ListBox or ListBoxItem && !IsVerticalList(focus as Control));
         switch (e.Key)
         {
             case Key.Escape: e.Handled = true; _coach.Stop(); break;
@@ -554,6 +604,7 @@ public sealed class MainWindow : Window
         foreach (var v in _views.Values.OfType<LabView>()) v.StopAll();
         foreach (var c in _views.Values.OfType<CalculatorView>()) c.Save();
         foreach (var o in _views.Values.OfType<ObservatoryView>()) o.Dispose();
+        AiperfDashboard.Shared.StopBlocking();
         base.OnClosing(e);
     }
 
@@ -590,9 +641,10 @@ public sealed class MainWindow : Window
         if (spec.StartsWith("replay", StringComparison.Ordinal))
         {
             // "replay:4": the bundled session, held on its fourth pausing card (the earlier ones are continued).
-            if (System.Text.RegularExpressions.Regex.Match(spec, @"^replay(?::(\d+))?$") is not { Success: true } rm)
+            // Cards are counted from 1: "replay:0" would play the whole replay before failing.
+            if (System.Text.RegularExpressions.Regex.Match(spec, @"^replay(?::([1-9]\d*))?$") is not { Success: true } rm)
             {
-                Console.Error.WriteLine($"--observe {spec}: expected replay or replay:N");
+                Console.Error.WriteLine($"--observe {spec}: expected replay or replay:N, with N from 1");
                 return false;
             }
             int want = rm.Groups[1].Success ? int.Parse(rm.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 1, seen = 0;
@@ -612,13 +664,51 @@ public sealed class MainWindow : Window
             Console.Error.WriteLine($"--observe {spec}: the replay had only {seen} pausing cards");
             return false;
         }
-        // +record needs agents to record: [sim|start][+N[+record]].
-        if (spec.Length == 0 || !System.Text.RegularExpressions.Regex.IsMatch(spec, @"^(sim|start)?(\+\d+(\+record)?)?$"))
+        if (spec.StartsWith("scenario:", StringComparison.Ordinal))
         {
-            Console.Error.WriteLine($"--observe {spec}: expected [sim|start][+N agents[+record]], or replay:N");
+            // "scenario:kv-pressure": run that scenario and catch it at its busiest (a preemption, or a queue).
+            if (ov.Controller.Scenarios.FirstOrDefault(x => x.Id == spec["scenario:".Length..]) is not { } sc)
+            {
+                Console.Error.WriteLine($"--observe {spec}: no such scenario (there are: {string.Join(", ", ov.Controller.Scenarios.Select(x => x.Id))}) {ov.Controller.ScenarioError}");
+                return false;
+            }
+            var connected = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < connected && !ov.Hub.Server.Connected) await Task.Delay(100);
+            ov.RunScenario(sc);
+            var until = DateTime.UtcNow.AddSeconds(40);
+            while (DateTime.UtcNow < until && !ov.Controller.AgentsRunning) await Task.Delay(50);
+            double pre0 = ov.Hub.Metrics?.Preemptions ?? 0;
+            while (DateTime.UtcNow < until && ov.Controller.AgentsRunning
+                   && !((ov.Hub.Metrics?.Preemptions ?? 0) > pre0 || ov.Hub.Waiting.Last >= 4)) await Task.Delay(20);
+            await Task.Delay(400);
+            return ov.Controller.ActiveScenario == sc;
+        }
+        // +record needs agents to record: [sim[@card]|start][+other[S]][+assist][+N[+record]]; sim@h100-sxm simulates
+        // that card; +other turns on the simulated AIPerf-like client (+other30: and lets it run 30 s first).
+        if (spec.Length == 0 || !System.Text.RegularExpressions.Regex.IsMatch(spec, @"^(sim(@[a-z0-9-]+)?|start)?(\+other\d*)?(\+assist)?(\+\d+(\+record)?)?$"))
+        {
+            Console.Error.WriteLine($"--observe {spec}: expected [sim[@card]|start][+other[seconds]][+assist][+N agents[+record]], or replay:N");
             return false;
         }
         await ls.CheckAsync();
+        if (System.Text.RegularExpressions.Regex.Match(spec, @"^sim@([a-z0-9-]+)") is { Success: true } cm)
+        {
+            if (ov.Options.SimulatedCards.FirstOrDefault(c => c.Id == cm.Groups[1].Value) is not { } card)
+            {
+                Console.Error.WriteLine($"--observe {spec}: no simulated card '{cm.Groups[1].Value}' (there are: {string.Join(", ", ov.Options.SimulatedCards.Select(c => c.Id))})");
+                return false;
+            }
+            var ready = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < ready && !ov.Hub.Server.Connected) await Task.Delay(100);
+            // The page may still be finishing its first Connect: ask again until it takes the card.
+            while (DateTime.UtcNow < ready && !ov.PickGpu(card)) await Task.Delay(100);
+            while (DateTime.UtcNow < ready && !(ov.Controller.Simulator?.Spec == card.Spec && ov.Hub.Server.Connected && ov.Hub.Gpu?.Name == card.Spec.GpuName)) await Task.Delay(100);
+            if (ov.Controller.Simulator?.Spec != card.Spec)
+            {
+                Console.Error.WriteLine($"--observe {spec}: the simulator didn't start on {card.Id}");
+                return false;
+            }
+        }
         bool startedHere = false, ok = true, record = spec.EndsWith("+record", StringComparison.Ordinal);
         if (spec.StartsWith("start", StringComparison.Ordinal))
         {
@@ -631,6 +721,20 @@ public sealed class MainWindow : Window
                 Console.Error.WriteLine($"--observe {spec}: the local server didn't go live ({ls.State})");
                 ok = false;
             }
+        }
+        if (System.Text.RegularExpressions.Regex.Match(spec, @"\+other(\d*)") is { Success: true } om)
+        {
+            var connectedO = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < connectedO && !ov.Hub.Server.Connected) await Task.Delay(100);
+            ov.ToggleOtherClient();
+            int warm = om.Groups[1].Value.Length > 0 ? int.Parse(om.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture) : 8;
+            await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(warm, 1, 120)));
+        }
+        if (spec.Contains("+assist", StringComparison.Ordinal) && !ov.Controller.Assist)
+        {
+            var connectedA = DateTime.UtcNow.AddSeconds(30);
+            while (DateTime.UtcNow < connectedA && !ov.Hub.Server.Connected) await Task.Delay(100);
+            ov.ToggleAssist();
         }
         if (System.Text.RegularExpressions.Regex.Match(spec, @"\+(\d+)") is { Success: true } m)
         {

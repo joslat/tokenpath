@@ -1,0 +1,19 @@
+{
+  "name": "RTX 4080 SUPER",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ada Lovelace",
+  "computeCapability": "8.9",
+  "memoryGb": 16,
+  "memoryType": "GDDR6X",
+  "busBits": 256,
+  "memoryGbps": 23,
+  "bandwidthGbs": 736,
+  "powerW": 320,
+  "bf16Tflops": 104.4,
+  "fp8Tflops": 208.9,
+  "match": [
+    "RTX 4080 SUPER"
+  ],
+  "source": "NVIDIA's published specifications for the card; NVIDIA publishes no dense tensor rate for this card: dense BF16 (FP32 accumulate) is 2 × its FP32 rate and FP8 4 ×, as for every GeForce card in NVIDIA's whitepapers (FP32: 52.2 TFLOPS, 10,240 cores × 2 × 2.55 GHz)"
+}

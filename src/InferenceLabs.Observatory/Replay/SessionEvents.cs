@@ -17,6 +17,8 @@ public sealed record ToolPauseEvent(double T, TimeSpan Pause) : SessionEvent(T);
 /// <summary>A metrics snapshot (its At is a hub time) and the external load the hub derived from it.</summary>
 public sealed record MetricsEvent(double T, MetricsSnapshot Snapshot, ExternalLoad External) : SessionEvent(T);
 public sealed record MetricsMissingEvent(double T) : SessionEvent(T);
+/// <summary>A reading from AIPerf (its own At is a hub time too), or null when its run ended.</summary>
+public sealed record AiperfEvent(double T, AiperfSnapshot? Snapshot) : SessionEvent(T);
 public sealed record SeriesResetEvent(double T) : SessionEvent(T);
 public sealed record BatchStartEvent(double T, int Agents) : SessionEvent(T);
 public sealed record BatchEndEvent(double T) : SessionEvent(T);
@@ -29,8 +31,9 @@ public sealed record ToolStartEvent(double T, int Agent) : SessionEvent(T);
 public sealed record ToolEndEvent(double T, int Agent, string Result) : SessionEvent(T);
 public sealed record AgentEndEvent(double T, int Agent, LaneStatus Status, string? Error) : SessionEvent(T);
 
-/// <summary>A session a picker can offer: the bundled sample, or one of the user's recordings.</summary>
-public sealed record SessionListing(string Path, SessionHeader Header, bool Bundled)
+/// <summary>A session a picker can offer: the bundled sample, a bundled story (a recording with its own narration), or
+/// one of the user's recordings.</summary>
+public sealed record SessionListing(string Path, SessionHeader Header, bool Bundled, string? Story = null)
 {
-    public string Label => (Bundled ? "Sample · " : "") + Header.Describe();
+    public string Label => Story is { } s ? $"Story · {s}" : (Bundled ? "Sample · " : "") + Header.Describe();
 }

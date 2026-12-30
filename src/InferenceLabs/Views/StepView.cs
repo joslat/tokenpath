@@ -46,6 +46,14 @@ public sealed class StepView : Border
     readonly Button _runBtn, _stopBtn;
     readonly TextBlock _gate = Ui.T("", 13.5, Skin.Amb);
     readonly TextBlock _note = Ui.T("", 13.5, Skin.Soft);
+    // Watching the run live in AIPerf's own dashboard (opt-in: it adds a metrics block to the console every few seconds).
+    CheckBox? _live;
+    Button? _liveBtn;
+    string? _liveUrl;
+    CancellationTokenSource? _liveCts;
+    AiperfLive.MarkerReader? _liveReader;
+    bool _liveSyncing;
+    const string LiveParam = "aiperf_live";
     readonly Border _runArea;
     readonly TextBlock _runInfo = Ui.T("", 12.5, Skin.Dim, wrap: false);
     readonly ConsoleView _console = new();
@@ -138,8 +146,36 @@ public sealed class StepView : Border
         _stopBtn.IsVisible = false;
         if (step.Kind != "keys")
         {
-            var buttons = Ui.Tour(Ui.H(10, _runBtn, _stopBtn), $"TourRunBar_{step.Id}");
+            var bar = Ui.H(10, _runBtn, _stopBtn);
+            if (step.Aiperf && AiperfLive.Applies(step.Command))
+            {
+                _liveBtn = Ui.Btn("AIPerf live  ▸", () => { if (_liveUrl != null) AiperfDashboard.Shared.OpenBrowser(_liveUrl); });
+                _liveBtn.Name = $"AiperfLive_{step.Id}";
+                _liveBtn.IsVisible = false;
+                bar.Children.Add(_liveBtn);
+                _live = new CheckBox
+                {
+                    Name = $"AiperfLiveSwitch_{step.Id}",
+                    IsChecked = ctx.Notebook.Params.GetValueOrDefault(LiveParam) == "1",
+                    Content = Ui.T("Watch live in AIPerf's dashboard", 13, Skin.Soft, wrap: false),
+                };
+                ToolTip.SetTip(_live, $"Adds --api-port and --stats-interval {AiperfLive.StatsSeconds} to this run. AIPerf then serves its live " +
+                    "page while the run lasts, and the app opens it in your browser. The console also gets a metrics block every " +
+                    $"{AiperfLive.StatsSeconds} s.");
+                _live.IsCheckedChanged += (_, _) =>
+                {
+                    if (_liveSyncing) return;
+                    bool on = _live.IsChecked == true;
+                    // One switch for the lab: every AIPerf step follows it.
+                    foreach (var other in ctx.Steps) if (other != this) other.SetLive(on);
+                    if (Notebook.ReadOnly) return;
+                    if (on) ctx.Notebook.Params[LiveParam] = "1"; else ctx.Notebook.Params.Remove(LiveParam);
+                    ctx.Notebook.Save();
+                };
+            }
+            var buttons = Ui.Tour(bar, $"TourRunBar_{step.Id}");
             left.Children.Add(buttons);
+            if (_live != null) left.Children.Add(_live);
             left.Children.Add(_gate);
             left.Children.Add(_note);
         }
@@ -282,12 +318,13 @@ public sealed class StepView : Border
                 _ctx.Notebook.Save();
                 _ctx.RaisePredictionsChanged();
             };
-            var label = Ui.T($"{p.Label}", 14, Skin.Ink);
+            var label = Ui.T(_ctx.Prose(p.Label), 14, Skin.Ink);
+            var def = p;
+            if (p.Label.Contains("{{")) _ctx.ParamsChanged += () => label.Text = _ctx.Prose(def.Label); // "{{pool}} prefixes" follows the value
             var rows = Ui.V(4, label);
             if (p.Hint.Length > 0)
             {
                 var hint = Ui.T("hint: " + _ctx.Prose(p.Hint), 12.5, Skin.Dim);
-                var def = p;
                 _ctx.ParamsChanged += () => hint.Text = "hint: " + _ctx.Prose(def.Hint); // "÷ {{bandwidth}} GB/s" follows the value
                 rows.Children.Add(hint);
             }
@@ -450,6 +487,13 @@ public sealed class StepView : Border
         var runDirArg = Paths.RunDirArg(abs);
         _runDirArg = runDirArg;
         var command = _ctx.Expand(_ctx.CommandFor(_s), runDirArg);
+        bool live = _live?.IsChecked == true && AiperfLive.Applies(command);
+        if (live) command = AiperfLive.Inject(command, AiperfDashboard.FreeWindowsPort(AiperfLive.FirstPort));
+        _liveCts?.Cancel();
+        _liveCts = live ? new CancellationTokenSource() : null;
+        _liveReader = live ? new AiperfLive.MarkerReader() : null;
+        _liveUrl = null;
+        if (_liveBtn != null) _liveBtn.IsVisible = false;
 
         _runArea.IsVisible = true;
         _console.Clear();
@@ -464,7 +508,8 @@ public sealed class StepView : Border
         if (_s.IsHosted && _s.Requests > 0) _ctx.Budget.Add(_s.Requests);
 
         _runner = new WslRunner(Paths.Distro);
-        _runner.Output += _console.Enqueue;
+        if (live) _runner.Output += OnLiveOutput;
+        else _runner.Output += _console.Enqueue;
         SetState(State.Running);
         _clock.Start();
         RefreshAllGates();
@@ -479,8 +524,18 @@ public sealed class StepView : Border
             _console.AppLine("Could not start WSL: " + ex.Message, Skin.CriticalText);
             code = -1;
         }
+        if (live && _liveReader?.Flush() is { Length: > 0 } held) _console.Enqueue(held, false);
         _console.Finish();
         _clock.Stop();
+        if (live)
+        {
+            // AIPerf's live page closes with the run.
+            _liveCts?.Cancel();
+            if (_liveBtn != null) _liveBtn.IsVisible = false;
+            _feed.Add("info", "AIPerf's live page has closed", _liveUrl != null
+                ? "It ends with the run. To look at finished runs in AIPerf's charts, use the report's Open in AIPerf's dashboard."
+                : "AIPerf's live page never answered: the run may have ended before its API started (about 12 s in).", Stamp());
+        }
         var secs = (DateTime.UtcNow - _start).TotalSeconds;
         bool stopped = _runner.StopRequested;
         // Keep the output with the run: the report and predictions can read numbers back from it ("out:regex").
@@ -505,6 +560,7 @@ public sealed class StepView : Border
                 Requests = _s.Requests,
                 Kind = _s.Kind,
                 Model = _s.IsHosted ? (ModelIn(command) ?? _ctx.Param("model")) : "",
+                Params = _ctx.ParamSnapshot(),
             };
             _ctx.Notebook.Runs.Add(rec);
             _ctx.Notebook.Save();
@@ -529,6 +585,40 @@ public sealed class StepView : Border
         if (_ctx.Exclusive == this) _ctx.Exclusive = null;
         _ctx.RaiseRunCompleted(_s.Id);
         RefreshAllGates();
+    }
+
+    /// <summary>A live run's output: the port marker is taken out of the console, and AIPerf's page opens once it answers.</summary>
+    void OnLiveOutput(string chunk, bool isErr)
+    {
+        // The marker comes on stdout, which one thread reads: stderr goes straight to the console, so the reader
+        // is never fed from two threads at once.
+        if (isErr || _liveReader is not { } reader) { _console.Enqueue(chunk, isErr); return; }
+        bool had = reader.Port != null;
+        var rest = reader.Feed(chunk);
+        if (rest.Length > 0) _console.Enqueue(rest, isErr);
+        if (had || reader.Port is not int p || _liveCts is not { } cts) return;
+        var runner = _runner;
+        _ = Task.Run(async () =>
+        {
+            // As long as the run lasts: a step may start vLLM first, which takes minutes before AIPerf begins.
+            if (!await AiperfLive.WaitReadyAsync(p, () => runner?.IsRunning == true, TimeSpan.FromHours(12), cts.Token)) return;
+            Dispatcher.UIThread.Post(() =>
+            {
+                if (cts.IsCancellationRequested) return;
+                _liveUrl = AiperfLive.Url(p);
+                if (_liveBtn != null) { _liveBtn.IsVisible = true; ToolTip.SetTip(_liveBtn, _liveUrl); }
+                _feed.Add("info", "AIPerf's live page is up", $"Open at {_liveUrl}: requests, latencies and throughput as the run goes.", Stamp());
+                AiperfDashboard.Shared.OpenBrowser(_liveUrl);
+            });
+        });
+    }
+
+    /// <summary>Follows the lab's live switch when another step's switch changes.</summary>
+    public void SetLive(bool on)
+    {
+        if (_live == null || _live.IsChecked == on) return;
+        _liveSyncing = true;
+        try { _live.IsChecked = on; } finally { _liveSyncing = false; }
     }
 
     public async Task StopAsync()
@@ -619,6 +709,7 @@ public sealed class StepView : Border
                 Seconds = Math.Round((DateTime.UtcNow - _start).TotalSeconds, 2),
                 ExitCode = 0,
                 Kind = "service",
+                Params = _ctx.ParamSnapshot(),
             });
             _ctx.Notebook.Save();
             FillMeasured();

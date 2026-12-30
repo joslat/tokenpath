@@ -1,0 +1,115 @@
+{
+  "_doc": "Lab plans by memory size. Cards above 32 GB get the 32 GB plan, which is not tuned for them yet. A card gets the plan of the largest tier it reaches (minMemoryGb). The labs' own defaults are the 8 GB plan, so that tier sets nothing. 'values' replace a lab parameter's default (the user can still type their own); 'ideas' are changes the user can apply with one click, such as a bigger model. Every parameter named here must exist in that lab (tests check it). KV estimates for Qwen3-0.6B: the 3070's measured 20,000 tokens plus about 9,360 tokens (1 GiB at 112 KiB per token) per extra GB.",
+  "tiers": [
+    {
+      "id": "8gb",
+      "label": "8 GB-class",
+      "minMemoryGb": 0,
+      "labs": {}
+    },
+    {
+      "id": "12gb",
+      "label": "12 GB-class",
+      "minMemoryGb": 11,
+      "labs": {
+        "lab3": {
+          "values": {
+            "pool": { "value": "44", "why": "About 57,000 KV tokens hold 14 prefixes of 4,000 tokens; 44 is about three times that, as 16 is on an 8 GB card, so most requests still find their prefix evicted." },
+            "requests": { "value": "110", "why": "2.5 requests per prefix, as on an 8 GB card, so first-use misses weigh the same." }
+          }
+        },
+        "lab5": {
+          "values": {
+            "levels": { "value": "1,2,4,8,16,32,64,128", "why": "About 57,000 KV tokens hold some 75 requests of 768 tokens: the knee can lie past 64, so the sweep goes to 128." }
+          }
+        }
+      }
+    },
+    {
+      "id": "16gb",
+      "label": "16 GB-class",
+      "minMemoryGb": 15,
+      "labs": {
+        "lab2": {
+          "ideas": [
+            {
+              "title": "A third model size: Qwen3-4B in BF16",
+              "text": "8.0 GB of weights, 2.4 times the 1.7B's: a point further out for the ITL fit, which separates the fixed cost from the bandwidth term better. It fits with room for its KV cache on this card. The report reads the real sizes from vLLM's log.",
+              "values": { "model_big": "Qwen/Qwen3-4B" }
+            }
+          ]
+        },
+        "lab3": {
+          "values": {
+            "pool": { "value": "72", "why": "About 95,000 KV tokens hold 24 prefixes of 4,000 tokens; 72 is three times that, as 16 is on an 8 GB card." },
+            "requests": { "value": "180", "why": "2.5 requests per prefix, as on an 8 GB card, so first-use misses weigh the same." }
+          }
+        },
+        "lab5": {
+          "values": {
+            "levels": { "value": "1,2,4,8,16,32,64,128,256", "why": "About 95,000 KV tokens hold some 120 requests of 768 tokens: the knee can lie past 64. 256 is also vLLM's default limit of sequences at once." }
+          }
+        }
+      }
+    },
+    {
+      "id": "24gb",
+      "label": "24 GB-class",
+      "minMemoryGb": 23,
+      "labs": {
+        "lab2": {
+          "ideas": [
+            {
+              "title": "An 8B in BF16: Qwen3-8B",
+              "text": "16.4 GB of weights, almost five times the 1.7B's: the model size the original lab used on a rented card, measured on yours. It fits with a few GB left for its KV cache. The report reads the real sizes from vLLM's log.",
+              "values": { "model_big": "Qwen/Qwen3-8B" }
+            },
+            {
+              "title": "A third model size: Qwen3-4B in BF16",
+              "text": "8.0 GB of weights, 2.4 times the 1.7B's: a point further out for the ITL fit.",
+              "values": { "model_big": "Qwen/Qwen3-4B" }
+            }
+          ]
+        },
+        "lab3": {
+          "values": {
+            "pool": { "value": "128", "why": "About 170,000 KV tokens hold 42 prefixes of 4,000 tokens; 128 is three times that, as 16 is on an 8 GB card." },
+            "requests": { "value": "320", "why": "2.5 requests per prefix, as on an 8 GB card, so first-use misses weigh the same." }
+          }
+        },
+        "lab5": {
+          "values": {
+            "levels": { "value": "1,2,4,8,16,32,64,128,256", "why": "About 170,000 KV tokens hold some 220 requests of 768 tokens. Past 256, vLLM's default limit of sequences at once, requests queue whatever the memory." }
+          }
+        }
+      }
+    },
+    {
+      "id": "32gb",
+      "label": "32 GB-class",
+      "minMemoryGb": 31,
+      "labs": {
+        "lab2": {
+          "ideas": [
+            {
+              "title": "An 8B in BF16: Qwen3-8B",
+              "text": "16.4 GB of weights, almost five times the 1.7B's: the model size the original lab used on a rented card, measured on yours. The report reads the real sizes from vLLM's log.",
+              "values": { "model_big": "Qwen/Qwen3-8B" }
+            }
+          ]
+        },
+        "lab3": {
+          "values": {
+            "pool": { "value": "184", "why": "About 245,000 KV tokens hold 61 prefixes of 4,000 tokens; 184 is three times that, as 16 is on an 8 GB card." },
+            "requests": { "value": "460", "why": "2.5 requests per prefix, as on an 8 GB card, so first-use misses weigh the same." }
+          }
+        },
+        "lab5": {
+          "values": {
+            "levels": { "value": "1,2,4,8,16,32,64,128,256", "why": "About 245,000 KV tokens hold some 320 requests of 768 tokens. Past 256, vLLM's default limit of sequences at once, requests queue whatever the memory." }
+          }
+        }
+      }
+    }
+  ]
+}

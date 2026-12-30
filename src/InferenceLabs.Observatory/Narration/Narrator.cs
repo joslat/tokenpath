@@ -83,17 +83,47 @@ public sealed class Narrator
         var m = hub.Metrics;
         var w = hub.Window;
         double now = hub.Now;
+        _values["clock_s"] = hub.Replay is { } replay ? replay.RecordedTime(now) : now;   // in a replay: the recording's t
         _values["running"] = m?.Running ?? double.NaN;
         _values["waiting"] = m?.Waiting ?? double.NaN;
         _values["kv"] = m?.KvUsage is double kv ? kv * 100 : double.NaN;
         _values["hit"] = (w?.PrefixHitRate ?? m?.PrefixHitRateGauge) is double h ? h * 100 : double.NaN;
         _values["tokps"] = w?.GenerationTokensPerSecond ?? double.NaN;
+        _values["prefill_tokps"] = w?.PromptTokensPerSecond ?? double.NaN;
         _values["inflight"] = hub.InFlight;
         if (double.IsNaN(_preemptBase) && m?.Preemptions is double first) _preemptBase = first;
         _values["preemptions"] = m?.Preemptions is double pre && !double.IsNaN(_preemptBase) ? Math.Max(0, pre - _preemptBase) : double.NaN;
         _values["itl_ms"] = (w?.ItlMean ?? hub.LastItlMean) is double itl ? itl * 1000 : double.NaN;
         _values["ttft_ms"] = hub.LastClientTtft is double ttft ? ttft * 1000 : double.NaN;
         _values["tool_ms"] = hub.ToolPause.TotalMilliseconds;
+        _values["bandwidth_gbs"] = hub.ServingBandwidth > 0 ? hub.ServingBandwidth / 1e9 : double.NaN;
+        _values["floor_ms"] = hub.ServingBandwidth > 0 ? hub.WeightsBytes / hub.ServingBandwidth * 1000 : double.NaN;
+        _values["fixed_ms"] = hub.FixedStepSeconds * 1000;
+        _values["wait_reason"] = hub.SimWaitReason ?? double.NaN;
+        _values["simulated"] = hub.Server.Source == ObservatoryMode.Simulated ? 1 : 0;
+        _values["prefill_now"] = hub.SimPrefilling is bool pf ? (pf ? 1 : 0) : double.NaN;
+        // AIPerf beside the server: both over the same seconds, from when Observe found the run.
+        var ap = hub.Aiperf;
+        var cmp = hub.CompareAiperf();
+        _values["aiperf"] = cmp is not null ? 1 : 0;
+        _values["aiperf_alone"] = cmp is null ? double.NaN : cmp.AgentsShared ? 0 : 1;
+        _values["aiperf_conc"] = ap?.Concurrency ?? double.NaN;
+        _values["aiperf_pct"] = ap?.Percent ?? double.NaN;
+        _values["aiperf_secs"] = cmp?.Seconds ?? double.NaN;
+        _values["aiperf_rounds"] = cmp?.Rounds ?? double.NaN;
+        _values["tok_gap_held"] = cmp?.TokensGapHeldPercent ?? double.NaN;
+        _values["ttft_settled"] = cmp is null ? double.NaN : cmp.TtftSettled ? 1 : 0;
+        _values["aiperf_ttft_ms"] = cmp?.ClientTtftMs ?? double.NaN;
+        _values["server_ttft_ms"] = cmp?.ServerTtftMs ?? double.NaN;
+        _values["ttft_gap_ms"] = cmp?.TtftGapMs ?? double.NaN;
+        _values["aiperf_tokps"] = cmp?.ClientTokensPerSecond ?? double.NaN;
+        _values["server_tokps"] = cmp?.ServerTokensPerSecond ?? double.NaN;
+        _values["tok_gap_pct"] = cmp?.TokensGapPercent ?? double.NaN;
+        _values["aiperf_prompt"] = cmp?.ClientPromptTokens ?? double.NaN;
+        _values["server_prompt"] = cmp?.ServerPromptTokens ?? double.NaN;
+        _values["prompt_gap"] = cmp?.PromptGap ?? double.NaN;
+        // How much of a one-user step is reading the weights: above 50, bandwidth sets the pace; below, the fixed cost.
+        _values["floor_share"] = _values["floor_ms"] is double fl && double.IsFinite(fl) ? fl / (fl + hub.FixedStepSeconds * 1000) * 100 : double.NaN;
 
         int agents, done = 0, tool = 0, waiting = 0;
         double qp = 0, dec = 0, tl = 0, batchS = double.NaN;

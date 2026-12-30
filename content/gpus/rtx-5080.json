@@ -1,0 +1,20 @@
+{
+  "name": "RTX 5080",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Blackwell",
+  "computeCapability": "12.0",
+  "memoryGb": 16,
+  "memoryType": "GDDR7",
+  "busBits": 256,
+  "memoryGbps": 30,
+  "bandwidthGbs": 960,
+  "powerW": 360,
+  "bf16Tflops": 112.6,
+  "fp8Tflops": 225.1,
+  "fp4Tflops": 900.4,
+  "match": [
+    "RTX 5080"
+  ],
+  "source": "NVIDIA's published specifications for the card; power and dense BF16, FP8 and FP4 tensor rates (FP32 accumulate) from NVIDIA's RTX Blackwell GPU architecture whitepaper, Table 4"
+}

@@ -43,11 +43,14 @@ public static class Presets
     {
         var r = Random.Shared;
         T Pick<T>(params T[] a) => a[r.Next(a.Length)];
+        // Data-center GPUs only: the practice prices ($2–6 per GPU-hour) and splits over 2 to 8 GPUs are a cloud's.
+        var gpus = c.Gpus.Where(g => g.MemoryGb >= 40).ToArray();
+        if (gpus.Length == 0) gpus = c.Gpus;
         for (var i = 0; i < 2000; i++)
         {
             var w = new Workload
             {
-                Model = Pick(c.Models), Gpu = Pick(c.Gpus), Weights = Pick(Precision.Fp8, Precision.Fp8, Precision.Bf16, Precision.NvFp4), Kv = Pick(Precision.Kv),
+                Model = Pick(c.Models), Gpu = Pick(gpus), Weights = Pick(Precision.Fp8, Precision.Fp8, Precision.Bf16, Precision.NvFp4), Kv = Pick(Precision.Kv),
                 Tp = Pick(1, 2, 4, 8), InputTokens = Pick(500, 1000, 2000, 4000, 8000), OutputTokens = Pick(250, 400, 500, 1000), AverageLoad = Pick(5, 10, 20, 30, 50, 80, 100),
                 TtftTarget = Pick(.5, 1, 2), ItlTargetMs = Pick(20, 25, 30, 40, 50), PricePerGpuHour = Pick(2, 3, 4, 6), BusyPercent = Pick(40, 50, 60, 70, 80), TokensKept = Pick(2, 2.5, 3),
             };

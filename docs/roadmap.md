@@ -14,9 +14,9 @@ welcome: the items marked **good first contribution** need no deep knowledge of 
 | 4 | [A docs site](#4-a-docs-site) | P1 | S | A searchable home for the tour, the quickstart and the setup guide |
 | 5 | [Review leftovers](#5-review-leftovers) | P1 | S | Small known issues from the reviews |
 | 6 | [Observe: simulated GPUs, scenarios and assist mode](#6-observe-simulated-gpus-scenarios-and-assist-mode) | P2 | M | See an H100 or a B200 serve the same agents; replay classic situations slowly, explained |
-| 7 | [Energy and cost per token](#7-energy-and-cost-per-token) | P2 | S | Joules and money per million tokens, from your own measurements |
+| 7 | [Energy and cost per token](#7-energy-and-cost-per-token) | P2 | S | Joules and money per million tokens, from your own measurements, in the reports and the Calculator |
 | 8 | [New labs](#8-new-labs) | P2 | M–L | Quantization, long context, engines compared, structured output, LoRA |
-| 9 | [Share a card's results](#9-share-a-cards-results) | P2 | S | A community table of decode floors and knees, card by card |
+| 9 | [Share a card's results](#9-share-a-cards-results) | P2 | S | A community table of decode floors and knees, card by card (built for Lab 2) |
 | 10 | [AMD, Intel and Apple](#10-amd-intel-and-apple) | P3 | L | The vendor-neutral half of the labs on other GPUs |
 | 11 | [Native Linux and macOS, and releases](#11-native-linux-and-macos-and-releases) | P3 | M | No WSL on Linux; a download instead of a build |
 | 12 | [Learning features](#12-learning-features) | P3 | S–M | Spaced repetition, progress export |
@@ -29,8 +29,42 @@ Effort: **S** is hours to a day, **M** a few days, **L** a week or more.
 
 ## 1. GPU profiles and lab planners
 
-**Today** the labs are tested on an RTX 3070 (8 GB, 448 GB/s). On another card you change two values: the memory bus
-width (Labs 2 and 5) and the bandwidth (Lab 2). The models, the length limits and much of the text are chosen for 8 GB.
+**Built (cards as data):**
+- `content/gpus/` describes 25 GeForce cards, RTX 3060 to 5090. Each gives its memory, bus width, data rate,
+  bandwidth and compute capability, and the loader checks bandwidth = data rate × bus width ÷ 8.
+- Setup reads the card's name, memory and compute capability with nvidia-smi and recognises it by its exact name.
+  Memory size tells apart versions that share a name, such as the 3080 with 10 or 12 GB.
+- Two probes find the card: one picked by hand on the Setup page (when Setup got it wrong) outranks the one Setup
+  found. Setup warns when the picked card's memory doesn't match the card it found, since the labs measure the card in
+  the PC.
+- Lab 2 takes the bus width and bandwidth from it, and Lab 5 the bus width, unless you've typed your own. The values
+  card says where each comes from.
+
+- **The lab planner (built):** `ILabPlanner` decides what a lab runs on the card, and the first planner works in memory
+  tiers (`content/plans/tiers.json`). On 11 GB and more, Lab 3's prefix pool and request count grow with the KV cache
+  (without that, a big card caches every prefix and the eviction step shows nothing), and Lab 5's sweep goes to 128 or
+  256 users. On 16 GB and more, Lab 2 offers a bigger model (Qwen3-4B, or Qwen3-8B on 24 GB) with one click. A green
+  line under each planned value says why. The 8 GB plan is the labs' own values, so the RTX 3070 runs as before.
+
+- **The Calculator lists the card files (built):** every card with `bf16Tflops` (and optional `fp8Tflops`,
+  `fp4Tflops`), unless its catalog already has a GPU with the same memory and bandwidth. A card is added in one place
+  for the labs, Observe and the Calculator.
+
+- **Every card file gives its power and tensor rates (built):** power (TGP) and dense BF16, FP8 and FP4 rates with
+  FP32 accumulate, from NVIDIA's Ampere, Ada and Blackwell whitepapers for the 14 cards they list, the 3070 among
+  them. For the other 11 (the RTX 3060s, the 3080 12 GB, the 4060s, the SUPER cards and the 5060 Tis) NVIDIA
+  publishes no dense tensor rate, at most a sparse "AI TOPS", so BF16 is 2 × the card's FP32 rate, the rule every
+  whitepaper GeForce card follows, and each file's `source` says so. Every GeForce card is now in the Calculator, and
+  Observe can simulate yours.
+
+- **Lab text follows the model (built):** Lab 2 quotes the model in its parameters, `{{model_big.weights_gb}}` and
+  the like, from `content/models.json` and the Calculator's catalog. Choosing the Qwen3-8B on a 24 GB card changes its
+  text to the 8B's 16.4 GB, 144 KiB of KV per token and 16.3 ms floor at 1,008 GB/s. A model the file doesn't list
+  shows what its id says (its size and format) and `?` for the rest. Clicking a command's chip shows the same
+  values.
+
+**Still to do:** the other labs still quote their default model's sizes in text (Labs 3, 5, 10 and 11, which a card's
+plan doesn't change), and the bigger tiers are estimated from the 3070's measured KV cache, not measured.
 
 **The design:** cards become data, and the parts that behave differently become small, swappable strategies.
 
@@ -56,7 +90,7 @@ width (Labs 2 and 5) and the bandwidth (Lab 2). The models, the length limits an
   `xpu-smi` (see [item 10](#10-amd-intel-and-apple)). Whole-word matching on the name, and the memory size to tell
   apart variants such as an 8 GB and a 16 GB version of the same model.
 - **`ILabPlanner`** decides what each lab runs on that card: which models fit, the context length, the sweep levels,
-  whether the 4-bit step runs. The first planner works in memory tiers (`content/gpus/tiers.json`), for example:
+  whether the 4-bit step runs. The first planner works in memory tiers (`content/plans/tiers.json`), for example:
   - 8 GB: Qwen3 0.6B and 1.7B, a 4B in 4 bits;
   - 12–16 GB: add an 8B in 4 bits;
   - 24 GB and up: an 8B in BF16, longer contexts, higher concurrency.
@@ -75,33 +109,43 @@ public interface IGpuProbe
 public interface ILabPlanner
 {
     int Priority { get; }
-    bool CanPlan(GpuProfile gpu, LabDef lab);
-    LabPlan Plan(GpuProfile gpu, LabDef lab); // models, limits, sweep levels, steps to skip and why
+    bool CanPlan(GpuProfile gpu, string labId);
+    LabPlan Plan(GpuProfile gpu, string labId); // values that replace defaults, ideas to apply, each with its reason
 }
 ```
 
-**Good first contribution:** add your card's JSON file, and the Lab 2 report from running it.
+**Good first contribution:** add your card's JSON file (copy `content/gpus/rtx-3070.json`; `match` is nvidia-smi's
+name without "NVIDIA" and "GeForce"), and the Lab 2 report from running it.
 
 ## 2. AIPerf dashboards
 
 AIPerf already draws a lot of charts. This item puts them one click from each lab report, and brings AIPerf's live
 numbers into Observe, next to the server's and the GPU's. In stages, the first two first:
 
-- **Reports open AIPerf's dashboard (P1, S).**
+- **Reports open AIPerf's dashboard (P1, S): built.**
   - A button on each lab report runs `aiperf plot <the lab's runs> --dashboard` in WSL and opens it in the browser.
   - Across a sweep it shows Pareto curves and TTFT against throughput. For a single run it shows timelines of each request.
   - The runs on your own GPU gain `--gpu-telemetry pynvml`. That fills the per-GPU plots and records power, which item 7 needs.
-- **A live dashboard while a step runs (P1, S).** Steps that run AIPerf get `--api-port`. AIPerf then serves its own
-  live page at `/dashboard`, and its numbers as JSON, as Prometheus text and over a WebSocket.
-- **Observe: AIPerf as a named client (P2, M).** Observe reads that live feed.
+- **A live dashboard while a step runs (P1, S): built.**
+  - Each AIPerf step has a *Watch live in AIPerf's dashboard* switch. With it on, the run gets `--api-port` and
+    `--stats-interval 5`, and the app opens AIPerf's live page once it answers (about 12 s in).
+  - The page closes with the run. AIPerf also serves its numbers as JSON, as Prometheus text and over a WebSocket,
+    which the next stage reads.
+  - It's opt-in because the stats interval prints a metrics block into the console every 5 s.
+- **Observe: AIPerf as a named client (P2, M): built.** Observe reads that live feed.
+  - It finds AIPerf on ports 9300–9309 while Live, reading `/api/metrics` and `/api/progress` every second.
   - The anonymous "other client" becomes "AIPerf · concurrency 8 · 62 %".
   - A small panel puts the client's view beside the server's:
     - TTFT and ITL from AIPerf against vLLM's own histograms;
-    - AIPerf's throughput against `generation_tokens_total`;
+    - AIPerf's throughput against the tokens of the requests the server finished (`request_generation_tokens`);
     - AIPerf's token counts against the server's.
 
-    The gaps are network, queueing, streaming and tokenizer differences.
-  - It's recorded in sessions, so a replay shows it, and Simulated mode fakes it for offline use.
+    The gaps are the network, HTTP and the API server's work before the engine (the server's own TTFT already includes
+    its queue), and tokenizer differences. The comparison starts when AIPerf's profiling phase does, because the server
+    also counts the warmup requests that AIPerf doesn't. When your agents share the server in the
+    window, the panel says the server's means mix them in, instead of naming a cause.
+  - It's recorded in sessions, so a replay shows it, and Simulated mode's **Other client** reports like AIPerf.
+  - Narration cards explain each gap when it appears.
 - **A Grafana station (P2, M).**
   - One `docker compose` starts Prometheus, which scrapes vLLM's and AIPerf's `/metrics`.
   - It also starts Grafana, with vLLM's official dashboard and a "client against server" dashboard.
@@ -111,65 +155,163 @@ numbers into Observe, next to the server's and the GPU's. In stages, the first t
 
 ## 3. CI and a second-machine test
 
-- GitHub Actions on `windows-latest`: build, the three test projects, `guidecheck.py`, `chipcheck.py` on every lab and
-  the screenshot scrub tests. The real-GPU parts stay manual.
-- Someone other than the author runs the [quickstart](quickstart.md) on a fresh PC and notes every place it stumbles.
+- **Built:** `.github/workflows/ci.yml` runs on `windows-latest`. It builds, runs the three test projects, and runs
+  `tools/ci/check_content.py`: every generator reproduces its lab, chipcheck on every lab, and guidecheck. To save
+  Actions minutes it runs only for a pull request into `main`, or by hand from the Actions tab. The real-GPU parts
+  stay manual. See [CONTRIBUTING.md](https://github.com/joslat/tokenpath/blob/main/CONTRIBUTING.md).
+- **Still to do:** someone other than the author runs the [quickstart](quickstart.md) on a fresh PC and notes every
+  place it stumbles.
 
 ## 4. A docs site
 
-The pages in `docs/` already read well on GitHub. A site (MkDocs Material, published to GitHub Pages by an Action) adds
-search, a sidebar and a short address. The tour pages, the quickstart and the setup guide come first; the review logs
-can stay in the repo.
+**Prepared:** `mkdocs.yml` and a home page (`docs/index.md`) build the quickstart, the setup guide, the tour and the
+roadmap into a site with search and a sidebar (MkDocs Material, `mkdocs build --strict` passes). The review logs are
+built but stay out of the sidebar. `.github/workflows/docs.yml` publishes it to GitHub Pages when started by hand.
+
+**Still to do:** turn Pages on (Settings → Pages → Source: GitHub Actions) and run the workflow. MkDocs Material reaches
+end of life in May 2027; its successor, Zensical, reads the same `mkdocs.yml`.
 
 ## 5. Review leftovers
 
-From [guide-review.md](guide-review.md), all low severity:
+**Done:** the flaky replay test, the tour restarted mid-move, glued names in the scrub, arrow keys in a vertical list,
+Setup rows in a narrow window, Home and End, and `--observe replay:0`. See
+[guide-review.md](guide-review.md#leftovers-fixed-on-the-improvements-branch).
 
-- After a walkthrough stop that opens another page, Back can't return to the tour's own page (no shipped tour does this yet).
-- The screenshot scrub misses some rare path forms, such as a name glued to other letters. None occur in the bundled runs.
-- In a vertical list, the walkthrough gives up both arrow keys, not only Up and Down.
-- One replay test is occasionally flaky in a fully parallel run.
-- More tests for a walkthrough stopped and restarted mid-move.
-- Setup's Hugging Face row is cut off in a narrow window; Home and End don't scroll the pages; `--observe replay:0` plays the whole replay before failing.
+Also done: **vLLM could refuse to start while Windows' display was idle** (medium). The labs sized vLLM's memory from
+`nvidia-smi`'s free memory alone. In WSL, with the display asleep, `nvidia-smi` reported 7,737 MiB free while CUDA saw
+about 7,100, so vLLM asked for more than it could get and stopped ("Free memory on device … is less than desired GPU
+memory utilization"). Every step that starts vLLM (in Labs 2–5 and 10, and Observe's local server, which runs Lab 5's)
+now also asks CUDA through PyTorch (`torch.cuda.mem_get_info`, what vLLM's own check reads), prints both readings and
+sizes the budget from the smaller. It adds about 2 s to each start. Part of the gap is the question itself: asking opens
+a CUDA context of about 150 MiB, as vLLM's check does too. When CUDA can't be read at all, the step says so and goes
+on with nvidia-smi's number, so vLLM's own error explains what is wrong.
+
+Also done: `ReplayViewTests.RecordWithTheButtonThenReplayFromThePage` failed now and then under load, and failed the
+first CI run. The cause was a race, not the disk: a replay reset its narration after the player's thread had started,
+so on a slow machine the thread could apply the recorded run's start first, and the "A run starts" card never fired.
+The narration now resets inside the player's start, after the hub is cleared and before the first event plays; a test
+holds that order.
+
+**Still open:**
+- (Low) After a walkthrough stop that opens another page, Back can't return to the tour's own page. No shipped tour has such
+  a stop yet.
 
 ## 6. Observe: simulated GPUs, scenarios and assist mode
 
-- **Simulated GPUs:** pick an A100, H100, H200 or B200, from the same card files as item 1, and watch the simulator
-  serve the same agents with that card's bandwidth and memory. "What-if" cards with made-up numbers are labelled as
-  imaginary everywhere they appear.
-- **Scenarios:** recorded or scripted runs of classic situations:
-  - KV cache pressure and preemption;
-  - prefix-cache wins with a shared system prompt;
-  - one long prompt holding up everyone else's first token;
-  - a 64-agent burst.
-- **Assist mode:** slow time (0.1× to 1×) with narration that follows what happens, built on the existing replay and
-  narration engine. The narration cards already pause a replay; assist mode adds explanations of the moment, not only
-  first occurrences.
+- **Simulated GPUs (built):** **on RTX 3070 ▾**, next to Simulated, picks the card the simulator models: the 3070
+  as the labs measured it, your own card when Setup found another GeForce card, an L40S, A100, H100, H200 or B200
+  from `content/gpus/`, or one imaginary card.
+  - Only the card changes: its bandwidth, memory and power; a KV cache sized as vLLM's default 90% of memory would
+    leave; prefill scaled by BF16 throughput; vLLM's default scheduler limits for the card (1,024 sequences and an
+    8,192-token budget per step from 70 GiB, except the A100; 256 and 2,048 otherwise). The model and the fixed cost
+    per step stay the 3070's.
+  - Narration quotes the serving card's bandwidth and decode floor, in Live too (the card Setup found), and a
+    recording keeps them.
+  - The imaginary card (a B200 with twice the bandwidth) says "Imaginary" in the menu and on the GPU layer.
+  - **Design an imaginary card…** at the end of the menu sets a card's bandwidth, memory and BF16 compute with three
+    sliders. As you drag, it predicts one user's step (weight reads against the fixed cost), the speed-up over the
+    3070, the KV cache room and prefill speed. Then it runs the agents on that card.
+- **Scenarios (built):** **Scenario ▾** runs scripted situations on the card picked, from
+  `content/observe/scenarios.json`. Each changes the simulated server (KV capacity, prefix caching, token budget,
+  sequence limit), sets the agents and other traffic, and opens with a card saying what to watch; Narrate turns on.
+  - KV cache pressure and preemption: the KV cache cut to 6,000 tokens for 16 agents.
+  - Prefix caching off: 16 agents with the same system prompt, prefilled 16 times.
+  - One long prompt: another client's 12,000-token prompt ahead of 4 agents.
+  - A burst: 16 agents and 48 other requests at once; run it again on a bigger card.
+  - Tests check that each one shows its effect on the 3070 (a preemption, no hits, a late first token, a queue).
+- **Stories (built):** recorded scenarios. A recording in `content/observe/recordings/` with a `.story.json` beside it
+  (a title, a line about it, and narration cards in `narration.json`'s format) is listed in **Replay ▾** as
+  "Story · title", after the sample. Its replay narrates with the story's cards, and with the usual ones too unless
+  the story says `"general": false`. Cards can use `clock_s`, the recording's own time.
+  - Two ship, both real runs on the 3070 (Qwen3 0.6B in vLLM): the "One long prompt" scenario for real. Another
+    client sends 12,000 random tokens and four agents start 0.3 s later. Their first token comes after 528 ms, 6 to 8×
+    later than with nothing ahead, though their prompts were almost all in the prefix cache: every prefill step goes to
+    the long prompt.
+  - The second is the same run with `--long-prefill-token-threshold 1024`: the first token comes after 263 ms, about
+    half. Late in the long prompt each step takes about 0.1 s, and the agents' plan calls average 12–19 ms per token
+    instead of 7–10, so they end at about the same time. The long prompt's answer takes 1.21 s instead of 1.17 s.
+  - Both are recorded on a busy GPU. An idle RTX 3070 drops its clocks after about 2 s, and a first recording that
+    started from idle measured 807 ms and 1.45 s: the clocks coming back up, not the scheduler.
+  - Tests check that every card of every bundled story shows, in order, when its recording plays, and recompute from
+    the recordings the numbers the long-prompt cards quote.
+  - `tools/observe/story_timeline.py` prints a recording's timeline in the time a card's `clock_s` reads (polls with
+    prefix-cache hits, each call's TTFT and time per token, tools), and `--skeleton` writes a story file to fill in.
+    CONTRIBUTING.md has the steps.
+  - Next: more stories (preemption on a real card, a burst). And a calibration the stories showed: a 2,200-token
+    chat call spends about 45 ms outside vLLM's engine (the chat template, tokenizing, HTTP), where the simulator
+    allows 8 ms, Lab 11's figure for prompts sent as token ids.
+- **Assist mode (built):** **Assist** turns narration on, slows the simulator to ¼× (0.1×, ¼×, ½× and 1× are there
+  in Simulated as well as in replays), and adds a **Now:** line under the buttons that explains the moment: a queue
+  and its cause (KV cache full, or the token budget), a preemption, prefill, decode with its floor, a tool call. The
+  line holds a few seconds unless the situation changes, so it can be read. Tools wait in simulated time, so slow
+  time keeps their length.
+- **Prefill as Lab 11 measured it (built):** the simulator timed prefill at a fixed 15,000 prompt tokens/s, so a
+  512-token prompt's first token came after 47 ms (Lab 11 measured 27) and a 15,000-token one's after 1,039 ms (Lab 11:
+  1,183), counting the 9 ms Lab 11 spends outside the engine. It now has Lab 11's two parts for Qwen3-0.6B on
+  the 3070: 29.7 µs a token through the weights, and attention, 3.12 ms per (1,000 tokens)², which grows with the
+  square of the context and counts cached tokens too. Both scale with the card's BF16 compute. A request also spends
+  8 ms in the HTTP request and vLLM's API server before the scheduler sees it, what Lab 11 measured beyond the
+  engine's steps; it isn't counted as waiting. A test checks the simulated TTFT against Lab 11's at 512, 2,048, 8,192
+  and 15,000 tokens.
+- **Card-aware narration:** a card fires "Memory sets the pace" only where reading the weights is most of a step
+  (the 3070, the L40S), and "The fixed cost sets the pace" where it isn't (A100 and up, for a 0.6B model).
 
 ## 7. Energy and cost per token
 
-`nvidia-smi` already reports power. Dividing energy by tokens gives joules per token for each run. With an electricity
-price, or a cloud GPU's hourly price, the report and the Calculator can show cost per million tokens from measured
-throughput, beside the Calculator's estimates.
+**Built in the reports.** The benchmarks on your own GPU record GPU readings (`--gpu-telemetry pynvml`), and AIPerf
+works out energy per output token and tokens per joule from them. Each report then has an "Energy and cost per token"
+section: the GPU's power, energy per output token, tokens per joule, and what a million output tokens cost in
+electricity and on a cloud GPU, at prices you set.
+
+**Built beside the Calculator's estimates.** Under the table, **Price a run in the Calculator** has a button per run.
+It opens the Calculator's Cost step with the run's requests per second as one copy's load, its output and input
+tokens, one GPU and its energy per token. The Cost step then shows the run's own cost per million output tokens, on a
+rented GPU at the price and busy share set there and in electricity, and what share of the rented price the
+electricity is. **Use the measurement** puts the run's numbers into the formula.
+
+**Built for sweeps.** A sweep with GPU readings is priced level by level: a chart of the cost per million output
+tokens against users, and the cheapest level that still meets the lab's p95 ITL and TTFT targets (Labs 2 and 5 set
+them). It says how much cheaper that level's tokens are than one user's, and what the next level would save while
+missing a target. **Price N users in the Calculator** sends that level to the Cost step.
+
+**Next:** sweeps of the hosted endpoints (no GPU readings) priced by their throughput alone.
 
 ## 8. New labs
 
 Each follows the same pattern: predict, measure on one GPU, explain the gap.
 
-- **Quantization:** BF16 against FP8 and 4-bit weights (AWQ, GPTQ), and an FP8 KV cache. Bytes per token, decode
-  speed and a small quality check.
-- **Long context:** how the KV cache grows with the prompt, chunked prefill, and TTFT against prompt length.
+- **Structured output (built, Lab 10):** 20 order messages sent five ways, at one user and eight: the schema only in
+  the prompt, with response_format json_schema, a new schema each time, and sampled at temperature 1 free and with the
+  schema; with xgrammar, llguidance and, optionally, Outlines and a smaller model. On an RTX 3070 with Qwen3-1.7B: greedy
+  free answers already matched the schema (20/20); sampled, 19/20 free and 20/20 with it; xgrammar cost +0.6% ITL at
+  one user and +1.5% at eight, +2 ms per new schema and about 0.5 s for the first structured request after start-up;
+  Outlines cost +840 ms per new schema and +43% ITL at eight users.
+- **Long context (built, Lab 11):** Qwen3-1.7B with prompts of 512 to 15,000 random tokens, so the prefix cache never
+  helps. The KV cache per token predicted from the config (112 KiB, as vLLM's log confirms); TTFT against prompt length,
+  fitted as a + b·L + c·L², where attention was 43% of a 15,000-token prefill; ITL with a long context (9.5 to 13.6 ms,
+  close to the time to read 1.72 GB of KV cache); and the pause a decoding user feels while another's long prompt is
+  prefilled, with chunking off (1,765 ms), at vLLM's 2,048-token chunks (328 ms) and at 512 (92 ms). The total wait
+  stayed about 1.76 s each time; smaller chunks cost the long prompt up to 14% more TTFT. What it measured corrected
+  two tools. The Calculator now sizes attention by query heads × head size: Qwen3 0.6B's is 2,048 wide, twice its
+  hidden size, so its estimate at 15,000 tokens rose from 42% of prefill to 59%, what Lab 11 measured. It is still an
+  estimate: for the 1.7B it gives 34% against the measured 43%. And Observe's simulator prefills as Lab 11 measured
+  (item 6).
+- **Quantization (next, Lab 12):** BF16 against FP8 and 4-bit weights, and an FP8 KV cache. Bytes per token, decode
+  speed and a small quality check. Written; waits for a 4.7 GB download of the quantized checkpoints to be measured.
 - **Engines compared:** SGLang's RadixAttention against vLLM's prefix cache on the same agent workload; llama.cpp for
   CPU-only machines.
 - **TensorRT-LLM:** build an engine and compare it with vLLM, on cards and drivers it supports.
-- **Structured output:** the cost of guided decoding (JSON schemas, grammars).
 - **LoRA:** many adapters on one base model, and what switching between them costs.
 
 ## 9. Share a card's results
 
-A lab report can already be saved as Markdown. A small "card result" JSON (card, driver, engine version, decode floor,
-fixed cost, effective bandwidth, the knee) could be sent as a pull request to a community table: decode floors card by
-card, all measured the same way.
+**Built:** Lab 2's report offers a small "card result" JSON once both BF16 models are measured: the card, driver,
+engine version, fixed cost per token, effective bandwidth, each model's ITL, the sweep's peak and the users within the
+targets. *Save for a pull request* writes it to `community/results/`; `tools/community/make_table.py` turns those files
+into the table in [community/README.md](https://github.com/joslat/tokenpath/blob/main/community/README.md), and the content checks keep it valid and up to date.
+
+**Still to do:** the same for Labs 3 and 5 (prefix-cache hit rates, the NIM knee), and a first result from each card
+family.
 
 ## 10. AMD, Intel and Apple
 
@@ -208,8 +350,16 @@ The order follows demand and testers: whoever has the card and runs the labs mak
 
 ## 13. Observe extras
 
-- Two recordings side by side, such as one user against sixteen, or prefix caching off and on.
-- A replay exported as a GIF or video, for sharing.
+- **Two recordings side by side (built, as data):** **Replay ▾ → Compare two runs…** reads two session files and
+  puts them on the same axes, timed from each run's start: tokens per second, requests waiting, KV cache used and
+  each call's TTFT, with a table (card, agents, run time, calls, TTFT p50 for plan and for answer calls, ITL, tokens
+  per second, most waiting, prefix hits, failures) and sentences on what differs and why, naming the cards when they
+  differ. Two full scenes playing in step is still to do.
+- **A replay exported as a GIF (built):** **● GIF**, during a replay, records the scene (not the toolbar) at 8 frames
+  a second, up to 90 s, 1,200 px wide. Each frame is encoded as it comes: one palette with the app's colours, only
+  the rectangle that changed, and unchanged pixels inside it transparent. A busy scene costs about 20–40 KB a frame:
+  the bundled 16-agent sample at ¼× is about 1.6 MB, a one-agent run at 2× about 200 KB. A video
+  export is still to do.
 - A router with two replicas, drawn as two engines, for Lab 7's KV-aware routing.
 
 ## 14. Accessibility and polish

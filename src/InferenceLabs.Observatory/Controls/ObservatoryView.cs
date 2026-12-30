@@ -1,3 +1,4 @@
+using InferenceLabs.Observatory.Simulation;
 using System.Numerics;
 using Avalonia;
 using Avalonia.Controls;
@@ -31,20 +32,26 @@ namespace InferenceLabs.Observatory.Controls;
 public sealed class ObservatoryView : UserControl, IDisposable
 {
     static readonly int[] AgentChoices = [1, 4, 16];
-    static readonly double[] SpeedChoices = [0.25, 0.5, 1];
+    static readonly double[] SpeedChoices = [0.1, 0.25, 0.5, 1];
 
     readonly SkiaSceneHost _host;
     readonly DispatcherTimer _timer;
     readonly TextBox _endpoint;
-    readonly Button _connect, _live, _sim, _run, _stop, _external, _record, _replay, _pause, _narrate;
+    readonly Button _connect, _live, _sim, _gpuPick, _run, _stop, _scenario, _external, _record, _replay, _gifButton, _pause, _narrate, _assist;
+    GifCapture? _gif;
+    SessionPlayer? _gifPlayer;          // the replay the GIF records: another one stops it
+    Task _gifSaving = Task.CompletedTask;
+    readonly TextBlock _assistLine;
     readonly Button[] _agentButtons, _speedButtons;
     MenuFlyout? _replayMenu;      // the Replay ▾ menu now open, if any
+    MenuFlyout? _gpuMenu;         // the card menu now open, if any
+    MenuFlyout? _scenarioMenu;    // the Scenario ▾ menu now open, if any
     readonly TextBlock _status;
     // The local server bar: shown when the host can install and start a server (Tokenpath can).
     readonly SetupStrip? _road;  // the road to a live server: WSL, the GPU, uv, vLLM, the model, the server
     LocalServerState? _lastServer;
     int _agents;
-    bool _connecting, _connected, _disposed, _externalOn, _attached;
+    bool _connecting, _connected, _disposed, _externalOn, _attached, _scenarioPending;
     // The mode last asked for (null = probe): attaching again after a failed connect uses it, not the options' default.
     ObservatoryMode? _mode;
     string _note = "";
@@ -79,8 +86,12 @@ public sealed class ObservatoryView : UserControl, IDisposable
         _connect.Click += (_, _) => Connect(null);
         _live = Btn("Live", "ghost", "Talk to the real server at the endpoint.");
         _live.Click += (_, _) => Connect(ObservatoryMode.Live);
-        _sim = Btn("Simulated", "ghost", "No server: a model of one vLLM replica of Qwen3-0.6B on an RTX 3070 (1.2 GB weights, 448 GB/s, 20,000 KV tokens).");
+        _sim = Btn("Simulated", "ghost", SimulatedTip(Controller.SimulatedSpec));
         _sim.Click += (_, _) => Connect(ObservatoryMode.Simulated);
+        _gpuPick = Btn("on RTX 3070 ▾", "ghost",
+            "Which card the simulator models: your RTX 3070 as measured, or a data-center card. Only the card changes: the model and the fixed cost per step stay the 3070's, and the scheduler takes vLLM's default limits for the card. Picking one starts Simulated on it.");
+        _gpuPick.Name = "TourObserveGpu";
+        _gpuPick.Click += (_, _) => OpenGpuMenu();
         _agentButtons = AgentChoices.Select(n =>
         {
             var b = Btn(n.ToString(System.Globalization.CultureInfo.InvariantCulture), "ghost", n == 1 ? "One agent: the cleanest timeline." : $"{n} agents at once: they share the batch, then queue.");
@@ -92,29 +103,41 @@ public sealed class ObservatoryView : UserControl, IDisposable
         _run.Click += (_, _) => RunSelected();
         _stop = Btn("Stop", "stop", "Cancel the agents: their streams close and the server aborts the requests.");
         _stop.Click += (_, _) => Controller.StopAgents();
+        _scenario = Btn("Scenario ▾", "ghost",
+            "Scripted Simulated runs of classic situations: KV cache pressure, prefix caching off, one long prompt, a burst. Each opens with a card saying what to watch, then runs on the card picked under on … ▾.");
+        _scenario.Name = "TourObserveScenario";
+        _scenario.Click += (_, _) => OpenScenarioMenu();
         _external = Btn("Other client: off", "ghost", "Simulated only: keep 8 AIPerf-like requests in flight, so you see traffic that is not ours.");
-        _external.Click += (_, _) =>
-        {
-            _externalOn = !_externalOn;
-            Controller.SetExternalLoad(_externalOn ? 8 : 0);
-            Refresh();
-        };
+        _external.Click += (_, _) => ToggleOtherClient();
         _record = Btn("● Record", "ghost", "Record what this page receives (calls, tokens, metrics, GPU numbers), to replay later: slowly, with narration. Press it, then Run agents: it stops by itself 2 s after the run ends.");
         _record.Click += (_, _) => ToggleRecording();
         _replay = Btn("Replay ▾", "ghost", "Play a recorded session back slowly, with narration that explains each moment: the bundled sample, or a session you recorded.");
         _replay.Click += (_, _) => OpenReplayMenu();
+        _gifButton = Btn("● GIF", "ghost", "Record this replay's scene as an animated GIF, for a README, a post or a slide. Press it, let the replay play, and it stops by itself at the end (or press it again); pressed after the end, it plays the replay again from the start. Narration cards aren't in the GIF: turn Narrate off to play straight through (a wait for Continue is cut to 3 s). Up to 90 s, pauses included.");
+        _gifButton.Click += (_, _) => _ = ToggleGifAsync();
         _speedButtons = SpeedChoices.Select(v =>
         {
-            var b = Btn(v == 0.25 ? "¼×" : v == 0.5 ? "½×" : "1×", "ghost",
-                v == 1 ? "Play at the recorded pace." : $"Play at {(v == 0.25 ? "a quarter" : "half")} of the recorded pace: every duration shown stays the recorded one.");
+            var b = Btn(SpeedLabel(v), "ghost", "");
             b.MinWidth = 38;
-            b.Click += (_, _) => { _speed = v; Controller.SetReplaySpeed(v); Refresh(); };
+            b.Click += (_, _) => SetSpeed(v);
             return b;
         }).ToArray();
         _pause = Btn("Pause", "ghost", "Hold the replay on this frame, or play on.");
         _pause.Click += (_, _) => PauseOrContinue();
         _narrate = Btn("Narrate: off", "ghost", "Explain what happens, card by card, next to the part of the page it is about. A replay narrates by default; Live and Simulated runs when this is on.");
         _narrate.Click += (_, _) => { Controller.Narrate = !Controller.Narrate; Refresh(); };
+        _assist = Btn("Assist: off", "ghost",
+            "Slow time with explanations: a line under these buttons says what is happening at each moment and why (a queue, a preemption, prefill, decode), and the narration cards show. In Simulated it slows the simulator to ¼×; a replay keeps its speed.");
+        _assist.Name = "TourObserveAssist";
+        _assist.Click += (_, _) => ToggleAssist();
+        _assistLine = new TextBlock
+        {
+            Foreground = Brush(Palette.Info),
+            FontSize = 13,
+            TextWrapping = TextWrapping.Wrap,
+            IsVisible = false,
+            Name = "TourObserveNow",
+        };
 
         _status = new TextBlock
         {
@@ -133,19 +156,23 @@ public sealed class ObservatoryView : UserControl, IDisposable
         row.Children.Add(Gap());
         row.Children.Add(_live);
         row.Children.Add(_sim);
+        row.Children.Add(_gpuPick);
         row.Children.Add(Gap());
         row.Children.Add(Label("agents", Palette.Soft, 12));
         foreach (var b in _agentButtons) row.Children.Add(b);
         row.Children.Add(_run);
         row.Children.Add(_stop);
+        row.Children.Add(_scenario);
         row.Children.Add(Gap());
         row.Children.Add(_external);
         row.Children.Add(_record);
         row.Children.Add(Gap());
         row.Children.Add(_replay);
+        row.Children.Add(_gifButton);
         foreach (var b in _speedButtons) row.Children.Add(b);
         row.Children.Add(_pause);
         row.Children.Add(_narrate);
+        row.Children.Add(_assist);
 
         if (options.LocalServer is { } local)
         {
@@ -160,8 +187,8 @@ public sealed class ObservatoryView : UserControl, IDisposable
             BorderThickness = new Thickness(0, 0, 0, 1),
             Padding = new Thickness(14, 8),
             Child = _road is null
-                ? new StackPanel { Spacing = 6, Children = { row, _status } }
-                : new StackPanel { Spacing = 6, Children = { row, _road, _status } },
+                ? new StackPanel { Spacing = 6, Children = { row, _assistLine, _status } }
+                : new StackPanel { Spacing = 6, Children = { row, _assistLine, _road, _status } },
         };
 
         _host = new SkiaSceneHost(Scene) { Focusable = false };
@@ -238,6 +265,8 @@ public sealed class ObservatoryView : UserControl, IDisposable
 
     /// <summary>A replay is playing or paused (false once it reached its end, where the page holds the last frame).</summary>
     public bool IsReplaying => Controller.IsReplaying;
+    /// <summary>A replay is on the page and has played to its end.</summary>
+    public bool IsReplayEnded => Controller.Player is { Ended: true };
 
     /// <summary>The page shows a replay (playing, paused or at its end) until Live or Simulated is pressed.</summary>
     public bool ShowsReplay => Controller.ReplayActive;
@@ -256,9 +285,12 @@ public sealed class ObservatoryView : UserControl, IDisposable
         Refresh();
         try
         {
-            await Controller.StartReplayAsync(sessionPath, speed);
-            _connected = false;
-            _externalOn = false;
+            // Overtaken by Live or Simulated (or another pick) while the file loaded: what runs now keeps its buttons.
+            if (await Controller.StartReplayAsync(sessionPath, speed))
+            {
+                _connected = false;
+                _externalOn = false;
+            }
             _note = "";
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
@@ -361,6 +393,184 @@ public sealed class ObservatoryView : UserControl, IDisposable
         menu.ShowAt(_replay);
     }
 
+    static string SpeedLabel(double v) => v == 0.25 ? "¼×" : v == 0.5 ? "½×" : v == 1 ? "1×" : v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "×";
+    static string SpeedWords(double v) => v == 0.25 ? "a quarter" : v == 0.5 ? "half" : v == 0.1 ? "a tenth" : v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture) + "×";
+
+    /// <summary>A replay plays at <paramref name="v"/> of its recorded pace; the simulator runs at it (slow time).</summary>
+    public void SetSpeed(double v)
+    {
+        _speed = v;
+        if (Controller.ReplayActive) Controller.SetReplaySpeed(v);
+        else Controller.SetSimulatedSpeed(v);
+        Refresh();
+    }
+
+    /// <summary>Simulated: the AIPerf-like other client on (8 requests in flight) or off.</summary>
+    public void ToggleOtherClient()
+    {
+        _externalOn = !_externalOn;
+        Controller.SetExternalLoad(_externalOn ? 8 : 0);
+        Refresh();
+    }
+
+    /// <summary>Assist on: narration on, the "Now:" line, and slow time (¼×) for the simulator if it ran in real time. Off: back to real time.</summary>
+    public void ToggleAssist()
+    {
+        bool on = !Controller.Assist;
+        Controller.Assist = on;
+        if (!Controller.ReplayActive)
+        {
+            if (on && Controller.SimulatedSpeed >= 1) Controller.SetSimulatedSpeed(0.25);
+            else if (!on) Controller.SetSimulatedSpeed(1);
+        }
+        Refresh();
+    }
+
+    /// <summary>Scenario ▾: the scenarios in content/observe/scenarios.json, the one running ticked.</summary>
+    void OpenScenarioMenu()
+    {
+        if (_scenarioMenu is { IsOpen: true } open) { open.Hide(); return; }
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach (var item in ScenarioMenuItems()) menu.Items.Add(item);
+        menu.Closed += (_, _) => { if (ReferenceEquals(_scenarioMenu, menu)) _scenarioMenu = null; };
+        _scenarioMenu = menu;
+        menu.ShowAt(_scenario);
+    }
+
+    /// <summary>What Scenario ▾ lists, for tests: "✓ " marks the one running.</summary>
+    public IReadOnlyList<string> ScenarioChoices() => ScenarioMenuItems().Select(i => i.Header as string ?? "").ToList();
+
+    List<MenuItem> ScenarioMenuItems()
+    {
+        var active = Hub.Server.Mode == ObservatoryMode.Simulated ? Controller.ActiveScenario : null;
+        return Controller.Scenarios.Select(sc =>
+        {
+            var mi = new MenuItem { Header = (ReferenceEquals(sc, active) ? "✓ " : "") + sc.Title };
+            ToolTip.SetTip(mi, "Changes: " + sc.Setup);
+            mi.Click += (_, _) => RunScenario(sc);
+            return mi;
+        }).ToList();
+    }
+
+    /// <summary>Run a scenario: Simulated starts again with its changes, its card shows, and its agents start after a moment.</summary>
+    public async void RunScenario(ObserveScenario scenario)
+    {
+        if (_disposed || _connecting || Controller.AgentsRunning) return;
+        _connecting = true;
+        _mode = ObservatoryMode.Simulated;
+        _note = $"Starting the scenario: {scenario.Title}…";
+        _externalOn = false;
+        Refresh();
+        bool ready = false;
+        try
+        {
+            ready = await Controller.PrepareScenarioAsync(scenario);
+            _connected = Controller.HasBackend;
+            _note = ready ? $"Scenario: {scenario.Title}. Read the card: its agents start in a moment." : "";
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            _connected = Controller.HasBackend;
+            _note = "Could not start the scenario: " + ex.Message;
+        }
+        finally
+        {
+            _connecting = false;
+            if (!_disposed) Refresh();
+        }
+        if (!ready) return;
+        // Its card is being read: Run and Other client wait, so the scenario's own traffic starts as written.
+        _scenarioPending = true;
+        Refresh();
+        try { await Task.Delay(Options.ScenarioLead); }
+        finally { _scenarioPending = false; }
+        if (_disposed || !ReferenceEquals(Controller.ActiveScenario, scenario)) { if (!_disposed) Refresh(); return; }
+        _agents = scenario.Agents;
+        _note = $"Scenario: {scenario.Title}.";
+        var run = Controller.StartScenarioTrafficAsync(scenario);
+        Refresh();
+        try { if (!await run) _note = ""; }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { _note = "The scenario stopped: " + ex.Message; }
+        if (!_disposed) Refresh();
+    }
+
+    /// <summary>The cards Simulated can model, the one in use ticked. Picking one starts Simulated on it.</summary>
+    void OpenGpuMenu()
+    {
+        if (_gpuMenu is { IsOpen: true } open) { open.Hide(); return; }
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach (var item in GpuMenuItems()) menu.Items.Add(item);
+        menu.Closed += (_, _) => { if (ReferenceEquals(_gpuMenu, menu)) _gpuMenu = null; };
+        _gpuMenu = menu;
+        menu.ShowAt(_gpuPick);
+    }
+
+    /// <summary>What the card menu lists, for tests: "✓ " marks the card in use.</summary>
+    public IReadOnlyList<string> GpuChoices() => GpuMenuItems().Select(i => i.Header as string ?? "").ToList();
+
+    List<MenuItem> GpuMenuItems()
+    {
+        var current = Controller.SimulatedCard ?? Options.SimulatedCards.FirstOrDefault();
+        var cards = Options.SimulatedCards.ToList();
+        // Cards are matched by id: the app rebuilds the list when the card in the PC changes. A card in use that the
+        // list no longer has (one you designed, or the PC's previous card) is listed after the rest, no longer "yours".
+        if (current is not null && !cards.Any(c => c.Id == current.Id)) cards.Add(current with { Yours = false });
+        var items = cards.Select(card =>
+        {
+            var mi = new MenuItem { Header = (card.Id == current?.Id ? "✓ " : "") + card.MenuLabel };
+            ToolTip.SetTip(mi, card.Note);
+            mi.Click += (_, _) => PickGpu(card);
+            return mi;
+        }).ToList();
+        var design = new MenuItem { Header = "Design an imaginary card…" };
+        ToolTip.SetTip(design, "Set a card's bandwidth, memory and compute, see what the simulator predicts, and run the agents on it.");
+        design.Click += (_, _) => Dispatcher.UIThread.Post(() => OpenCardDesigner());
+        items.Add(design);
+        return items;
+    }
+
+    Flyout? _designer;
+
+    /// <summary>Opens the imaginary-card designer under the card button, starting from the card in use.</summary>
+    public ImaginaryCardPanel? OpenCardDesigner()
+    {
+        if (_disposed) return null;
+        var start = (Controller.SimulatedCard ?? Options.SimulatedCards.FirstOrDefault())?.Spec ?? new SimSpec();
+        var panel = new ImaginaryCardPanel(start, Options.SimulatedCards.FirstOrDefault()?.Spec ?? new SimSpec());
+        var flyout = new Flyout { Content = panel, Placement = PlacementMode.BottomEdgeAlignedLeft };
+        panel.Chosen += card =>
+        {
+            if (PickGpu(card)) flyout.Hide();
+            else panel.ShowNote("Stop the agents first: the card changes only while nothing runs.");
+        };
+        panel.Cancelled += () => flyout.Hide();
+        flyout.Closed += (_, _) => { if (ReferenceEquals(_designer, flyout)) _designer = null; };
+        _designer = flyout;
+        flyout.ShowAt(_gpuPick);
+        return panel;
+    }
+
+    /// <summary>
+    /// Model <paramref name="card"/>: Simulated starts again on it (a replay ends). False, and nothing changes, while
+    /// agents run or a Connect is under way.
+    /// </summary>
+    public bool PickGpu(SimCard card)
+    {
+        if (_disposed || _connecting || Controller.AgentsRunning) return false;
+        Controller.SelectSimulatedCard(card);
+        Connect(ObservatoryMode.Simulated);
+        return true;
+    }
+
+    static string ShortGpu(string name) => System.Text.RegularExpressions.Regex.Replace(name, @"^(NVIDIA\s+)?(GeForce\s+)?", "");
+
+    /// <summary>The card button's name for a card: an imaginary one briefly, with its numbers in the tooltip, so the
+    /// header keeps its rows at 1280×800.</summary>
+    static string ButtonGpu(SimSpec s) => s.Imaginary ? "Imaginary" : ShortGpu(s.GpuName);
+
+    static string SimulatedTip(SimSpec s) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"No server: a model of one vLLM replica of {s.Model.Split('/')[^1]} on {(s.Imaginary ? "" : "the ")}{ShortGpu(s.GpuName)} ({s.WeightsBytes / 1e9:0.0} GB weights, {s.BandwidthBytesPerSecond / 1e9:#,0} GB/s, {s.KvCapacityTokens:#,0} KV tokens).");
+
     /// <summary>What Replay ▾ lists: this session again (in a replay), the bundled sample, then the recordings, newest first.</summary>
     public IReadOnlyList<string> ReplayChoices() =>
         ReplayMenuItems().Select(i => i.Header as string ?? "").ToList();
@@ -377,6 +587,12 @@ public sealed class ObservatoryView : UserControl, IDisposable
                 Header = Controller.SessionsFolder is null ? "No sessions: recording is off on this page" : "No sessions yet: press ● Record, then Run agents",
                 IsEnabled = false,
             });
+        var compare = new MenuItem { Header = "Compare two runs…", IsEnabled = list.Count >= 2 };
+        ToolTip.SetTip(compare, list.Count >= 2
+            ? "Two recordings on the same charts, with what differs in plain words: one user against sixteen, prefix caching off against on."
+            : "Record a second run first: comparing needs two sessions.");
+        compare.Click += (_, _) => Dispatcher.UIThread.Post(() => OpenCompare());
+        items.Add(compare);
         return items;
 
         void Add(string header, string path)
@@ -385,6 +601,21 @@ public sealed class ObservatoryView : UserControl, IDisposable
             mi.Click += (_, _) => Guard(() => StartReplayAsync(path, _speed), "play the session");
             items.Add(mi);
         }
+    }
+
+    /// <summary>Opens "Compare two runs" in its own window: A is the first session listed (the sample), B your newest
+    /// recording (the next one listed, a story, when you have none).</summary>
+    public CompareRunsView? OpenCompare()
+    {
+        var list = Controller.ListSessions(30);
+        if (list.Count < 2 || _disposed) return null;
+        int b = 1;
+        while (b < list.Count - 1 && list[b].Bundled) b++;
+        if (list[b].Bundled) b = 1;
+        var view = new CompareRunsView(list, 0, b);
+        var window = new Window { Title = "Compare two runs", Width = 1180, Height = 900, Content = view };
+        if (TopLevel.GetTopLevel(this) is Window owner) window.Show(owner); else window.Show();
+        return view;
     }
 
     public ObservatoryOptions Options { get; }
@@ -546,15 +777,25 @@ public sealed class ObservatoryView : UserControl, IDisposable
         _connect.IsEnabled = !_connecting && !running;
         _live.IsEnabled = !_connecting && !running;
         _sim.IsEnabled = !_connecting && !running;
-        _run.IsEnabled = _connected && !offline && !_connecting && !running && !replay;
+        ToolTip.SetTip(_sim, SimulatedTip(Controller.SimulatedSpec));
+        _gpuPick.IsVisible = Options.SimulatedCards.Count > 1;
+        _gpuPick.IsEnabled = !_connecting && !running;
+        _gpuPick.Content = "on " + ButtonGpu(Controller.SimulatedSpec) + " ▾";
+        ToolTip.SetTip(_gpuPick, "The card Simulated models: " + Controller.SimulatedSpec.GpuName + ". Pick another, or design an imaginary one.");
+        _run.IsEnabled = _connected && !offline && !_connecting && !running && !replay && !_scenarioPending;
         ToolTip.SetTip(_run, replay
             ? "A replay only plays back what was recorded: press Live or Simulated to run agents."
             : offline
             ? "The server is not answering: start it again (Observe goes back to Live by itself), or press Simulated."
             : "Start the scripted agents: plan → tool → answer, every call with the same long system prompt.");
         _stop.IsEnabled = running;
+        _scenario.IsVisible = Controller.Scenarios.Count > 0;
+        _scenario.IsEnabled = !_connecting && !running && !_scenarioPending;
+        SetAccent(_scenario, sim && Controller.ActiveScenario is not null);
         _external.IsVisible = sim;
-        _external.Content = _externalOn ? "Other client: 8 in flight" : "Other client: off";
+        _external.IsEnabled = !_scenarioPending && !(Controller.ActiveScenario is { OtherClient: > 0 } && running);
+        _external.Content = Controller.ActiveScenario is { OtherClient: > 0 } sc && running ? $"Other client: {sc.OtherClient} (scenario)"
+            : _externalOn ? "Other client: 8 in flight" : "Other client: off";
         SetAccent(_external, _externalOn);
 
         // Record: in Live or Simulated, once connected; it saves when pressed again, or by itself after the run.
@@ -574,11 +815,31 @@ public sealed class ObservatoryView : UserControl, IDisposable
         if (Controller.SessionsFolder is null) ToolTip.SetTip(_record, "Recording is off: this page has no sessions folder.");
 
         _replay.IsEnabled = !_connecting && !running;
+        // GIF: only while a replay is on screen; it stops by itself when the replay ends or the page leaves it.
+        if (_gif is { Running: true } && (!replay || player!.Ended || !ReferenceEquals(player, _gifPlayer))) StopGif();
+        _gifButton.IsVisible = replay && Controller.SessionsFolder is not null;
+        _gifButton.Content = _gif is { Running: true } g
+            ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"■ Stop GIF · {g.Seconds:0} s")
+            : "● GIF";
+        _gifButton.Classes.Set("stop", _gif is { Running: true });
+        _gifButton.Classes.Set("ghost", _gif is not { Running: true });
+        // Speed: a replay's pace, or slow time for the simulator. A live server runs in real time.
+        double shownSpeed = player?.Speed ?? (sim ? Controller.SimulatedSpeed : _speed);
         for (int i = 0; i < _speedButtons.Length; i++)
         {
-            _speedButtons[i].IsVisible = replay;
-            SetAccent(_speedButtons[i], Math.Abs((player?.Speed ?? _speed) - SpeedChoices[i]) < 1e-6);
+            double v = SpeedChoices[i];
+            _speedButtons[i].IsVisible = replay || sim;
+            SetAccent(_speedButtons[i], Math.Abs(shownSpeed - v) < 1e-6);
+            ToolTip.SetTip(_speedButtons[i], replay
+                ? (v == 1 ? "Play at the recorded pace." : $"Play at {SpeedWords(v)} of the recorded pace: every duration shown stays the recorded one.")
+                : (v == 1 ? "The simulator in real time." : $"Slow time: the simulator runs at {SpeedWords(v)} of real time. Every duration and rate shown is in simulated seconds."));
         }
+        _assist.IsVisible = replay || sim;
+        _assist.Content = Controller.Assist ? "Assist: on" : "Assist: off";
+        SetAccent(_assist, Controller.Assist);
+        string? now = Controller.Assist && (replay || sim) ? Controller.AssistText : null;
+        _assistLine.IsVisible = now is not null;
+        if (now is not null) _assistLine.Text = "Now: " + now;
         _pause.IsVisible = replay;
         if (player is not null)
         {
@@ -601,7 +862,9 @@ public sealed class ObservatoryView : UserControl, IDisposable
         if (text.Length == 0 && player is not null)
             text = player.Ended
                 ? "End of the recording. ↻ Replay again, pick another session under Replay ▾, or press Live or Simulated to leave the replay."
-                : $"Replaying {player.Session.Header.Describe()} at {ObservatoryPainter.SpeedText(player.Speed)}. Click a lane to follow that agent; Pause holds the frame.";
+                : Controller.Story is { } story
+                    ? $"Story: {story.Title}, at {ObservatoryPainter.SpeedText(player.Speed)}. {story.About}"
+                    : $"Replaying {player.Session.Header.Describe()} at {ObservatoryPainter.SpeedText(player.Speed)}. Click a lane to follow that agent; Pause holds the frame.";
         if (text.Length == 0)
         {
             if (running) text = $"Running {Hub.Lanes.Count} scripted agent{(Hub.Lanes.Count == 1 ? "" : "s")}: watch the requests go down, wait or join the batch, and the tokens come back up. Click a lane to follow that agent.";
@@ -694,10 +957,72 @@ public sealed class ObservatoryView : UserControl, IDisposable
         }
     }
 
+    /// <summary>The GIF being recorded, if any.</summary>
+    public GifCapture? GifRecording => _gif;
+
+    /// <summary>Starts recording the replay on screen as a GIF in the sessions folder's gifs/, or stops and saves it.</summary>
+    public async Task ToggleGifAsync()
+    {
+        if (_gif is { Running: true }) { StopGif(); await _gifSaving; return; }
+        if (Controller.Player is not { } player || Controller.SessionsFolder is not { } folder) return;
+        // After the end there's nothing left to record: play it again from the start, at the same speed.
+        if (player.Ended && player.Session.Path is { Length: > 0 } again)
+        {
+            await StartReplayAsync(again, player.Speed);
+            if (Controller.Player is not { Ended: false } fresh) return;
+            player = fresh;
+        }
+        string name = player.Session.Path is { Length: > 0 } sp ? System.IO.Path.GetFileNameWithoutExtension(sp) : "replay";
+        string path = GifCapture.NewPath(System.IO.Path.Combine(folder, "gifs"), name, DateTime.Now);
+        var gif = new GifCapture(_host, path);     // the scene, without the toolbar
+        gif.LimitReached += StopGif;
+        gif.Failed += StopGif;
+        try
+        {
+            gif.Start();
+            _gif = gif;
+            _gifPlayer = player;
+            _note = "Recording a GIF of the replay: it stops by itself at the end.";
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException)
+        {
+            gif.Dispose();
+            _note = "Couldn't record a GIF: " + ex.Message;
+        }
+        Refresh();
+    }
+
+    /// <summary>Finishing the last GIF: done when its file is written (or its error shown).</summary>
+    public Task GifSaving => _gifSaving;
+
+    void StopGif()
+    {
+        if (_gif is not { } gif) return;
+        _gif = null;
+        _gifPlayer = null;
+        _note = "Saving the GIF…";
+        _gifSaving = SaveGifAsync(gif);
+        if (!_disposed) Refresh();
+    }
+
+    async Task SaveGifAsync(GifCapture gif)
+    {
+        try
+        {
+            var saved = await gif.StopAsync();
+            _note = saved is { } s
+                ? string.Create(System.Globalization.CultureInfo.InvariantCulture, $"GIF saved to {s.Path} ({s.Frames} frames, {gif.Seconds:0} s).")
+                : "The GIF had no frames, so nothing was saved.";
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException) { _note = "Couldn't save the GIF: " + ex.Message; }
+        if (!_disposed) Refresh();
+    }
+
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
+        _gif?.Dispose();
         _timer.Stop();
         Controller.Dispose();
         _host.DisposeScene();

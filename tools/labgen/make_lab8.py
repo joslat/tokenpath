@@ -97,7 +97,7 @@ SIM_ANN = {
     "-E 'http-request|http response sent'": "-E: extended regular expressions, so | means 'or'. The frontend logs several lines per request and per metrics poll, thousands in a sweep: they stay in frontend.log, off the screen.",
 }
 
-SWEEP_ANN = {**BENCH_ANN,
+SWEEP_ANN = {**{k: v for k, v in BENCH_ANN.items() if k != "--gpu-telemetry pynvml"}, "--no-gpu-telemetry": NO_GPU_ANN,
     "MD={{model}}": SIM_ANN["MD={{model}}"],
     "M=$(ls": SIM_ANN["M=$(ls"],
     "-d ~/.cache/huggingface/hub/models--${MD/\\//--}/snapshots/*/": SIM_ANN["-d ~/.cache/huggingface/hub/models--${MD/\\//--}/snapshots/*/"],

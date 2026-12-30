@@ -1,0 +1,19 @@
+{
+  "name": "RTX 4090",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ada Lovelace",
+  "computeCapability": "8.9",
+  "memoryGb": 24,
+  "memoryType": "GDDR6X",
+  "busBits": 384,
+  "memoryGbps": 21,
+  "bandwidthGbs": 1008,
+  "powerW": 450,
+  "bf16Tflops": 165.2,
+  "fp8Tflops": 330.3,
+  "match": [
+    "RTX 4090"
+  ],
+  "source": "NVIDIA's published specifications for the card; power and dense BF16 and FP8 tensor rates (FP32 accumulate) from NVIDIA's Ada GPU architecture whitepaper, Table 2"
+}

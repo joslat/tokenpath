@@ -1,0 +1,22 @@
+[
+  {"text": "Hi, Maria Lopez here. Please send 3 blue notebooks and 2 packs of gel pens. No rush at all.", "priority": "low", "refund": false, "quantity": 5},
+  {"text": "This is Tom Becker. The desk lamp from my last order arrived broken, so I'd like a refund for it. Please also send 4 AA batteries.", "priority": "normal", "refund": true, "quantity": 4},
+  {"text": "URGENT: our office ran out of printer paper. Send 10 reams today please. - Priya Nair", "priority": "urgent", "refund": false, "quantity": 10},
+  {"text": "Hello, I'm Kenji Sato. I'd like two coffee mugs and one teapot. Thanks!", "priority": "normal", "refund": false, "quantity": 3},
+  {"text": "Anna Schmidt: the 6 chairs I received are the wrong colour. I want my money back for them, and I need 6 grey ones as soon as possible, we have guests on Friday.", "priority": "urgent", "refund": true, "quantity": 6},
+  {"text": "Could you send a dozen tennis balls and 1 racket bag? Whenever convenient, there's no hurry. Regards, Luis Ortega", "priority": "low", "refund": false, "quantity": 13},
+  {"text": "It's Fatima Zahra. Please ship 5 USB-C cables, 2 chargers and 1 power strip.", "priority": "normal", "refund": false, "quantity": 8},
+  {"text": "Ben Carter here, my order of 2 headphones never arrived. Please refund me, I don't want a replacement.", "priority": "normal", "refund": true, "quantity": 0},
+  {"text": "Need 20 safety helmets and 20 pairs of gloves by tomorrow morning, the site opens at 7. Olga Ivanova", "priority": "urgent", "refund": false, "quantity": 40},
+  {"text": "Hi! Sam Lee. Three packs of sticky notes, please. No hurry.", "priority": "low", "refund": false, "quantity": 3},
+  {"text": "This is Grace Kim. The blender I bought stopped working after a week; please refund it. I'd also like 1 replacement jug for my old mixer.", "priority": "normal", "refund": true, "quantity": 1},
+  {"text": "Hello, Omar Haddad. 8 water bottles and 8 lunch boxes for the school trip next month, so there's plenty of time.", "priority": "low", "refund": false, "quantity": 16},
+  {"text": "Elena Rossi: please send 1 laptop stand and 1 wireless mouse. Thank you.", "priority": "normal", "refund": false, "quantity": 2},
+  {"text": "ASAP please!!! 4 fire extinguishers for the kitchen, the inspector comes this afternoon. Marco Silva", "priority": "urgent", "refund": false, "quantity": 4},
+  {"text": "Hi, it's Julia Novak. I was charged twice for my last order, please refund the extra charge. Nothing else needed.", "priority": "normal", "refund": true, "quantity": 0},
+  {"text": "David Cohen here. Send 2 boxes of green tea and 1 box of black tea, no rush.", "priority": "low", "refund": false, "quantity": 3},
+  {"text": "Hello, I'm Aisha Bello. The 3 frames arrived cracked. I'd like a refund for them and 3 new frames, urgently please, the exhibition opens tomorrow.", "priority": "urgent", "refund": true, "quantity": 3},
+  {"text": "Paul Martin: 12 whiteboard markers and 2 erasers for the classroom.", "priority": "normal", "refund": false, "quantity": 14},
+  {"text": "Hi, Chen Wei. I want to return the 5 jackets I ordered and get my money back.", "priority": "normal", "refund": true, "quantity": 0},
+  {"text": "Sofia Andersson here. Please send 1 yoga mat, 2 resistance bands and 1 water bottle when you can, no hurry.", "priority": "low", "refund": false, "quantity": 4}
+]

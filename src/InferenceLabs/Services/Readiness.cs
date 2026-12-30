@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using InferenceSizer.Core;
 
 namespace InferenceLabs;
 
@@ -15,6 +16,8 @@ public sealed class ReadyReport
     public DateTime? LocalAt { get; set; }
     public DateTime? OnlineAt { get; set; }
     public List<ReadyCheck> Rows { get; set; } = new();
+    /// <summary>nvidia-smi's line for the card (name, memory, driver, compute capability), or empty.</summary>
+    public string Gpu { get; set; } = "";
 
     public static readonly string[] GroupOrder = { "Windows & WSL", "Python tools", "Keys", "Online services", "For later labs" };
 
@@ -75,7 +78,15 @@ public static class Readiness
 
     // ------------------------------------------------------------------ local
 
-    public static async Task<List<ReadyCheck>> LocalAsync(string distro)
+    /// <summary>The local checks, and nvidia-smi's line for the card (empty when it didn't answer, null when Ubuntu
+    /// didn't run at all, so the last reading still stands).</summary>
+    public static async Task<(List<ReadyCheck> Rows, string? Gpu)> LocalAsync(string distro, GpuRegistry cards)
+    {
+        var (rows, kv) = await LocalRowsAsync(distro, cards);
+        return (rows, kv == null ? null : Get(kv, "gpu"));
+    }
+
+    static async Task<(List<ReadyCheck>, Dictionary<string, string>?)> LocalRowsAsync(string distro, GpuRegistry cards)
     {
         // One after the other: the first call may have to boot Ubuntu, and two at once only slows that down.
         var (code, stdout) = await WslRunner.Capture(distro, LocalScript, 45000);
@@ -90,7 +101,7 @@ public static class Readiness
             rows.Add(new("wsl", W, $"WSL distribution {distro}", Level.Bad, "Couldn't run a command in it.",
                 WslRunner.LastFailure.Length > 0 ? WslRunner.LastFailure
                     : "Is it installed and does `wsl -d " + distro + "` open? To use another distribution, set INFERENCELABS_WSL_DISTRO."));
-            return rows;
+            return (rows, null);
         }
         rows.Add(new("wsl", W, $"WSL distribution {distro}", Level.Good, kv["os"], $"kernel {Get(kv, "kernel")}"));
         // systemd waiting forever on a service (snapd and landscape-client on stock Ubuntu WSL images) makes every
@@ -137,15 +148,12 @@ public static class Readiness
             : new("key-ngc", K, "NGC_API_KEY for Docker and NIM", Level.Info, "not set", "The app derives it from the NVIDIA key once that's set. Needed from Lab 5."));
         rows.Add(TerminalRow(tv, Get(kv, "bashrc_block") == "1"));
 
-        var gpu = Get(kv, "gpu");
-        rows.Add(gpu.Length > 0
-            ? new("gpu", L, "NVIDIA GPU in Ubuntu", Level.Good, gpu.Replace(", ", " · "), "Labs 2 to 5 serve small models on it with vLLM (Qwen3 0.6B to 4B). An 8B model fits in 8 GB only in 4 bits.")
-            : new("gpu", L, "NVIDIA GPU in Ubuntu", Level.Info, "nvidia-smi didn't answer", "Needed from Lab 2. Install the Windows NVIDIA driver; WSL gets the GPU through it."));
+        rows.Add(GpuRow(Get(kv, "gpu"), cards));
         var docker = Get(kv, "docker");
         rows.Add(docker.Length > 0
             ? new("docker", L, "Docker in Ubuntu", Level.Good, $"Docker Engine {docker}")
             : new("docker", L, "Docker in Ubuntu", Level.Info, "not available", "Needed for Labs 5 and 9: Docker Desktop with WSL integration for Ubuntu-24.04. Lab 5 also passes the GPU into containers, which Docker Desktop supports on WSL 2."));
-        return rows;
+        return (rows, kv);
     }
 
     static ReadyCheck KeyRow(string id, string title, string name, string info, string prefix, Level missing, string why)
@@ -217,7 +225,9 @@ public static class Readiness
         kv app_HF_TOKEN "$(keyinfo HF_TOKEN)"
         kv app_NGC_API_KEY "$(keyinfo NGC_API_KEY)"
         kv bashrc_block "$(grep -q '>>> inference-labs keys >>>' "$HOME/.bashrc" 2>/dev/null && echo 1 || echo 0)"
-        kv gpu "$(timeout 8 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader 2>/dev/null | head -1)"
+        # compute_cap needs a recent driver: without it, ask again for the other three.
+        g=$(timeout 8 nvidia-smi --query-gpu=name,memory.total,driver_version,compute_cap --format=csv,noheader 2>/dev/null) || g=$(timeout 8 nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader 2>/dev/null)
+        kv gpu "$(printf '%s\n' "$g" | head -1)"
         kv docker "$(timeout 8 docker version --format '{{.Server.Version}}' 2>/dev/null)"
         kv boot "$(systemctl is-system-running 2>/dev/null)"
         kv stuck "$(systemctl list-jobs --no-legend 2>/dev/null | awk '$4 == "running" { printf "%s ", $2 }')"
@@ -387,6 +397,28 @@ public static class Readiness
             if (i > 0 && raw[..i].All(ch => char.IsLetterOrDigit(ch) || ch == '_')) d[raw[..i]] = raw[(i + 1)..].Trim();
         }
         return d;
+    }
+
+    /// <summary>Setup's GPU row: what nvidia-smi said, and whether Tokenpath knows the card's bus width and bandwidth.</summary>
+    public static ReadyCheck GpuRow(string line, GpuRegistry cards)
+    {
+        const string L = "For later labs", T = "NVIDIA GPU in Ubuntu";
+        if (GpuReading.Parse(line) is not { } r)
+            return new("gpu", L, T, Level.Info, "nvidia-smi didn't answer", "Needed from Lab 2. Install the Windows NVIDIA driver; WSL gets the GPU through it.");
+        var summary = string.Join(" · ", new[]
+        {
+            GpuProfile.ShortName(r.Name),
+            $"{r.MemoryMiB / 1024:0.#} GB",
+            r.Driver is { } d ? $"driver {d}" : null,
+            r.ComputeCapability is { } c ? $"compute {c}" : null,
+        }.Where(x => x != null));
+        if (cards.Match(r) is { } g)
+            return new("gpu", L, T, Level.Good, summary,
+                $"Recognised as the {g.Name}: {GpuText.Specs(g)}. Lab 2 takes its bus width and bandwidth from here, and Lab 5 its bus width. " +
+                "Labs 2 to 5 serve small models with vLLM (Qwen3 0.6B to 4B), chosen to fit in 8 GB.");
+        return new("gpu", L, T, Level.Warn, summary,
+            "Not in Tokenpath's card list (content/gpus), so its bus width and bandwidth are unknown. Type the bus width into Labs 2 " +
+            "and 5 and the bandwidth into Lab 2 (each value's help says where to look). Adding your card's file is a welcome contribution.");
     }
 
     static string Get(Dictionary<string, string> d, string k) => d.TryGetValue(k, out var v) ? v : "";

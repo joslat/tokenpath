@@ -4,6 +4,7 @@ using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using InferenceLabs.Calculator.Guide;
 using InferenceLabs.Calculator.ViewModels;
 
 namespace InferenceLabs.Calculator;
@@ -29,6 +30,7 @@ public partial class CalculatorView : UserControl
         Options = options;
         _store = options.StorePath is { } path ? new Store(path) : null;
         var (catalog, warning) = Store.LoadCatalog(options.CatalogPath);
+        catalog = catalog.WithGpus(options.MoreGpus);
         ViewModel = new CalculatorViewModel(catalog, _store?.Load(catalog), _store?.LoadProgress()) { Warning = warning };
         DataContext = ViewModel;
         InitializeComponent();
@@ -49,6 +51,16 @@ public partial class CalculatorView : UserControl
     /// For example Lab 5's sweep: the requests per second at the highest concurrency that met the SLO.
     /// </summary>
     public void SetMeasured(double requestsPerSecond, string source) => ViewModel.SetMeasured(requestsPerSecond, source);
+
+    /// <summary>
+    /// Offers a measurement with the run's lengths, GPUs and energy, and opens the Cost step (unless the Copies or Cost
+    /// step is open), where its own cost per million shows beside the estimate.
+    /// </summary>
+    public void SetMeasured(Measurement run)
+    {
+        ViewModel.SetMeasured(run);
+        if (ViewModel.Step?.Id is not (StepId.Copies or StepId.Cost)) ViewModel.OpenStepCommand.Execute(StepId.Cost);
+    }
 
     /// <summary>Removes the measurement offered by <see cref="SetMeasured"/>. The value in use stays.</summary>
     public void ClearMeasured() => ViewModel.ClearMeasured();

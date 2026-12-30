@@ -18,6 +18,7 @@ public static class NarrationNames
     /// <summary>Name → what it means. Shown in errors, and documented in content/observe/narration.json.</summary>
     public static readonly IReadOnlyDictionary<string, string> Values = new Dictionary<string, string>(StringComparer.Ordinal)
     {
+        ["clock_s"] = "seconds on the page's clock: since it connected, or in a replay the recording's own time, the t of its events (a story's cues can use it)",
         ["running"] = "requests in the server's batch (vllm:num_requests_running)",
         ["waiting"] = "requests waiting in the server's queue (vllm:num_requests_waiting)",
         ["kv"] = "KV cache used, 0-100 (%)",
@@ -32,6 +33,31 @@ public static class NarrationNames
         ["ttft_ms"] = "the latest call's time to first token, as the agent measured it (ms)",
         ["itl_ms"] = "the server's mean inter-token latency in the last poll window (ms; else the last one seen)",
         ["tool_ms"] = "the demo tool step's fixed pause (ms)",
+        ["bandwidth_gbs"] = "the serving card's peak memory bandwidth in GB/s: the simulated card's, the one in this PC (Live), or the one a session was recorded on",
+        ["floor_ms"] = "the decode floor in ms: the model's weights read once at that bandwidth",
+        ["prefill_tokps"] = "prompt tokens prefilled per second in the last poll window",
+        ["aiperf"] = "1 while AIPerf (or the simulator's AIPerf-like client) benchmarks this server, else 0",
+        ["aiperf_alone"] = "1 when only AIPerf used the server in the comparison's window (no agents of ours), else 0",
+        ["aiperf_conc"] = "AIPerf's concurrency",
+        ["aiperf_pct"] = "how far AIPerf's run is, in %",
+        ["aiperf_secs"] = "seconds since AIPerf started counting (its profiling phase): the comparison's window",
+        ["ttft_settled"] = "1 once TTFT is compared from AIPerf's second round on, without the first wave's one-off wait",
+        ["tok_gap_held"] = "the smallest token gap of AIPerf's last three readings (2 s or more apart in all): a gap that holds, not one wave",
+        ["aiperf_rounds"] = "requests AIPerf finished in that window ÷ its concurrency: below 2, the two sides' means cover different requests",
+        ["aiperf_ttft_ms"] = "AIPerf's mean TTFT over that window, in ms",
+        ["server_ttft_ms"] = "the server's mean TTFT over the same window, in ms",
+        ["ttft_gap_ms"] = "AIPerf's mean TTFT minus the server's, in ms",
+        ["aiperf_tokps"] = "output tokens per second AIPerf received over that window",
+        ["server_tokps"] = "output tokens per second the server generated over the same window",
+        ["tok_gap_pct"] = "how much more the server generated than AIPerf received, in % of AIPerf's",
+        ["aiperf_prompt"] = "prompt tokens per request, as AIPerf counted them",
+        ["server_prompt"] = "prompt tokens per request, as the server counted them",
+        ["prompt_gap"] = "the server's prompt tokens per request minus AIPerf's",
+        ["wait_reason"] = "the simulator only: why the first waiting request can't start (1 token budget, 2 free blocks, 3 sequence limit, 4 a preemption, 5 it arrived during the step; 0 nothing waits)",
+        ["simulated"] = "1 when the numbers come from the simulator (also in a replay of a simulated session), else 0",
+        ["prefill_now"] = "the simulator only: 1 when the last step prefilled prompt tokens, else 0",
+        ["fixed_ms"] = "the fixed cost per step in ms (kernel launches, sampling, scheduling): the simulator's, or Lab 2's 1.05 ms",
+        ["floor_share"] = "the share of a one-user step spent reading the weights, 0-100: above 50 bandwidth sets the pace, below it the fixed cost",
         ["batch_s"] = "seconds since this run started (its length once it ended)",
         ["queue_pct"] = "share of the agents' time spent before a first token (queue + prefill), 0-100",
         ["decode_pct"] = "share of the agents' time spent decoding, 0-100",
@@ -253,6 +279,15 @@ public sealed class NarrationScript
             }
             return new NarrationScript(cues);
         }
+    }
+
+    /// <summary>Both scripts' cues, <paramref name="first"/>'s first. An id in both throws <see cref="NarrationException"/>.</summary>
+    public static NarrationScript Combine(NarrationScript first, NarrationScript then)
+    {
+        var ids = first.Cues.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        if (then.Cues.FirstOrDefault(c => ids.Contains(c.Id)) is { } dup)
+            throw new NarrationException($"cue \"{dup.Id}\" is in both the story and narration.json: give the story's another id");
+        return new NarrationScript([.. first.Cues, .. then.Cues]);
     }
 
     static string? Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

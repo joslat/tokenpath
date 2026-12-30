@@ -107,7 +107,11 @@ public sealed class ScatterChart : Control
             }
         }
 
+        // The right margin holds the fit and target labels: wide enough for the longest target label, up to a third of
+        // the chart; a label that still doesn't fit goes above its line.
         double rightPad = named.Any(s => s.Fit != null) || HLines.Count > 0 ? 96 : 22;
+        if (HLines.Count > 0)
+            rightPad = Math.Clamp(HLines.Max(h => Draw.Text(h.Label, 12, Skin.Ink2).Width) + 12, rightPad, Math.Max(rightPad, b.Width / 3));
         _plot = new Rect(58, 48, Math.Max(40, b.Width - 58 - rightPad), Math.Max(40, b.Height - 48 - 46));
 
         double xmax = all.Max(p => p.X), ymax = all.Max(p => p.Y);
@@ -148,7 +152,10 @@ public sealed class ScatterChart : Control
             double py = Py(hy);
             dc.DrawLine(new Pen(Skin.Ink2, 1.5) { DashStyle = new DashStyle(new double[] { 3, 3 }, 0) }, new Point(_plot.X, py), new Point(_plot.Right, py));
             var t = Draw.Text(label, 12, Skin.Ink2);
-            dc.DrawText(t, new Point(Math.Min(_plot.Right + 6, b.Width - t.Width - 2), py - t.Height / 2));
+            // Beside the line when the label fits in the right margin; otherwise above it, at the right, never across it.
+            dc.DrawText(t, _plot.Right + 6 + t.Width <= b.Width - 2
+                ? new Point(_plot.Right + 6, py - t.Height / 2)
+                : new Point(_plot.Right - t.Width, py - t.Height - 3));
         }
 
         // Fits, with the series name at the line's end (direct label, in text ink).

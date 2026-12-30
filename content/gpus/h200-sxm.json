@@ -1,0 +1,19 @@
+{
+  "name": "H200 SXM",
+  "vendor": "nvidia",
+  "kind": "datacenter",
+  "arch": "Hopper",
+  "computeCapability": "9.0",
+  "memoryGb": 141,
+  "memoryType": "HBM3e",
+  "busBits": 6144,
+  "memoryGbps": 6.25,
+  "bandwidthGbs": 4800,
+  "powerW": 700,
+  "bf16Tflops": 989,
+  "match": [
+    "H200"
+  ],
+  "source": "NVIDIA's H200 datasheet (SXM): 141 GB HBM3e, 4.8 TB/s, up to 700 W; BF16 989 TFLOPS dense (1,979 with sparsity)",
+  "notes": "The H100's compute with more and faster memory: decode gets faster, prefill doesn't."
+}

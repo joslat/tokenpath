@@ -1,0 +1,59 @@
+# The docs site: python -m pip install mkdocs-material, then mkdocs serve (or mkdocs build --strict).
+# .github/workflows/docs.yml publishes it to GitHub Pages when started by hand.
+site_name: Tokenpath
+site_description: Learn LLM inference by measuring it, on your own GPU where one GPU can show it.
+site_url: https://joslat.github.io/tokenpath/
+repo_url: https://github.com/joslat/tokenpath
+repo_name: joslat/tokenpath
+edit_uri: edit/main/docs/
+docs_dir: docs
+copyright: Apache License 2.0. Not affiliated with NVIDIA.
+
+theme:
+  name: material
+  logo: brand/tokenpath-icon-256.png
+  favicon: brand/tokenpath-icon-256.png
+  palette:
+    scheme: slate
+    primary: green
+    accent: light green
+  features:
+    - navigation.sections
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.superfences
+  - pymdownx.details
+
+nav:
+  - Home: index.md
+  - Quickstart: quickstart.md
+  - Full setup guide: getting-started.md
+  - Tour of the app:
+      - Overview: tour/README.md
+      - Start here: tour/start-here.md
+      - Setup: tour/setup.md
+      - Labs: tour/labs.md
+      - Calculator: tour/calculator.md
+      - Observe: tour/observe.md
+  - Roadmap: roadmap.md
+
+# The review logs stay in the repo and are built, but aren't in the sidebar.
+not_in_nav: |
+  guide-review.md
+  lab-review.md
+  observe-review.md
+
+validation:
+  links:
+    not_found: warn
+    absolute_links: info
+    unrecognized_links: info

@@ -1,0 +1,20 @@
+{
+  "name": "RTX 5060 Ti (8 GB)",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Blackwell",
+  "computeCapability": "12.0",
+  "memoryGb": 8,
+  "memoryType": "GDDR7",
+  "busBits": 128,
+  "memoryGbps": 28,
+  "bandwidthGbs": 448,
+  "powerW": 180,
+  "bf16Tflops": 47.4,
+  "fp8Tflops": 94.7,
+  "fp4Tflops": 379.5,
+  "match": [
+    "RTX 5060 Ti"
+  ],
+  "source": "NVIDIA's published specifications for the card; NVIDIA publishes no dense tensor rate for this card: dense BF16 (FP32 accumulate) is 2 × its FP32 rate and FP8 4 ×, as for every GeForce card in NVIDIA's whitepapers (FP32: 23.7 TFLOPS, 4,608 cores × 2 × 2.57 GHz); FP4 is half NVIDIA's 759 AI TOPS, a sparse figure"
+}

@@ -69,7 +69,7 @@
       "id": "pool",
       "label": "Different prefixes (step 4)",
       "default": "16",
-      "help": "Step 4 picks each request's prefix at random from this many. 16 × 4,000 = 64,000 prefix tokens: more than the KV cache of an 8 GB card holds (the server's start-up log gives yours)."
+      "help": "Step 4 picks each request's prefix at random from this many. Pick about three times what fits in the KV cache (step 2's start-up log gives its size), or every prefix stays cached and step 4 shows nothing. On an 8 GB card, 16 × 4,000 = 64,000 prefix tokens is enough; a bigger card's plan raises it."
     }
   ],
   "sections": [
@@ -135,15 +135,23 @@
           "explain": "The same start-up as Lab 2, with room for long prompts. Predict how many {{prefix}}-token prefixes fit in the KV cache it reports: KV tokens ÷ {{prefix}}.",
           "watch": "KV cache size, then 'Application startup complete'. While the next steps run, vLLM prints a summary line every 10 seconds with its prefix cache hit rate.",
           "after": "Leave it running for steps 3 and 4.",
-          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log 2>&1 | tee -a {{run_dir}}/server.log",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null || true)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log 2>&1 | tee -a {{run_dir}}/server.log",
           "annotations": {
+            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. It comes out lower than nvidia-smi's, partly because asking opens a CUDA context (about 150 MiB, as vLLM's check does too), and in WSL by a few hundred MiB more, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
+            "-c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)'": "python -c runs this one line: mem_get_info() returns (free, total) in bytes, and >> 20 divides by 2²⁰ to get MiB.",
+            "true)": "After 2>/dev/null hides PyTorch's warnings: if PyTorch or CUDA can't start, || true keeps the step going (it runs with set -e, which stops at a failed command). CUDA stays empty, nvidia-smi's number is used, and vLLM's own start says what is wrong.",
+            "\"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"": "Show both readings, so you see when they differ.",
+            "FREE=$(awk": "Keep the smaller reading: ask vLLM for more than CUDA sees and it refuses to start.",
+            "s=$FREE": "awk's s: nvidia-smi's free memory.",
+            "c=\"${CUDA:-0}\"": "awk's c: CUDA's free memory. ${CUDA:-0} is 0 when CUDA couldn't be read.",
+            "'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')": "c when CUDA's reading is a whole number (~ /^[0-9]+$/), above 0 and smaller than s; otherwise s. + 0 makes awk compare numbers, not text.",
             "--query-gpu": "Ask nvidia-smi for specific fields: free memory, then total memory.",
             "--format": "csv,noheader,nounits: just the number in MiB, no header and no unit.",
             "FREE=$(nvidia-smi": "$( ) runs a command and captures its output: FREE becomes the free memory in MiB.",
             "TOTAL=$(nvidia-smi": "The card's total memory in MiB.",
             "UTIL=$(awk": "Bash can't do decimals, so awk computes the fraction.",
             "-v": "awk: set a variable before its program runs.",
-            "f=$FREE": "awk's f: the free memory.",
+            "f=$FREE": "awk's f: the free memory, the smaller of the two readings.",
             "t=$TOTAL": "awk's t: the total memory.",
             "h={{headroom}}": "awk's h: the headroom parameter, in MiB.",
             "\"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\"": "Print the budget, so you see it, and start the server log with it: the report reads it back from there.",
@@ -166,7 +174,7 @@
               "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
               "kind": "info",
               "title": "Budget: {3} of the GPU",
-              "text": "{1} MiB were free, minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+              "text": "{1} MiB were free (the smaller of the two readings, or nvidia-smi's alone), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
             },
             {
               "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
@@ -223,6 +231,18 @@
               "text": "Another server is still running on this port: stop it (a running service step, or another lab's), then start again."
             },
             {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB says CUDA",
+              "kind": "info",
+              "title": "Free memory: {1} MiB, or {2}",
+              "text": "Two readings of the same card. CUDA's is lower partly because asking opens a CUDA context (about 150 MiB), as vLLM's own check does; under WSL it can be a few hundred MiB lower still while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
+            },
+            {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA",
+              "kind": "warn",
+              "title": "CUDA couldn't be read",
+              "text": "PyTorch couldn't read the GPU (vLLM's venv missing, or CUDA not starting), so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
+            },
+            {
               "pattern": "Running: (\\d+) reqs, Waiting: (\\d+) reqs, GPU KV cache usage: ([\\d.]+)%, Prefix cache hit rate: ([\\d.]+)%",
               "kind": "info",
               "once": false,
@@ -240,12 +260,12 @@
           "explain": "{{users}} users at a time, every prompt = the same {{prefix}}-token prefix + {{new}} new tokens. The counters before and after the run give the share of prompt tokens found in the cache. Predict it: each request looks up {{prefix}} + {{new}} tokens and should find the prefix.",
           "watch": "TTFT p50 in the table, then the last line: how many prompt tokens came from the cache.",
           "after": "Most of each prompt was already computed: prefill only did the new tokens. Hold that TTFT against step 6's, where the same requests run without the cache.",
-          "command": "hits() { curl -s http://127.0.0.1:{{port}}/metrics | awk '/^vllm:prefix_cache_hits_total/ { h += $2 } /^vllm:prefix_cache_queries_total/ { q += $2 } END { printf \"%d %d\", h, q }'; }\nread H0 Q0 <<< \"$(hits)\"\nHF_HUB_OFFLINE=1 aiperf profile --model {{model}} --url http://127.0.0.1:{{port}} --endpoint-type chat --streaming --tokenizer {{model}} --prefix-prompt-length {{prefix}} --num-prefix-prompts 1 --isl {{new}} --osl {{osl}} --extra-inputs ignore_eos:true --concurrency {{users}} --request-count {{requests}} --warmup-request-count 8 --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}\nread H1 Q1 <<< \"$(hits)\"\nawk -v h=$((H1-H0)) -v q=$((Q1-Q0)) 'BEGIN { if (q > 0) printf \"prefix cache: %d of %d prompt tokens came from the cache (%.1f%%)\\n\", h, q, 100 * h / q; else print \"prefix cache: no lookups (caching is off)\" }' | tee {{run_dir}}/hits.txt",
+          "command": "hits() { curl -s http://127.0.0.1:{{port}}/metrics | awk '/^vllm:prefix_cache_hits_total/ { h += $2 } /^vllm:prefix_cache_queries_total/ { q += $2 } END { printf \"%d %d\", h, q }'; }\nread H0 Q0 <<< \"$(hits)\"\nHF_HUB_OFFLINE=1 aiperf profile --model {{model}} --url http://127.0.0.1:{{port}} --endpoint-type chat --streaming --tokenizer {{model}} --prefix-prompt-length {{prefix}} --num-prefix-prompts 1 --isl {{new}} --osl {{osl}} --extra-inputs ignore_eos:true --concurrency {{users}} --request-count {{requests}} --warmup-request-count 8 --gpu-telemetry pynvml --ui simple --artifact-dir {{run_dir}}\nread H1 Q1 <<< \"$(hits)\"\nawk -v h=$((H1-H0)) -v q=$((Q1-Q0)) 'BEGIN { if (q > 0) printf \"prefix cache: %d of %d prompt tokens came from the cache (%.1f%%)\\n\", h, q, 100 * h / q; else print \"prefix cache: no lookups (caching is off)\" }' | tee {{run_dir}}/hits.txt",
           "annotations": {
             "HF_HUB_OFFLINE=1": "For this command only: load the tokenizer from your Hugging Face cache without asking the Hub. This lab's first step downloaded it. In testing, Ubuntu's connection to huggingface.co sometimes hung, and AIPerf gave up after 5 minutes of waiting for it.",
             "--url http://127.0.0.1:{{port}}": "The server in WSL: no network between AIPerf and the GPU.",
             "--extra-inputs ignore_eos:true": "Every answer runs to exactly the requested length, so runs compare fairly.",
-            "--no-gpu-telemetry": "Don't look for NVIDIA's DCGM exporter, which a desktop doesn't run.",
+            "--gpu-telemetry pynvml": "Read your GPU's utilisation, memory, power and energy through NVIDIA's driver library while the run goes. AIPerf saves them beside the results, and its dashboard charts them (per-GPU throughput, tokens per joule).",
             "--ui simple": "Plain progress lines instead of a full-screen dashboard, so the output reads well here.",
             "--artifact-dir {{run_dir}}": "Write AIPerf's results into this run's folder, where the report finds them.",
             "hits()": "Define a small shell function, hits, used before and after the benchmark.",
@@ -291,12 +311,12 @@
           "explain": "The same load, but each request picks one of {{pool}} different prefixes at random, like many different agents on one server. {{pool}} × {{prefix}} tokens is more than the KV cache holds, so vLLM has to evict prefixes (the least recently used first) to make room. Predict the hit rate: if about N prefixes fit, a random pick finds its prefix roughly N ÷ {{pool}} of the time. Expect less than that: the counter counts every prompt token, and each request's {{new}} new tokens are never cached, so even a perfect hit is {{prefix}} ÷ ({{prefix}} + {{new}}); the first use of each prefix is a miss; and the requests in flight hold their own new and output tokens (their prefixes stay shared, so a new request can still hit them).",
           "watch": "TTFT p50 rising towards step 6's, and a much lower cache share in the last line.",
           "after": "One server's cache is a working set: it helps only while the prefixes in use fit. Across several servers, sending each request to whichever has a free slot (round-robin) spreads every prefix everywhere and makes this worse; sending it to the server that already holds its prefix is what KV-aware routing does. Lab 7 simulates exactly that.",
-          "command": "hits() { curl -s http://127.0.0.1:{{port}}/metrics | awk '/^vllm:prefix_cache_hits_total/ { h += $2 } /^vllm:prefix_cache_queries_total/ { q += $2 } END { printf \"%d %d\", h, q }'; }\nread H0 Q0 <<< \"$(hits)\"\nHF_HUB_OFFLINE=1 aiperf profile --model {{model}} --url http://127.0.0.1:{{port}} --endpoint-type chat --streaming --tokenizer {{model}} --prefix-prompt-length {{prefix}} --num-prefix-prompts {{pool}} --isl {{new}} --osl {{osl}} --extra-inputs ignore_eos:true --concurrency {{users}} --request-count {{requests}} --warmup-request-count 8 --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}\nread H1 Q1 <<< \"$(hits)\"\nawk -v h=$((H1-H0)) -v q=$((Q1-Q0)) 'BEGIN { if (q > 0) printf \"prefix cache: %d of %d prompt tokens came from the cache (%.1f%%)\\n\", h, q, 100 * h / q; else print \"prefix cache: no lookups (caching is off)\" }' | tee {{run_dir}}/hits.txt",
+          "command": "hits() { curl -s http://127.0.0.1:{{port}}/metrics | awk '/^vllm:prefix_cache_hits_total/ { h += $2 } /^vllm:prefix_cache_queries_total/ { q += $2 } END { printf \"%d %d\", h, q }'; }\nread H0 Q0 <<< \"$(hits)\"\nHF_HUB_OFFLINE=1 aiperf profile --model {{model}} --url http://127.0.0.1:{{port}} --endpoint-type chat --streaming --tokenizer {{model}} --prefix-prompt-length {{prefix}} --num-prefix-prompts {{pool}} --isl {{new}} --osl {{osl}} --extra-inputs ignore_eos:true --concurrency {{users}} --request-count {{requests}} --warmup-request-count 8 --gpu-telemetry pynvml --ui simple --artifact-dir {{run_dir}}\nread H1 Q1 <<< \"$(hits)\"\nawk -v h=$((H1-H0)) -v q=$((Q1-Q0)) 'BEGIN { if (q > 0) printf \"prefix cache: %d of %d prompt tokens came from the cache (%.1f%%)\\n\", h, q, 100 * h / q; else print \"prefix cache: no lookups (caching is off)\" }' | tee {{run_dir}}/hits.txt",
           "annotations": {
             "HF_HUB_OFFLINE=1": "For this command only: load the tokenizer from your Hugging Face cache without asking the Hub. This lab's first step downloaded it. In testing, Ubuntu's connection to huggingface.co sometimes hung, and AIPerf gave up after 5 minutes of waiting for it.",
             "--url http://127.0.0.1:{{port}}": "The server in WSL: no network between AIPerf and the GPU.",
             "--extra-inputs ignore_eos:true": "Every answer runs to exactly the requested length, so runs compare fairly.",
-            "--no-gpu-telemetry": "Don't look for NVIDIA's DCGM exporter, which a desktop doesn't run.",
+            "--gpu-telemetry pynvml": "Read your GPU's utilisation, memory, power and energy through NVIDIA's driver library while the run goes. AIPerf saves them beside the results, and its dashboard charts them (per-GPU throughput, tokens per joule).",
             "--ui simple": "Plain progress lines instead of a full-screen dashboard, so the output reads well here.",
             "--artifact-dir {{run_dir}}": "Write AIPerf's results into this run's folder, where the report finds them.",
             "hits()": "Define a small shell function, hits, used before and after the benchmark.",
@@ -348,15 +368,23 @@
           "explain": "The same server with [[--no-enable-prefix-caching]]. The KV cache is the same size; it just isn't reused across requests any more.",
           "watch": "The same KV cache size as step 2. The 10-second summary lines now show a prefix cache hit rate of 0%.",
           "after": "Leave it running for step 6.",
-          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log --no-enable-prefix-caching 2>&1 | tee -a {{run_dir}}/server.log",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null || true)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log --no-enable-prefix-caching 2>&1 | tee -a {{run_dir}}/server.log",
           "annotations": {
+            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. It comes out lower than nvidia-smi's, partly because asking opens a CUDA context (about 150 MiB, as vLLM's check does too), and in WSL by a few hundred MiB more, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
+            "-c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)'": "python -c runs this one line: mem_get_info() returns (free, total) in bytes, and >> 20 divides by 2²⁰ to get MiB.",
+            "true)": "After 2>/dev/null hides PyTorch's warnings: if PyTorch or CUDA can't start, || true keeps the step going (it runs with set -e, which stops at a failed command). CUDA stays empty, nvidia-smi's number is used, and vLLM's own start says what is wrong.",
+            "\"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"": "Show both readings, so you see when they differ.",
+            "FREE=$(awk": "Keep the smaller reading: ask vLLM for more than CUDA sees and it refuses to start.",
+            "s=$FREE": "awk's s: nvidia-smi's free memory.",
+            "c=\"${CUDA:-0}\"": "awk's c: CUDA's free memory. ${CUDA:-0} is 0 when CUDA couldn't be read.",
+            "'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')": "c when CUDA's reading is a whole number (~ /^[0-9]+$/), above 0 and smaller than s; otherwise s. + 0 makes awk compare numbers, not text.",
             "--query-gpu": "Ask nvidia-smi for specific fields: free memory, then total memory.",
             "--format": "csv,noheader,nounits: just the number in MiB, no header and no unit.",
             "FREE=$(nvidia-smi": "$( ) runs a command and captures its output: FREE becomes the free memory in MiB.",
             "TOTAL=$(nvidia-smi": "The card's total memory in MiB.",
             "UTIL=$(awk": "Bash can't do decimals, so awk computes the fraction.",
             "-v": "awk: set a variable before its program runs.",
-            "f=$FREE": "awk's f: the free memory.",
+            "f=$FREE": "awk's f: the free memory, the smaller of the two readings.",
             "t=$TOTAL": "awk's t: the total memory.",
             "h={{headroom}}": "awk's h: the headroom parameter, in MiB.",
             "\"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\"": "Print the budget, so you see it, and start the server log with it: the report reads it back from there.",
@@ -380,7 +408,7 @@
               "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
               "kind": "info",
               "title": "Budget: {3} of the GPU",
-              "text": "{1} MiB were free, minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+              "text": "{1} MiB were free (the smaller of the two readings, or nvidia-smi's alone), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
             },
             {
               "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
@@ -437,6 +465,18 @@
               "text": "Another server is still running on this port: stop it (a running service step, or another lab's), then start again."
             },
             {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB says CUDA",
+              "kind": "info",
+              "title": "Free memory: {1} MiB, or {2}",
+              "text": "Two readings of the same card. CUDA's is lower partly because asking opens a CUDA context (about 150 MiB), as vLLM's own check does; under WSL it can be a few hundred MiB lower still while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
+            },
+            {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA",
+              "kind": "warn",
+              "title": "CUDA couldn't be read",
+              "text": "PyTorch couldn't read the GPU (vLLM's venv missing, or CUDA not starting), so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
+            },
+            {
               "pattern": "Running: (\\d+) reqs, Waiting: (\\d+) reqs, GPU KV cache usage: ([\\d.]+)%, Prefix cache hit rate: ([\\d.]+)%",
               "kind": "info",
               "once": false,
@@ -454,12 +494,12 @@
           "explain": "Exactly step 3's command. Predict TTFT: every request now prefills {{prefix}} + {{new}} tokens, and {{users}} of them arrive together.",
           "watch": "TTFT p50 against step 3's, and 'no lookups' in the last line.",
           "after": "The Report tab puts the three runs side by side. The ratio of TTFTs is what caching bought on this workload; the throughput difference is prefill that no longer steals GPU time from decoding.",
-          "command": "hits() { curl -s http://127.0.0.1:{{port}}/metrics | awk '/^vllm:prefix_cache_hits_total/ { h += $2 } /^vllm:prefix_cache_queries_total/ { q += $2 } END { printf \"%d %d\", h, q }'; }\nread H0 Q0 <<< \"$(hits)\"\nHF_HUB_OFFLINE=1 aiperf profile --model {{model}} --url http://127.0.0.1:{{port}} --endpoint-type chat --streaming --tokenizer {{model}} --prefix-prompt-length {{prefix}} --num-prefix-prompts 1 --isl {{new}} --osl {{osl}} --extra-inputs ignore_eos:true --concurrency {{users}} --request-count {{requests}} --warmup-request-count 8 --no-gpu-telemetry --ui simple --artifact-dir {{run_dir}}\nread H1 Q1 <<< \"$(hits)\"\nawk -v h=$((H1-H0)) -v q=$((Q1-Q0)) 'BEGIN { if (q > 0) printf \"prefix cache: %d of %d prompt tokens came from the cache (%.1f%%)\\n\", h, q, 100 * h / q; else print \"prefix cache: no lookups (caching is off)\" }' | tee {{run_dir}}/hits.txt",
+          "command": "hits() { curl -s http://127.0.0.1:{{port}}/metrics | awk '/^vllm:prefix_cache_hits_total/ { h += $2 } /^vllm:prefix_cache_queries_total/ { q += $2 } END { printf \"%d %d\", h, q }'; }\nread H0 Q0 <<< \"$(hits)\"\nHF_HUB_OFFLINE=1 aiperf profile --model {{model}} --url http://127.0.0.1:{{port}} --endpoint-type chat --streaming --tokenizer {{model}} --prefix-prompt-length {{prefix}} --num-prefix-prompts 1 --isl {{new}} --osl {{osl}} --extra-inputs ignore_eos:true --concurrency {{users}} --request-count {{requests}} --warmup-request-count 8 --gpu-telemetry pynvml --ui simple --artifact-dir {{run_dir}}\nread H1 Q1 <<< \"$(hits)\"\nawk -v h=$((H1-H0)) -v q=$((Q1-Q0)) 'BEGIN { if (q > 0) printf \"prefix cache: %d of %d prompt tokens came from the cache (%.1f%%)\\n\", h, q, 100 * h / q; else print \"prefix cache: no lookups (caching is off)\" }' | tee {{run_dir}}/hits.txt",
           "annotations": {
             "HF_HUB_OFFLINE=1": "For this command only: load the tokenizer from your Hugging Face cache without asking the Hub. This lab's first step downloaded it. In testing, Ubuntu's connection to huggingface.co sometimes hung, and AIPerf gave up after 5 minutes of waiting for it.",
             "--url http://127.0.0.1:{{port}}": "The server in WSL: no network between AIPerf and the GPU.",
             "--extra-inputs ignore_eos:true": "Every answer runs to exactly the requested length, so runs compare fairly.",
-            "--no-gpu-telemetry": "Don't look for NVIDIA's DCGM exporter, which a desktop doesn't run.",
+            "--gpu-telemetry pynvml": "Read your GPU's utilisation, memory, power and energy through NVIDIA's driver library while the run goes. AIPerf saves them beside the results, and its dashboard charts them (per-GPU throughput, tokens per joule).",
             "--ui simple": "Plain progress lines instead of a full-screen dashboard, so the output reads well here.",
             "--artifact-dir {{run_dir}}": "Write AIPerf's results into this run's folder, where the report finds them.",
             "hits()": "Define a small shell function, hits, used before and after the benchmark.",
@@ -527,10 +567,10 @@
     {
       "id": "hit_many",
       "step": "many",
-      "label": "Prompt tokens from the cache, 16 prefixes (%)",
+      "label": "Prompt tokens from the cache, {{pool}} prefixes (%)",
       "metric": "file:hits.txt:\\(([\\d.]+)%\\)",
       "unit": "%",
-      "hint": "KV cache ÷ prefix size = prefixes that fit; ÷ 16, × 91% (the new tokens never hit), and a little lower for first-use misses"
+      "hint": "KV cache ÷ prefix size = prefixes that fit; ÷ {{pool}}, × 91% (the new tokens never hit), and a little lower for first-use misses"
     },
     {
       "id": "ttft_nocache",
@@ -591,7 +631,8 @@
       "param": "new"
     },
     "pool": {
-      "param": "pool"
+      "param": "pool",
+      "step": "many"
     },
     "fit": {
       "op": "ratio",
@@ -692,7 +733,7 @@
       "text": "A TTFT p95 of many seconds while p50 is small means a few requests stalled. In testing that happened when Windows needed GPU memory while vLLM was running: the driver pauses the GPU to make room. Open the step's run on the Run tab: if the slow requests arrived together, rerun the step with more headroom and fewer apps open."
     }
   ],
-  "say": "\"With one shared {=prefix:#,0}-token prefix, prefix caching cut median TTFT from {=ttft_nc:0} ms to {=ttft_c:0} ms on my RTX 3070, {=speedup:0.0}× faster, because only the {=new:0} new tokens were prefilled: {=hit1:0}% of prompt tokens came from the cache. With {=pool:0} different prefixes the hit rate fell to {=hitN:0}%, because only about {=fit:0.0} prefixes fit in the KV cache at once. So the cache is a working set, and across replicas it only pays if the router sends each request to the replica that already holds its prefix, which is what Dynamo's KV-aware router does.\"",
+  "say": "\"With one shared {=prefix:#,0}-token prefix, prefix caching cut median TTFT from {=ttft_nc:0} ms to {=ttft_c:0} ms on my {=gpu}, {=speedup:0.0}× faster, because only the {=new:0} new tokens were prefilled: {=hit1:0}% of prompt tokens came from the cache. With {=pool:0} different prefixes the hit rate fell to {=hitN:0}%, because only about {=fit:0.0} prefixes fit in the KV cache at once. So the cache is a working set, and across replicas it only pays if the router sends each request to the replica that already holds its prefix, which is what Dynamo's KV-aware router does.\"",
   "cannotConclude": [
     "Speed-ups for real agent traffic: AIPerf's prefixes are synthetic and identical to the token, while real prompts drift (timestamps, retrieved documents), which breaks the match from the first difference onward.",
     "What a big GPU would show: an H100 prefills far faster, so the absolute gain shrinks, while its larger KV cache holds many more prefixes.",

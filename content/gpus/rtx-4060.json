@@ -1,0 +1,19 @@
+{
+  "name": "RTX 4060",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ada Lovelace",
+  "computeCapability": "8.9",
+  "memoryGb": 8,
+  "memoryType": "GDDR6",
+  "busBits": 128,
+  "memoryGbps": 17,
+  "bandwidthGbs": 272,
+  "powerW": 115,
+  "bf16Tflops": 30.2,
+  "fp8Tflops": 60.5,
+  "match": [
+    "RTX 4060"
+  ],
+  "source": "NVIDIA's published specifications for the card; NVIDIA publishes no dense tensor rate for this card: dense BF16 (FP32 accumulate) is 2 × its FP32 rate and FP8 4 ×, as for every GeForce card in NVIDIA's whitepapers (FP32: 15.1 TFLOPS, 3,072 cores × 2 × 2.46 GHz)"
+}

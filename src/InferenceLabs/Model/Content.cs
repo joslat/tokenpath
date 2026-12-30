@@ -41,6 +41,8 @@ public sealed class ParamDef
     public string Label { get; set; } = "";
     public string Default { get; set; } = "";
     public string Help { get; set; } = "";
+    /// <summary>The card's value this parameter takes when you haven't typed one: "busBits", "bandwidthGbs" or "memoryGb".</summary>
+    public string? Gpu { get; set; }
 }
 
 public sealed class StepDef
@@ -196,6 +198,9 @@ public sealed class ReportRow
     public string Step { get; set; } = "";
     /// <summary>For "csv" blocks: a file glob in the step's run folder ("**/agg/pareto.csv").</summary>
     public string? File { get; set; }
+    /// <summary>For "compare" blocks: replaces {key} in each column's metric or text, so several rows can read one
+    /// step's output, one line each ("result {key}: ttft ([\d.]+)").</summary>
+    public string? Key { get; set; }
 }
 
 public sealed class ReportCol

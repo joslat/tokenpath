@@ -78,11 +78,13 @@
     {
       "id": "engine",
       "title": "The engine on your GPU",
-      "summary": "Serve small models with vLLM on your own GPU and measure the decode floor, batching, prefix caching and speculative decoding.",
+      "summary": "Serve small models with vLLM on your own GPU and measure the decode floor, batching, prefix caching, speculative decoding, structured output and long prompts.",
       "labs": [
         "lab2",
         "lab3",
-        "lab4"
+        "lab4",
+        "lab10",
+        "lab11"
       ]
     },
     {
@@ -685,6 +687,114 @@
           "id": "r3",
           "question": "What would you autoscale NIM replicas on, and why not GPU utilisation?",
           "answer": "A GPU looks busy whether latency is fine or terrible, so utilisation doesn't tell you the SLO is at risk. Scale on what the SLO is about: requests waiting (vLLM's num_requests_waiting, or a NIM's equivalent), or TTFT and ITL against their targets. A new replica takes minutes to pull its image and weights, so keep headroom and pre-download models with a NIMCache rather than scaling at the last moment."
+        }
+      ]
+    },
+    "lab10": {
+      "minutes": 30,
+      "realness": "measured",
+      "where": "your GPU, vLLM",
+      "layers": [
+        "client",
+        "engine"
+      ],
+      "teaches": "structured output · JSON schemas and grammars · constrained decoding · xgrammar, llguidance and Outlines",
+      "outcome": "You'll be able to say what [[structured output]] guarantees (the shape of an answer that finishes) and what it doesn't (the facts, or an answer cut off by max_tokens), measure what a grammar costs per token, per new schema and once per server, and explain why vLLM's default moved from Outlines to [[xgrammar]].",
+      "needs": [
+        {
+          "kind": "step",
+          "lab": "lab2",
+          "step": "vllm",
+          "label": "vLLM installed (Lab 2, step 2)",
+          "why": "The servers run the vLLM that Lab 2 installed in ~/.venvs/vllm, with its grammar engines."
+        },
+        {
+          "kind": "setup",
+          "check": "gpu",
+          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
+          "why": "The model runs on your GPU; the grammar's masks are computed on your CPU beside it."
+        }
+      ],
+      "pointers": [],
+      "recall": [
+        {
+          "id": "r1",
+          "question": "The model already wrote valid JSON when greedy. Why use a schema at all?",
+          "answer": "Greedy decoding follows the model's best guess, and here that guess was valid JSON. In production, answers are usually sampled, models are smaller or prompts sloppier, and one answer in twenty wrapped in a code fence breaks a strict parser. The grammar masks every token that would break the schema before sampling, so the shape holds whatever is picked, for 1 to 3% of ITL.",
+          "value": "fh",
+          "unit": ""
+        },
+        {
+          "id": "r2",
+          "question": "Why did Outlines slow eight users down so much more than one, when xgrammar barely did?",
+          "answer": "Every sequence needs its own mask at every step, computed on the CPU before the GPU can sample. Outlines assembles each mask as it goes; with eight sequences, the GPU waits for eight of them every step. xgrammar precomputes most of the masks when it compiles the grammar, and llguidance computes them with a fast parser, so their per-step work stays small next to the model's step.",
+          "value": "itl8",
+          "unit": "%"
+        },
+        {
+          "id": "r3",
+          "question": "What would you tell a team whose first structured request after each deployment is slow?",
+          "answer": "The first request pays for the grammar engine's set-up for the model's vocabulary (half a second with xgrammar here, 1.6 to 2 seconds with llguidance), and a new schema pays for its own compile. Send one structured request with each schema you use when the server starts, before traffic arrives, and reuse schemas: compiled grammars are cached by the schema's text.",
+          "value": "first",
+          "unit": "ms"
+        }
+      ]
+    },
+    "lab11": {
+      "minutes": 30,
+      "realness": "measured",
+      "where": "your GPU, vLLM",
+      "layers": [
+        "client",
+        "engine",
+        "gpu"
+      ],
+      "teaches": "long context · KV cache per token · prefill's quadratic attention · chunked prefill and the stall it prevents",
+      "outcome": "You'll be able to predict a model's [[KV cache]] per token from its config, explain why TTFT grows faster than the prompt and why every later token slows with a long context, and set [[chunked prefill]] knowing what it trades: the other users' worst pause against the long prompt's first token.",
+      "needs": [
+        {
+          "kind": "step",
+          "lab": "lab2",
+          "step": "vllm",
+          "label": "vLLM installed (Lab 2, step 2)",
+          "why": "The servers run the vLLM that Lab 2 installed in ~/.venvs/vllm."
+        },
+        {
+          "kind": "setup",
+          "check": "gpu",
+          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
+          "why": "The model runs on your GPU, and its memory bandwidth sets what a long context costs each token."
+        }
+      ],
+      "pointers": [
+        {
+          "step": "chunked",
+          "when": "after",
+          "to": "calculator",
+          "text": "The Calculator's KV per token step does this sum for any model, and the steps after it turn it into how many requests fit. Try Llama 3.1 70B: 320 KiB a token, so one 128,000-token context needs about 39 GiB. Its Prefill step estimates attention's share: at 15,000 input tokens, 59% of prefill for Qwen3 0.6B and 34% for the 1.7B, where this lab measures about 59% and 43%."
+        }
+      ],
+      "recall": [
+        {
+          "id": "r1",
+          "question": "A 15,000-token prompt is 29 times as long as a 512-token one. Why did it take more than 29 times as long to its first token?",
+          "answer": "Prefill does two kinds of work. Running every token through the weights costs the same per token, so it grows in proportion to the prompt. Attention compares each token with every token before it, so it grows with the square of the length. At 512 tokens attention is invisible; at 15,000 it was about 40% of the TTFT, which is why a straight line through short prompts underestimates a long one.",
+          "value": "att",
+          "unit": "%"
+        },
+        {
+          "id": "r2",
+          "question": "Why did every later token get slower with a long prompt, and how would you predict by how much on another card?",
+          "answer": "Each decode step reads all the weights and the whole KV cache of the request so far. A long context adds its KV cache to every step: tokens × KV bytes per token (layers × KV heads × head size × 2 for K and V × 2 bytes), divided by the card's memory bandwidth. Here 15,000 tokens × 112 KiB is 1.72 GB, 3.8 ms at 448 GB/s, and ITL rose 4.1 ms.",
+          "value": "plus",
+          "unit": "ms"
+        },
+        {
+          "id": "r3",
+          "question": "A team's users say their streams freeze for a second or two whenever someone pastes a long document. What do you tell them?",
+          "answer": "The long prompt's prefill is taking whole steps that their decode tokens wait for. Chunked prefill splits it: a smaller step budget (--max-num-batched-tokens) shortens the worst pause (1,765 ms with no chunking, 328 ms with 2,048-token chunks and 92 ms with 512 here). It doesn't shrink the total wait, and the long prompt's own first token comes later, so pick the chunk from the ITL target. To remove the interference entirely, separate prefill and decode onto different GPUs: disaggregated serving, which Lab 6 compares on paper.",
+          "value": "gapc",
+          "unit": "ms"
         }
       ]
     }

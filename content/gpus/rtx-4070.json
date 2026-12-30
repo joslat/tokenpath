@@ -1,0 +1,20 @@
+{
+  "name": "RTX 4070",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ada Lovelace",
+  "computeCapability": "8.9",
+  "memoryGb": 12,
+  "memoryType": "GDDR6X",
+  "busBits": 192,
+  "memoryGbps": 21,
+  "bandwidthGbs": 504,
+  "powerW": 200,
+  "bf16Tflops": 58.3,
+  "fp8Tflops": 116.6,
+  "match": [
+    "RTX 4070"
+  ],
+  "source": "NVIDIA's published specifications for the card; power and dense BF16 and FP8 tensor rates (FP32 accumulate) from NVIDIA's RTX Blackwell GPU architecture whitepaper, Table 6",
+  "notes": "A later version with GDDR6 memory has 480 GB/s under the same name: set the bandwidth by hand if yours is one."
+}

@@ -311,19 +311,134 @@ public sealed class LabView : Grid
     Border ParamsCard(LabDef lab)
     {
         var wrap = new WrapPanel();
+        var fromCard = new List<Action>();
+        var refill = new List<Action>();
         foreach (var p in lab.Params)
         {
-            var box = new TextBox { Text = Ctx.Param(p.Id), FontFamily = Skin.Mono, FontSize = 13.5, Foreground = Skin.ParamInk, PlaceholderText = p.Default.Length > 0 ? p.Default : "(set before its step)" };
-            box.TextChanged += (_, _) => Ctx.SetParam(p.Id, box.Text ?? "");
-            var col = Ui.V(4, Ui.T(p.Label, 13, Skin.Soft, FontWeight.SemiBold), box, Ui.T(p.Help, 12, Skin.Dim));
+            var box = new TextBox { Text = Ctx.Param(p.Id), FontFamily = Skin.Mono, FontSize = 13.5, Foreground = Skin.ParamInk, PlaceholderText = Ctx.DefaultFor(p.Id) is { Length: > 0 } d ? d : "(set before its step)" };
+            // TextBox raises TextChanged later, on the dispatcher, even for the text it was built with: save only a
+            // real change, or a value that was the default when the box was built becomes "your own" later.
+            var last = box.Text;
+            box.TextChanged += (_, _) =>
+            {
+                if (box.Text == last) return;
+                last = box.Text;
+                Ctx.SetParam(p.Id, box.Text ?? "");
+            };
+            var help = Ui.T(Ctx.Prose(p.Help), 12, Skin.Dim);
+            if (p.Help.Contains("{{")) Ctx.ParamsChanged += () => help.Text = Ctx.Prose(p.Help);   // "{{model_big.weights_gb}} GB"
+            var col = Ui.V(4, Ui.T(p.Label, 13, Skin.Soft, FontWeight.SemiBold), box, help);
+            refill.Add(() => { if (box.Text != Ctx.Param(p.Id)) { last = Ctx.Param(p.Id); box.Text = last; } });
+            if (p.Gpu != null)
+            {
+                // Where the value comes from, and the box follows the card unless you've typed your own.
+                var where = Ui.T("", 12, Skin.GoodText);
+                where.Name = $"ParamFrom_{p.Id}";
+                col.Children.Insert(2, where);
+                void Show(bool refill)
+                {
+                    var g = Ctx.App.Gpu;
+                    // A new card refills a box you haven't typed into; while you type, the box is yours.
+                    if (refill && !(Ctx.Notebook.Params.TryGetValue(p.Id, out var own) && own.Length > 0) && box.Text != Ctx.Param(p.Id))
+                    {
+                        last = Ctx.Param(p.Id);
+                        box.Text = last;
+                    }
+                    box.PlaceholderText = Ctx.DefaultFor(p.Id);
+                    where.Text = Ctx.FromCard(p.Id) && g != null
+                        ? $"From your {g.Name}, {Ctx.App.GpuFrom?.Describe}." + (Ctx.App.GpuWarning != null ? " Setup found a different card: see Setup's Your GPU." : "")
+                        : GpuText.Value(g, p.Gpu) is { } cv
+                            ? $"Your own value. The {g!.Name}'s is {cv}: clear the box to use it."
+                            : g != null
+                                ? $"Setup doesn't know the {g.Name}'s value: look it up for your card."
+                                : "Setup hasn't found your GPU yet: this is the RTX 3070's.";
+                    where.Foreground = Ctx.App.GpuWarning != null && Ctx.FromCard(p.Id) ? Skin.Warn : Ctx.FromCard(p.Id) ? Skin.GoodText : Skin.Dim;
+                }
+                Show(false);
+                box.TextChanged += (_, _) => Show(false);
+                fromCard.Add(() => Show(true));
+            }
+            else
+            {
+                // A value the card's plan may set (a longer sweep on a bigger card): say so, and follow the card.
+                var where = Ui.T("", 12, Skin.GoodText);
+                where.Name = $"ParamFrom_{p.Id}";
+                where.IsVisible = false;
+                col.Children.Insert(2, where);
+                void ShowPlan(bool refill)
+                {
+                    if (refill && !(Ctx.Notebook.Params.TryGetValue(p.Id, out var own) && own.Length > 0) && box.Text != Ctx.Param(p.Id))
+                    {
+                        last = Ctx.Param(p.Id);
+                        box.Text = last;
+                    }
+                    box.PlaceholderText = Ctx.DefaultFor(p.Id) is { Length: > 0 } dd ? dd : "(set before its step)";
+                    var planned = Ctx.Plan.Values.GetValueOrDefault(p.Id);
+                    var bigger = Ctx.IdeaFromBiggerCard(p.Id);
+                    where.Text = bigger is not null
+                        ? $"Your own value, from an idea for {bigger.Label} cards: this card has {Ctx.App.Gpu!.MemoryGb:0.#} GB, so it may not fit. Clear the box to use the lab's value."
+                        : planned is null ? ""
+                        : Ctx.FromPlan(p.Id) is { } pv ? $"From {Ctx.Plan.Source}: {pv.Why}"
+                        : $"Your own value. {Upper(Ctx.Plan.Source)} gives {planned.Value}: clear the box to use it.";
+                    where.Foreground = bigger is not null ? Skin.Warn : Ctx.FromPlan(p.Id) != null ? Skin.GoodText : Skin.Dim;
+                    where.IsVisible = where.Text.Length > 0;
+                }
+                ShowPlan(false);
+                box.TextChanged += (_, _) => ShowPlan(false);
+                fromCard.Add(() => ShowPlan(true));
+            }
             col.Width = 360;
             col.Margin = new Thickness(0, 0, 18, 14);
             wrap.Children.Add(col);
         }
+        if (fromCard.Count > 0)
+        {
+            void OnGpu() => Avalonia.Threading.Dispatcher.UIThread.Post(() => fromCard.ForEach(f => f()));
+            // Shown again (after picking a card on Setup, say): catch up, then follow the card while shown.
+            wrap.AttachedToVisualTree += (_, _) => { fromCard.ForEach(f => f()); Ctx.App.GpuChanged += OnGpu; };
+            wrap.DetachedFromVisualTree += (_, _) => Ctx.App.GpuChanged -= OnGpu;
+        }
+        void OnApplied() => refill.ForEach(f => f());
+        wrap.AttachedToVisualTree += (_, _) => { refill.ForEach(f => f()); Ctx.ValuesApplied += OnApplied; };
+        wrap.DetachedFromVisualTree += (_, _) => Ctx.ValuesApplied -= OnApplied;
+
+        var ideas = new StackPanel { Spacing = 8, Name = "PlanIdeas" };
+        void ShowIdeas()
+        {
+            ideas.Children.Clear();
+            foreach (var idea in Ctx.Plan.Ideas)
+            {
+                bool inUse = Ctx.IdeaInUse(idea);
+                var chosen = idea;
+                var use = Ui.Btn(inUse ? "In use ✓" : "Use it", () => Ctx.ApplyIdea(chosen), inUse ? "ghost" : "primary");
+                use.IsEnabled = !inUse;
+                use.Name = "PlanIdeaUse";
+                var set = string.Join(" · ", idea.Values.Select(kv => $"{(Ctx.ParamDefs.TryGetValue(kv.Key, out var d) ? d.Label : kv.Key)}: {kv.Value}"));
+                var body = Ui.V(4,
+                    Ui.T($"Your card can do more · {idea.Title}", 14, Skin.Ink, FontWeight.SemiBold),
+                    Ui.T(idea.Text, 13, Skin.Soft),
+                    Ui.T($"Sets {set}. Clear a box to go back to the lab's value.", 12, Skin.Dim));
+                var row = new DockPanel();
+                DockPanel.SetDock(use, Dock.Right);
+                use.VerticalAlignment = VerticalAlignment.Top;
+                use.Margin = new Thickness(12, 0, 0, 0);
+                row.Children.Add(use);
+                row.Children.Add(body);
+                ideas.Children.Add(new Border { Child = row, Padding = new Thickness(12, 10), CornerRadius = new CornerRadius(8), BorderThickness = new Thickness(1), BorderBrush = Skin.Line, Background = Skin.CardHi });
+            }
+            ideas.IsVisible = ideas.Children.Count > 0;
+        }
+        ShowIdeas();
+        void OnPlan() => Avalonia.Threading.Dispatcher.UIThread.Post(ShowIdeas);
+        ideas.AttachedToVisualTree += (_, _) => { ShowIdeas(); Ctx.PlanChanged += OnPlan; Ctx.ParamsChanged += OnPlan; };
+        ideas.DetachedFromVisualTree += (_, _) => { Ctx.PlanChanged -= OnPlan; Ctx.ParamsChanged -= OnPlan; };
+
         return Ui.Tour(Ui.Card(Ui.V(10,
             Ui.H(10, Ui.T("Parameters", 16, Skin.Ink, FontWeight.SemiBold, wrap: false), Ui.T("filled into the commands below, in yellow · saved in your notebook", 13, Skin.Dim, wrap: false)),
-            wrap), 18), "TourParams");
+            ideas, wrap), 18), "TourParams");
     }
+
+    static string Upper(string s) => s.Length > 0 ? char.ToUpperInvariant(s[0]) + s[1..] : s;
 
     /// <summary>A tag that only says how long the lab takes ("About 45 min", "2 hours"): the route's card says it.</summary>
     public static bool IsTimeTag(string tag) =>

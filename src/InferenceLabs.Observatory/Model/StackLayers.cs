@@ -35,7 +35,7 @@ public static class StackLayers
         new(Windows, "Windows + NVIDIA driver", "one driver serves Windows and WSL",
             "One NVIDIA driver (WDDM) schedules the GPU for Windows and WSL alike. Its version caps the CUDA version available inside WSL, which is why a NIM that needs CUDA 13 refuses an older driver.", "Windows driver"),
         new(Gpu, "GPU memory", "weights + KV cache + activations",
-            "Every decode step reads all the weights once, plus each sequence's KV cache, so memory bandwidth (448 GB/s on an RTX 3070) sets the floor of the time per token. vLLM reserves most of the remaining memory for the KV cache up front. \"GPU busy\" is nvidia-smi's utilization: the share of time at least one kernel was running, not how much of the GPU is in use. Decode can read 100% busy while it mostly waits for memory; the bandwidth floor (weights ÷ 448 GB/s) is the number that matters."),
+            "Every decode step reads all the weights once, plus each sequence's KV cache, so memory bandwidth (448 GB/s on an RTX 3070, 3,350 GB/s on an H100) sets the floor of the time per token. vLLM reserves most of the remaining memory for the KV cache up front. \"GPU busy\" is nvidia-smi's utilization: the share of time at least one kernel was running, not how much of the GPU is in use. Decode can read 100% busy while it mostly waits for memory; the bandwidth floor (weights ÷ the card's bandwidth) is the number that matters."),
     ];
 
     public static StackLayer Get(string id) => All.FirstOrDefault(l => l.Id == id) ?? throw new ArgumentException($"Unknown layer '{id}'.", nameof(id));

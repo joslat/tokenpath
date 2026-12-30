@@ -20,6 +20,9 @@ public sealed class RunRecord
     public bool Stopped { get; set; }
     public string Kind { get; set; } = "";
     public string Model { get; set; } = "";
+    /// <summary>The lab's parameter values when the step ran, so a report quotes what ran, not today's values
+    /// (a card found later can change a planned value). Null in runs recorded before this was kept.</summary>
+    public Dictionary<string, string>? Params { get; set; }
 }
 
 /// <summary>

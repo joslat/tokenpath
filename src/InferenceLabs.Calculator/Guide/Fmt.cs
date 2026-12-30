@@ -21,5 +21,12 @@ public static class Fmt
     public static string Bytes(double v) => v >= 1048576 ? N(v / 1048576) + " MiB" : N(v / 1024, 1) + " KiB";
     public static string Seconds(double v) => v < .0995 ? N(v * 1000) + " ms" : N(v) + " s";
     public static string Money(double v) => "$" + v.ToString("#,0.00", Culture);
+    /// <summary>Money that can be a fraction of a cent: cents from $1, and below that two significant digits.</summary>
+    public static string SmallMoney(double v)
+    {
+        if (v >= 1 || v <= 0) return Money(v);
+        int decimals = Math.Min(8, (int)-Math.Floor(Math.Log10(v)) + 1);
+        return "$" + v.ToString("F" + decimals, Culture);
+    }
     public static string Count(int n, string one, string many) => $"{N(n, 0)} {(n == 1 ? one : many)}";
 }

@@ -456,9 +456,9 @@
           "annotations": {
             "--url http://127.0.0.1:{{port}}": "Dynamo's frontend, in front of the simulated GPUs.",
             "--extra-inputs ignore_eos:true": "Every answer runs to exactly the requested length, so runs compare fairly.",
-            "--no-gpu-telemetry": "Don't look for NVIDIA's DCGM exporter, which a desktop doesn't run.",
             "--ui simple": "Plain progress lines instead of a full-screen dashboard, so the output reads well here.",
             "--artifact-dir {{run_dir}}": "Write AIPerf's results into this run's folder, where the report finds them.",
+            "--no-gpu-telemetry": "Record no GPU readings: this server is simulated and doesn't use your GPU, so your GPU's power says nothing about it.",
             "MD={{model}}": "The model id, e.g. Qwen/Qwen3-8B.",
             "M=$(ls": "Find the model's downloaded folder in the Hugging Face cache: the mocker and AIPerf read the tokenizer from there, with no network at all.",
             "-d ~/.cache/huggingface/hub/models--${MD/\\//--}/snapshots/*/": "${MD/\\//--} turns the slash into --, the cache's folder naming (models--Qwen--Qwen3-8B). ls -d lists the folder itself, not its contents; each snapshot is one revision of the repo.",
@@ -569,9 +569,9 @@
           "annotations": {
             "--url http://127.0.0.1:{{port}}": "Dynamo's frontend, in front of the simulated GPUs.",
             "--extra-inputs ignore_eos:true": "Every answer runs to exactly the requested length, so runs compare fairly.",
-            "--no-gpu-telemetry": "Don't look for NVIDIA's DCGM exporter, which a desktop doesn't run.",
             "--ui simple": "Plain progress lines instead of a full-screen dashboard, so the output reads well here.",
             "--artifact-dir {{run_dir}}": "Write AIPerf's results into this run's folder, where the report finds them.",
+            "--no-gpu-telemetry": "Record no GPU readings: this server is simulated and doesn't use your GPU, so your GPU's power says nothing about it.",
             "MD={{model}}": "The model id, e.g. Qwen/Qwen3-8B.",
             "M=$(ls": "Find the model's downloaded folder in the Hugging Face cache: the mocker and AIPerf read the tokenizer from there, with no network at all.",
             "-d ~/.cache/huggingface/hub/models--${MD/\\//--}/snapshots/*/": "${MD/\\//--} turns the slash into --, the cache's folder naming (models--Qwen--Qwen3-8B). ls -d lists the folder itself, not its contents; each snapshot is one revision of the repo.",

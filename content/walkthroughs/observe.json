@@ -9,6 +9,24 @@
       "place": "below"
     },
     {
+      "target": "TourObserveGpu",
+      "title": "Try a bigger card",
+      "text": "Simulated can model an H100, H200, B200 or another data-center card, from the same card files as Setup. Only the card changes, so you see what it buys: on an H100 a 0.6B model reads its weights in 0.36 ms, and the fixed cost per step becomes most of each token. The **imaginary** card's numbers are made up.",
+      "place": "below"
+    },
+    {
+      "target": "TourObserveScenario",
+      "title": "Scenarios",
+      "text": "Scripted runs of classic situations: KV cache pressure and preemption, prefix caching off, one long prompt holding up everyone's first token, a burst of 64 requests. Each opens with a card saying what to watch, then runs on the card you picked.",
+      "place": "below"
+    },
+    {
+      "target": "TourObserveAssist",
+      "title": "Assist: slow time with explanations",
+      "text": "Slows the simulator to ¼× (or pick 0.1×), turns narration on, and adds a **Now:** line under these buttons that says what is happening at each moment and why: a queue, a preemption, prefill, decode, a tool call. A replay keeps its own speed.",
+      "place": "below"
+    },
+    {
       "target": "TourRoad",
       "title": "Road to Live",
       "text": "Each step from nothing to a real server on your GPU: WSL, start-up, GPU, uv, vLLM, the model, the server. The next one is lit, with its button.",

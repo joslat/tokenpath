@@ -333,9 +333,9 @@
           "annotations": {
             "--url http://127.0.0.1:{{port}}": "The cluster's NodePort, mapped to WSL by kind: requests go through the Service, which picks a pod for each new connection.",
             "--extra-inputs ignore_eos:true": "Every answer runs to exactly the requested length, so runs compare fairly.",
-            "--no-gpu-telemetry": "Don't look for NVIDIA's DCGM exporter, which a desktop doesn't run.",
             "--ui simple": "Plain progress lines instead of a full-screen dashboard, so the output reads well here.",
             "--artifact-dir {{run_dir}}": "Write AIPerf's results into this run's folder, where the report finds them.",
+            "--no-gpu-telemetry": "Record no GPU readings: the mock server answers without a GPU.",
             "bash": "Run a shell script.",
             "tools/pod_requests.sh": "A five-line script in the repo: for every pod of the Deployment, kubectl exec runs a one-line Python inside the container that reads the mock server's /metrics, and prints the pod's name and its request counter. Open it to read it.",
             "{{run_dir}}/before.txt": "Each pod's request count before the benchmark.",
@@ -415,9 +415,9 @@
           "annotations": {
             "--url http://127.0.0.1:{{port}}": "The cluster's NodePort, mapped to WSL by kind: requests go through the Service, which picks a pod for each new connection.",
             "--extra-inputs ignore_eos:true": "Every answer runs to exactly the requested length, so runs compare fairly.",
-            "--no-gpu-telemetry": "Don't look for NVIDIA's DCGM exporter, which a desktop doesn't run.",
             "--ui simple": "Plain progress lines instead of a full-screen dashboard, so the output reads well here.",
             "--artifact-dir {{run_dir}}": "Write AIPerf's results into this run's folder, where the report finds them.",
+            "--no-gpu-telemetry": "Record no GPU readings: the mock server answers without a GPU.",
             "bash": "Run a shell script.",
             "tools/pod_requests.sh": "A five-line script in the repo: for every pod of the Deployment, kubectl exec runs a one-line Python inside the container that reads the mock server's /metrics, and prints the pod's name and its request counter. Open it to read it.",
             "{{run_dir}}/before.txt": "Each pod's request count before the benchmark.",

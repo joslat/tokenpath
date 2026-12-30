@@ -1,0 +1,47 @@
+{
+  "_about": [
+    "Scenarios for Observe's Scenario ▾ menu: scripted Simulated runs of classic serving situations, on the card picked under on … ▾.",
+    "Each: id, title (the menu's line), setup (what is changed: the banner), watch (the opening card), target (the region the card points at),",
+    "agents (1-64), otherClient (requests another client keeps in flight while the agents run), longPromptTokens (one request from another client, sent first),",
+    "and changes to the simulated server: kvCapacityTokens, prefixCaching, maxBatchedTokens, maxNumSeqs.",
+    "A scenario turns Narrate on, so the usual cards explain what happens next. Keys starting with _ are comments; a test parses this file."
+  ],
+  "scenarios": [
+    {
+      "id": "kv-pressure",
+      "title": "KV cache pressure and preemption",
+      "setup": "the KV cache cut to 6,000 tokens; 16 agents need about three times that.",
+      "watch": "The KV meter climbs to 100%. New requests wait in the queue, and when a running request needs a block that isn't there, vLLM preempts one: it frees its blocks and recomputes it later. Watch the preemption count and the TTFT.",
+      "target": "TourKvMeter",
+      "agents": 16,
+      "kvCapacityTokens": 6000
+    },
+    {
+      "id": "no-prefix-cache",
+      "title": "Prefix caching off",
+      "setup": "prefix caching turned off; every agent still sends the same long system prompt.",
+      "watch": "Every request prefills its whole prompt again, so the hit rate stays at 0%, the queue grows while 16 prompts are prefilled, and the KV cache holds 16 copies of one prompt. Compare TTFT with a normal Simulated run of 16 agents.",
+      "target": "TourCardPrefix",
+      "agents": 16,
+      "prefixCaching": false
+    },
+    {
+      "id": "long-prompt",
+      "title": "One long prompt holds up everyone's first token",
+      "setup": "another client sends one 12,000-token prompt just before your 4 agents start.",
+      "watch": "With chunked prefill, the long prompt is prefilled one budget per step (2,048 tokens on the 3070, 8,192 on an H100), and it uses the whole budget of each step until it's done. Your agents' prompts wait behind it: their first tokens come late, though their decode is fast once they start. On a big card the long prompt takes only tens of milliseconds, so the delay nearly vanishes: compare the 3070 with an H100 under on … ▾.",
+      "target": "TourQueue",
+      "agents": 4,
+      "longPromptTokens": 12000
+    },
+    {
+      "id": "burst",
+      "title": "A burst of 64 requests",
+      "setup": "your 16 agents and 48 one-shot requests from another client, all at once.",
+      "watch": "The step's token budget (2,048 on the 3070) can prefill only a few prompts at a time, so a queue forms and the later requests wait seconds for a first token. On the 3070 the KV cache fills too. Pick a bigger card under on … ▾ and run it again: a faster card with a larger budget (8,192 on an H100) clears the same burst far sooner.",
+      "target": "TourQueue",
+      "agents": 16,
+      "burstRequests": 48
+    }
+  ]
+}

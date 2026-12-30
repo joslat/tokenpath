@@ -221,3 +221,374 @@ Found by using the app, after round 8: Observe with a live vLLM server, and the 
 | U-1 | high | Replay ▾ opened an empty menu, so no session could be replayed. The menu was filled in its Opening event, after it had already taken its (empty) list. | Each click builds a new menu with the sessions there are now, then opens it. Test added: a mouse click lists the sample and the recording, and picking one starts its replay. |
 | U-2 | high | With Narrate on in Live, narration cards were placed over the control row and covered ● Record, Replay ▾ and Narrate, so those buttons couldn't be clicked. In Simulated the row wraps differently, which is why earlier tests missed it. | Narration cards stay below the control row and the Road to Live strip, and jump out of that space at once when the row grows. Test added at four window sizes: no card covers a button of either. |
 | U-3 | high | The header's Tour button did nothing on Windows. The header is the window's title bar (it drags the window), and the button wasn't marked as a button inside it, so Windows took the click as the start of a drag. The status chips were marked; Tour, added later, wasn't. Headless test windows have no title bar, so click tests passed. | Tour is marked like the chips. Test added: every button in the title bar is marked clickable (it fails without the fix). |
+
+## Leftovers fixed on the improvements branch
+
+The low items left for later in rounds 5 to 7, from the [roadmap](roadmap.md#5-review-leftovers), and two bugs found while
+building GPU profiles.
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R6-7 | low | One replay test failed about 1 run in 5. The session file stores times to the microsecond, so a replayed duration can be off by up to 1 µs, and the test allowed exactly 1 µs: floating-point noise tipped it over. | The comparison allows 2 µs (`FileRounding`, with the reason). 25 runs of the replay tests passed. |
+| R6-8 | low | No test for a walkthrough stopped and restarted mid-move. | Test added: the restarted tour shows stop 1, the old move doesn't land, and Next works. |
+| R5-6 | low | The scrub missed a name glued to other letters ("alicia_dev"). | The re-check now stops the run on a known name of 5 letters or more inside a longer word, rather than guessing a replacement. Test added; the real runs still pass. |
+| R5-8 | low | During a tour, a focused vertical list (the sidebar, after a click) kept Left and Right too. | A vertical list keeps only Up and Down. Test added: with the sidebar focused, Right moves the tour. |
+| R7-3 | low | Setup rows were cut off in a narrow window. | Title and summary sit in a wrap panel: a long summary moves under the title. Test added at 900 px. |
+| R7-4 | low | Home and End didn't scroll the pages. | They scroll the page's own scroller when nothing focused uses them; a text box keeps them. Test added. |
+| R7-5 | low | `--observe replay:0` played the whole replay before failing. | Cards are counted from 1: `replay:0` is refused at once. Test added. |
+| G-1 | medium | A text box raises "text changed" later, on the dispatcher, even for the text it was built with. A card picked between building a lab page and showing it saved the old card's bus width as the user's own. | A box saves only a real change. Test added. |
+| G-2 | medium | A lab page detached from the window (you'd gone to Setup) missed the card change, and showed the old card's values when you came back. | The values card catches up each time the page is shown. Test added. |
+
+| CI-1 | low | The first CI run failed one test: a narrated replay showed "A request goes down the stack" instead of "A run starts". The replay reset its narration after starting the player's thread, so on a slow runner the thread applied the recorded run's start first, and the narrator took it as already seen. The same test had failed once locally under load. | `SessionPlayer.Begin` takes a callback that runs after the hub is cleared and before the first event plays; Observe resets its narrators there. Test added (it fails with the old order). |
+
+Still open: Back can't return to a tour's own page after a stop that opens another page (no shipped tour has one).
+
+## Review of the improvements branch
+
+A fresh review of the six commits after the roadmap (AIPerf dashboards, energy, CI, GPU profiles, leftovers, live
+AIPerf). It found 0 high, 3 medium and 5 low, all fixed. It also checked all 25 card files against NVIDIA's published
+specs, and found them right.
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| I-1 | medium | Labs 7 and 8 serve from Dynamo's mocker, with no GPU, but their benchmarks recorded GPU readings: the report would price simulated runs from the desktop GPU's idle power. | They keep `--no-gpu-telemetry`, as Lab 9 does (`bench(..., gpu=False)`). Test added: mock labs record no readings; Labs 2–5 do. |
+| I-2 | medium | A card picked "to plan for" fed commands that measure the real card: Lab 5 multiplied the 3070's memory clock by a 4090's bus width. | The pick means "the card in this PC", for when Setup got it wrong. Setup warns when the picked card's memory doesn't match the card it found, and so does each value it fills. Test added. |
+| I-3 | medium | The live page waited 90 s from the start of the step, so steps that start vLLM first (Lab 2's `eager` and `q4`) never opened it. | It waits as long as the run lasts. |
+| I-4 | low | Each step had its own live switch but one saved value. | One switch per lab: changing one changes them all. Test added. |
+| I-5 | low | A port marker split across two output chunks would be misread. | `AiperfLive.MarkerReader` holds back a partial marker until its line is complete. Test added at four cut points. |
+| I-6 | low | After Stop, the dashboard could still open the browser; a timeout could overwrite another lab's starting dashboard with Failed. | Stop bumps the dashboard's generation; the timeout sets Failed only if no other dashboard started meanwhile. |
+| I-7 | low | A running dashboard didn't include runs finished after it started. | The bar says so, and Open starts it again over all the runs. Test added. |
+| I-8 | low | Docs and Setup told users with an unknown card to set both values in Lab 2, but Lab 5 has its own bus width. | They name Lab 5's bus width too. |
+
+Round 2 checked those fixes: all eight hold, with no medium or high left. It found four lows, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| I-9 | low | stdout and stderr were both fed to one marker reader, from two threads. | Only stdout, where the marker is printed, goes through the reader. |
+| I-10 | low | A second click on a stale dashboard while the old one stopped could start an `aiperf plot` nobody tracked. | One start at a time: the button is disabled, and reads "Restarting…", until the old one has stopped. |
+| I-11 | low | Setup and the README suggested picking "a GDDR6 RTX 4070", which no card file describes. | The pick is for a card nvidia-smi can't see or found wrongly; a version the files don't describe needs its values typed. |
+| I-12 | low | A link to "4 · The report" used GitHub's anchor, which MkDocs spells differently. | The heading has an explicit anchor that both use. |
+
+### Review of the simulated cards
+
+A fresh review of the simulated data-center cards confirmed every card number (A100, L40S, H100, H200, B200 and
+the 3070's power and BF16), and found 2 medium and 6 low, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| S-1 | medium | The card quoting the bandwidth fired at 5% KV, which a data-center card never reaches; where it fired, it said bandwidth sets the pace, though on an H100 the fixed cost is 71% of a step. | "Memory sets the pace" fires while decoding when reading the weights is most of a step (`floor_share >= 50`); a new card, "The fixed cost sets the pace", fires when it isn't. The one-user card names both costs. A test checks each card gets the right one. |
+| S-2 | medium | Live read this PC's bandwidth once, when Observe opened, so a card Setup found later never counted. | Live asks for it on every narration tick. A test changes the card mid-run against a fake server. |
+| S-3 | low | The `sim@card` snapshot could pick the card while the first Connect was still running, and silently show the 3070. | `PickGpu` says whether it started; the snapshot retries and fails when the card didn't load. |
+| S-4 | low | A 0.6B model on an H100 drew 595 W, the 3070's curve scaled to 700 W. | The load share scales with how much of a step reads memory, relative to the 3070: about 250 W. |
+| S-5 | low | A desktop card would get vLLM's 90% of memory, unlike the labs' free-memory rule behind the 3070's 20,000 tokens. | Desktop cards start from the 3070's measured KV cache, plus 90% of every GiB beyond 8. |
+| S-6 | low | Setup's "card in this PC" picker listed data-center cards. | They're left out (one picked earlier stays). |
+| S-7 | low | The imaginary card's tooltip said "imaginary" twice and its label hard-coded 16 TB/s. | Once, and derived from b200.json. |
+| S-8 | low | `PickGpu`'s comment said running agents stop; it returns instead. | The comment says what it does. |
+
+### Review of scenarios and assist mode (round 2)
+
+The same reviewer verified the card fixes on a clean copy (344 tests passed) and reviewed the scenarios and assist
+mode, with probe runs in the simulator. It confirmed the scenarios' claims (the long prompt takes the whole budget of
+each step; 16 agents need 3.6 times the 6,000-token cache; caching off means 0% hits) and that slow time keeps every
+duration in simulated seconds. 3 medium, 6 low and 1 nit, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| A-1 | medium | The pace cards needed a running request at the moment of the poll, which a fast card rarely has: a 16-agent B200 run showed no pace card at all. | They fire when the last window decoded tokens. A test feeds windows with nothing running at the poll. |
+| A-2 | medium | Assist blamed the token budget for most queues in the KV pressure scenario, even when nothing was prefilling: a 1,200-token prompt can't start in a cache only 75% full. | The budget is named only while prompts are being prefilled; otherwise the line says a request needs free blocks for its whole prompt. |
+| A-3 | medium | The burst scenario kept 48 requests in flight for the whole run (a closed loop), so a faster card got more traffic, not a shorter burst. | `burstRequests`: 48 one-shot requests, sent once. A test counts them. |
+| A-4 | low | Run agents and Other client stayed enabled while the scenario's card was read; clicking Run then skipped the scenario's traffic, and its end turned off the user's own other client. | Both wait during the lead; the scenario restores the other client it found; the traffic call says whether it started. |
+| A-5 | low | A preemption stayed "now" for 3 simulated seconds: most of a burst run's lines. | 0.75 s (the 2.5 s hold still lets it be read). |
+| A-6 | low | The prefill rate counted prompt tokens found in the cache. | It counts the computed ones only (× (1 − hit rate)). |
+| A-7 | low | Assist's decode lines left out the fixed cost, contradicting the fixed-cost card on big cards. | They name it. |
+| A-8 | low | The long prompt's delay is a small-card effect (842 ms on the 3070, 41 ms on an H100). | The scenario's card says so and suggests comparing. |
+| A-9 | low | The Other client button said "off" while a scenario's other client ran. | It names the scenario's. |
+| A-10 | nit | A desktop card under 8 GB got the 3070's whole cache. | It loses the difference. |
+
+### Review round 3: the round-2 fixes and the lab planner
+
+The reviewer confirmed the pace cards now fire on the H100, the B200 and the imaginary card in real runs, and that
+the burst sends exactly 48 requests. It found the planner sound: the KV estimates, Lab 3's proportions (an LRU
+simulation gives 28–29% hits on every tier, as on 8 GB), the bigger models fitting beside Windows, and plan values
+never being saved as the user's own. 1 medium (A-2 again) and 6 low, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R3-1 | medium | Assist still guessed why requests wait from counters that lag: prompt tokens are credited when a prefill ends. | The simulator reports why the first waiting request can't start (token budget, free blocks, sequence limit, a preemption) and whether the step prefilled; Assist uses that. For a real server, whose metrics don't say, the line names both causes. A scenario test checks the reasons. |
+| R3-2 | low | Lab 3's report read today's prefix pool, not the one step 4 ran with. | Runs keep the parameter values they ran with; reports read those. |
+| R3-3 | low | Lab 5's station 8 prompt hard-coded the 1–64 sweep. | It uses `{{levels}}`, and station prompts show current values. |
+| R3-4 | low | Lab 3's sentence said "on my RTX 3070" on every card. | `{=gpu}` names the card. |
+| R3-5 | low | Lab 2's ideas mentioned only the weights; Qwen3-4B and 8B take 144 KiB of KV per token. | The ideas say so. |
+| R3-6 | low | A bigger model kept after switching to a smaller card had no warning. | The value's line says it came from an idea for bigger cards and may not fit. |
+| R3-7 | nit | Overlapping tier labels, a stale path in a comment, "the knee lies past 64" stated as fact. | "16 GB-class" labels, the path fixed, "can lie". |
+
+### Review round 4: the round-3 fixes, the Calculator's card list, sharing a card's result
+
+The reviewer confirmed the round-3 fixes in real runs at ¼× speed: the long prompt showed the token-budget line, and
+KV pressure showed the free-blocks line every time. 4 medium and 7 low, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R4-1 | medium | The "idea for bigger cards" warning fired on the card's own idea (the 8B on a 24 GB card). | No warning when a tier the card belongs to offers the value too. |
+| R4-2 | medium | A card result could carry a path (a model served from `~/models/...`) or a free-form engine (a wheel path, a URL with a token). | Models must be `org/name` ids and the engine a pinned `vllm==X.Y.Z`, read from what the install printed. The table script checks the same. |
+| R4-3 | medium | A card picked by hand put its name and bandwidth on another card's numbers. | The result names the card step 1 read, and is refused when the bandwidth used isn't that card's (unless typed by hand). |
+| R4-4 | medium | The Calculator dropped card files that shared memory and bandwidth with each other (4070, 4070 Super, 4070 Ti). | Card files are compared only with the catalog's own entries, and compute counts too. |
+| R4-5 | low | A request that arrived mid-step had no wait reason. | "It just arrived: the scheduler looks at the queue when the step ends." |
+| R4-6 | low | A replay of a simulated session said "the server's metrics don't say which". | "This recording didn't keep which." |
+| R4-7 | low | The result's date and engine were read when saving, not when the runs happened. | The first run's date; the engine its install printed. |
+| R4-8 | low | The app and the table script checked different things; a text number crashed the script. | The same rules in both, as messages. |
+| R4-9 | low | Two messages blamed the wrong cause (a negative intercept, a missing step 1). | They name the cause. |
+| R4-10 | low | Saving the same card on the same day replaced the file silently. | The status says it replaced it. |
+| R4-11 | low | The script rewrote the README with LF on a Windows checkout; a test wrote into the repo's own `community/results`. | Line endings kept; the test saves into a temp folder. |
+
+### Review round 5: the round-4 fixes, AIPerf beside the server
+
+The reviewer confirmed the round-4 fixes, then ran a real AIPerf 0.15 against Lab 1's mock server and read its live API
+from Windows, warmup and a two-level sweep included. 1 high, 2 medium and 5 low; all but one low fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R5-1 | high | The comparison started during AIPerf's warmup. The server counted the warmup's requests, AIPerf didn't, so the token gap read +150–200 % and the "Someone else is here" card blamed another client that wasn't there. The progress shown was the warmup's. | AIPerf's phase is read from `/api/progress`. While it warms up the client layer says *warming up (not counted)* and there is no comparison; it starts on the first reading in the profiling phase, on both sides. |
+| R5-2 | medium | AIPerf counts a request's tokens when it ends; the server's tokens/s came from `generation_tokens_total`, which grows token by token. A closed loop finishes in waves, so the gap swung 0–94 % with AIPerf alone and the share card fired. | The server's side counts the tokens of finished requests too, from vLLM's `request_generation_tokens` histogram (now in the simulator and in recordings). Servers without it fall back to the count. The share card and the panel also wait for two rounds of requests. |
+| R5-3 | medium | The "Two clocks" TTFT card fired in Simulated, blaming the network the simulator doesn't have, after too few requests for the two means to cover the same ones. | Off in Simulated, and only after two rounds (requests finished ÷ concurrency ≥ 2). |
+| R5-4 | low | With two AIPerf runs, the lowest port won even when it benchmarked another server. | The run whose model matches the server's is read first. |
+| R5-5 | low | Matching names by their last part took `meta/llama-3.1-8b-instruct` for `meta-llama/Llama-3.1-8B-Instruct`. | Last parts are compared only when one side is a bare name or a local path. |
+| R5-6 | low | The run and its starting point were two separate fields, read and written from three threads. | One lock around both. |
+| R5-7 | low | A recording scrubbed AIPerf's model as text and the server's as a model, so a model served from a folder didn't match in a replay. | Both scrubbed as a model. |
+| R5-8 | low | The roadmap called queueing one of the client–server gaps; the server's own TTFT already includes its queue. | It names the network, HTTP and the API server's work. |
+| R5-9 | low (open) | A recording started mid-run doesn't keep where the live comparison started, so its replay compares from the recording's start. | The panel says how many seconds it covers. |
+
+### Review round 6: the round-5 fixes, against a real AIPerf
+
+The reviewer ran a real AIPerf 0.15 sweep (concurrency 2 and 8, a 16-request warmup) against a copy of Lab 1's mock
+that also serves vLLM's metrics, with Observe in Live, and the simulator's AIPerf-like client alone for about 75 s.
+The warmup fix and the simulator held. 1 high, 1 medium and 2 low, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R6-1 | high | The comparison started at Observe's first poll in the profiling phase, 1–2 s in. The server had already counted the first wave's TTFTs, all sent at once and the slowest; AIPerf counted them later, when they ended. So only AIPerf's side had them: a 6.7 ms "outside the engine" for a real 1.3 ms. | Observe keeps about two minutes of the server's readings. The server's side starts at the reading just before AIPerf's profiling began (from `/api/progress`'s timestamps), AIPerf's from zero, so the first wave counts on both. |
+| R6-2 | medium | AIPerf's numbers lag by up to its stats interval (5 s with Watch live), the server's by under a second, so right after a wave the token gap jumped (+100 % at 3 s, +33 % at 6 s) and the share card could fire with AIPerf alone. The panel named a cause before two rounds. | The server's side is read at the moment AIPerf's numbers describe. The share card and line need the gap to hold over AIPerf's last three readings, and the panel says nothing about causes before two rounds. |
+| R6-3 | low | When `/api/progress` failed on the poll where the phase flipped, the warmup's start was kept. | A missing answer keeps the run's last known phase; an AIPerf that never reports one counts as profiling once it has counted a request. |
+| R6-4 | low | A request-rate run's "round" was one request. | Its round is the requests in flight. |
+
+### Review round 7: AIPerf's timing at the labs' stats interval
+
+The reviewer repeated the live check at `--stats-interval 1` and at 5, the interval the labs' Watch live switch uses.
+The round-6 fixes held at 1 and failed at 5. 2 high, 1 medium and 1 low, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R7-1 | high | The age of AIPerf's numbers came from its progress, which updates every 2 s; its metrics update every 5 s. Observe read the server later than the client's numbers: token gaps of +54 % to +120 %, and a false 3–4 ms TTFT card. | The progress' timestamps only find the phase start. AIPerf's numbers are timed by when they last changed: half a poll before the poll that saw them change, and the same moment while they stay the same. |
+| R7-2 | high | At stats-interval 1 the first poll in profiling had no progress timestamp yet, so the start was never aligned and the first-wave bias stayed (18.6 ms at one round). | A start taken without the timing is taken again, aligned, at the first reading that has it. |
+| R7-3 | medium | The held gap compared times for exact equality, and two polls of the same numbers had slightly different times, so one reading filled two of the three slots. | Readings are keyed by the numbers they show: polls of the same numbers are one reading. |
+| R7-4 | low | A WSL clock ahead of Windows by over 0.5 s lost the timing; one behind by up to 15 s moved the start earlier. | The smallest lag of the run estimates the clocks' offset, which is taken off. |
+
+### Review round 8: clean at both stats intervals
+
+The reviewer repeated the live check at `--stats-interval 5` and 1. With AIPerf alone the token gap stayed within
+10 % from the first readings and settled within ±3 %; the TTFT card and the share card never fired; the start was
+aligned at both levels. Nothing medium or high. The four lows were fixed anyway:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R8-1 | low | The first wave's one-off TTFT (about 18 ms at concurrency 8) only stayed off the TTFT card because of its 10 s gate; a slow model could reach two rounds with the bias still in. | TTFT is compared from the second round on, on both sides; the card and the panel's TTFT line wait until it is. |
+| R8-2 | low | A clock offset under 3 s between Ubuntu and Windows went uncorrected. | AIPerf's progress is timed by when its timestamp changes between Observe's polls: no clocks are compared. |
+| R8-3 | low | Sessions recorded before the progress' age was renamed lost it. | "age" is read when "page" is missing. |
+| R8-4 | low | Joining a run mid-way paired AIPerf's numbers of unknown age with the server as it was. | A start taken from counts Observe hasn't seen change is taken again at the first change. |
+
+### Review round 9: the imaginary-card designer
+
+The reviewer ran designed cards in Simulated and the designer at 1280×800 and 1920×1080. One user's step matched the
+prediction within 3.5 %, the starting values matched each card, and the flyout fit. 1 medium and 7 low, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R9-1 | medium | An arrow key moved a log slider by ×2.7, so an H100's 3,350 GB/s couldn't be set from the keyboard; Esc didn't close the panel. | Arrow keys move a fiftieth of the range (×1.11 for bandwidth), Page keys a tenth; Esc closes it. |
+| R9-2 | low | The one-user prediction left out the user's own KV read (+29 % at 4,000 tokens on a 3070-like card). | It uses the simulator's own step formula at an agent's average 2,400-token context, and counts KV in the share of the step spent reading memory. |
+| R9-3 | low | The TTFT line ignored that a long prompt is prefilled in chunks, each paying the fixed cost and a weight read (about 2× low at 5,000 TFLOPS). | It counts the chunks. |
+| R9-4 | low | The KV line ignored vLLM's 256-sequence limit. | It says when the batch limit binds first. |
+| R9-5 | low | A card designed from the 3070's numbers got twice the measured 3070's KV cache, unexplained. | The line says the cache is sized as on a server, beside the measured 3070's 20,000. |
+| R9-6 | low | Power was inherited from the starting card without saying so. | A line says so, and that energy per token on a made-up card is a guess. |
+| R9-7 | low | The card button's label wrapped the header at 1280×800. | An imaginary card shows as "Imaginary (4.5 TB/s)". |
+| R9-8 | low | A pick while agents ran was dropped silently; the session list didn't name the simulated card. | The panel stays open and says to stop the agents first; simulated sessions name their card. |
+
+Round 10 checked the fixes with real keyboard input (arrow, Page, Home/End, Tab and Esc inside the flyout) and compared
+the predictions with the simulator on three cards: one user's ITL within 1 % and a 4,000-token TTFT within 7 %. No
+medium or high findings. Its three lows are fixed: the card button reads "on Imaginary ▾" with the card's full name in
+its tooltip (it still added a header row at 1280×800), an imaginary card's sessions show its bandwidth so two of them
+can be told apart, and the engine now times its steps with the same `SimSpec.StepSeconds` the designer predicts with.
+
+### Review round 11: pricing a whole sweep
+
+The reviewer probed the pick with ties, a knee, non-power-of-two levels, Lab 8's sweeps (no GPU readings, so hidden)
+and the markdown, and checked the arithmetic. 2 medium and 5 low, all fixed:
+
+| # | Sev | Finding | Resolution |
+|---|---|---|---|
+| R11-1 | medium | Every lab was judged at p95, but Lab 5's knee, curve panel and report use p50, so its report could name two different levels. | A lab with a curve panel (Lab 5) is judged at p50, Lab 2 at p95; the text names the percentile. |
+| R11-2 | medium | A cloud price of 0 made every level cost 0.00 and picked 1 user. | A price of 0 or less means no cloud price: electricity decides. |
+| R11-3 | low | A level with failed requests vanished, and the text could say "sweep further" past it. | It's kept, marked on the chart, named in the text ("16 users had 7 failed requests: it doesn't count"), and never picked. |
+| R11-4 | low | "Cheaper than one user" when the sweep didn't start at one user. | It names the first level swept. |
+| R11-5 | low | "1 users" on the line label and the button. | Fixed. |
+| R11-6 | low | Long target labels ("ITL target 20 ms") were pushed inside the plot, under the curve. | The right margin grows to the longest label, up to a third of the chart. |
+| R11-7 | low | Only tooltips showed which levels miss a target. | They're marked in a second series, "misses a target". |
+
+Round 12 confirmed each fix on Lab 2's and Lab 5's real report paths and at report widths from 640 to 1,010 px. No
+medium or high findings. Its two lows are fixed: a level where every request failed (no throughput, no energy) is
+still named instead of vanishing, and the cost chart's legend and title are shorter so they don't overlap on a narrow
+chart. It couldn't reproduce the replay test's one failure; the C: drive had been full, so the test now reports how
+long it waited, the files it found and the free disk space.
+
+Round 13 checked the simulated cards' scheduler limits against vLLM 0.19.1's own rule (`get_batch_defaults`: 70 GiB of
+device memory and not an A100 gives 1,024 sequences and 8,192 tokens a step) and ran the long-prompt and burst
+scenarios on an H100: the delay nearly vanishes and the burst clears in about 0.1 s, as their texts say. No medium or
+high findings. Its two lows are fixed: the designer rounds memory to whole GB, as its label does, so two cards that
+both read "70 GB" get the same limits; and the sweep chart's axis follows the first level without errors.
+
+The FP8 KV cache experiment for the next lab also turned up two vLLM 0.19.1 limits on an RTX 3070: FP8 weights
+quantized at load time (`--quantization fp8`) load and run but produce garbage text, and an FP8 KV cache doesn't start
+(FlashInfer needs the CUDA compiler; Triton accepts only E4M3, which Ampere can't run).
+
+Round 14 reviewed the replay GIF export (roadmap item 13). Pillow decoded every frame of six noisy 1200×700 test
+frames exactly as the tests' own decoder did, including the LZW table resets and code-width edges; the palette is off
+by about one level on a real Observe frame. No medium or high findings. Its six lows are fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R14-1 | low | A page resized mid-GIF froze the GIF, though the note said it was saved. | The GIF keeps its first size; the resized scene is drawn top left on the background. |
+| R14-2 | low | Picking another session kept recording, under the first one's name. | The GIF stops when the replay on the page changes. |
+| R14-3 | low | ● GIF after the end saved a 1-frame still. | It plays the replay again from the start, then records. |
+| R14-4 | low | An encoder error (a full disk) showed only at Stop, up to 90 s later, and left a partial file. | The capture stops at once, says "Couldn't save the GIF", and deletes the file. |
+| R14-5 | low | Two GIFs started in the same second got the same name. | The second gets -2, the next -3. |
+| R14-6 | low | The docs said a clip is "a few hundred KB" (a busy 20 s clip is about 1.6 MB) and implied narration cards show. | Sizes corrected; the docs say cards aren't in the GIF and the 90 s cap includes pauses. |
+
+The GIF test also failed once: it checked the "GIF saved" note before the encoder had finished. The page now says
+"Saving the GIF…" until the file is written, and the test waits for that.
+
+Round 15 reviewed Compare two runs (roadmap item 13) on the sample session and on synthetic runs built to break each
+sentence. Two medium findings and seven lows, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R15-1 | medium | TTFT p50 mixed plan calls (a long prompt) with answer calls (a short one), so a change in the mix of calls looked like a change in speed. | TTFT is compared per step: one sentence for plan calls, one for answer calls, each at p50. |
+| R15-2 | medium | Some sentences were false or empty: "1× higher", "the same load" when the agent counts differed, and two runs on different cards compared without saying so. | Within 5% reads "about the same"; under 1.5× a percentage; from 1.5× a ratio. Different cards are named, and ITL says which card is faster per token. |
+| R15-3 | low | With nothing ever waiting, the Waiting chart's axis read 0 0 0 0. | Its axis goes up to at least 4. |
+| R15-4 | low | Failed calls didn't show anywhere. | A Failed column, and a sentence when either run has failures. |
+| R15-5 | low | A session with several batches of agents was compared as if it were one. | The table shows agents × batches; the run time adds up the batches; a sentence says so. |
+| R15-6 | low | With prefix caching off, the hit rate showed 0% and the text blamed the prompts. | The table says "off", and a sentence says caching was off in that run. |
+| R15-7 | low | The view read sessions on the UI thread, read the same file again on every change, and kept the old charts when a session couldn't be read. | Sessions load in the background and are cached by path; a stale load is ignored; the charts clear. |
+| R15-8 | low | The charts had no legend, and A and B differed only in colour. | A legend inside each chart; B is dashed (lines) or hollow (points). |
+| R15-9 | low | ITL divided by streamed chunks, not tokens, so a server that sends several tokens per chunk looked slow. | ITL uses the usage count when the server reports it. |
+
+Round 16 checked the round-15 fixes and Lab 10, structured output, running all four of its steps on the RTX 3070. All
+nine round-15 findings held, except one gap in the simulator (R16-10). One medium finding and eleven lows, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R16-1 | medium | Lab 10 ranked xgrammar against llguidance per token on noise: the review's run came out the other way round (+1.2%/+2.7% against +1.0%/+1.5%). | Both are described as 1 to 3% of ITL, too close to tell apart in 20–24 requests. The text compares what clearly differs: a new schema's compile and the first request. |
+| R16-2 | low | The 0.6B's new-schema cost was put down to its shorter step. Both models share Qwen3's tokenizer, which the grammar is compiled against. | The compile and the first request are described as about the same as with the 1.7B. |
+| R16-3 | low | The first-ever structured request's seconds were put down to the vocabulary, without evidence. | Described as one-time work cached on disk. |
+| R16-4 | low | A hint said a GPU step takes about 5 ms; the 1.7B's takes 9. | About 9 ms. |
+| R16-5 | low | The per-kind table counted out of 20 at one user and 24 at eight, without saying so. | Its sub-line gives both denominators and why. |
+| R16-6 | low | ITL divided by tokens − 1 when a stop token, which streams no text, was counted: about 1.5% low. | One gap fewer when the answer ends with a stop token. |
+| R16-7 | low | Answers with a fresh schema were checked against the base schema, which forbids the extra field the fresh one allows. | Each answer is checked against the schema it was sent. |
+| R16-8 | low | The check step cached only the main model, though the optional step's message says it downloads anything missing. | It caches the smaller model too. |
+| R16-9 | low | A change of −0.4 printed as "-0". | The script and the reports print 0 without a sign. |
+| R16-10 | low | In the simulator's prefix-caching-off scenario the comparison read 0% hits, not "off": the simulator counted lookups that vLLM doesn't make without a cache. | No lookups are counted when caching is off; the scenario test checks it. |
+| R16-11 | low | "They have no first token" was wrong for a call that failed mid-answer. | "Calls that failed before their first token are left out of the times above." |
+| R16-12 | low | "Decode speed barely moved" used ±15%, beside a sentence saying 12% higher. | The same 5% as "about the same", with a test either side. |
+
+The flaky replay test didn't fail in 20 runs, alone or beside the other suites.
+
+Round 17 checked the memory-budget change, the round-16 fixes, Lab 11 (long context) and the prefill corrections in
+Observe and the Calculator. It reran Lab 11's main step on the RTX 3070 and reproduced its numbers within 1–2%
+(1,874 ms at 15,000 tokens, attention 41%, a 327 ms pause), and checked every model's head count. All twelve round-16
+fixes held. Two medium findings and seven lows, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R17-1 | medium | When CUDA couldn't start but nvidia-smi worked, every step that starts vLLM ended silently: under `set -e`, the failed probe stopped the step before the promised fallback to nvidia-smi, and before vLLM could say what was wrong. | `\|\| true` after the probe; the content check requires it. Tested with CUDA hidden: the step prints "unknown MiB says CUDA", budgets from nvidia-smi and starts vLLM. A new bubble says CUDA couldn't be read. |
+| R17-2 | medium | With a lower max model length, the client shortens the long prompt, but Lab 11's report still called it a 15,000-token prompt, in the tile, the table and the say-it sentence, and left the 15,000 row empty. | The client prints the length it used and the long prompt's TTFT under a fixed key; the report labels both with the measured length. A bubble says when the prompt was shortened. A test covers a 7,192-token prompt. |
+| R17-3 | low | The no-chunking text said one piece was faster because every chunk reads the weights again. At 4,096 tokens two chunks cost only 5 ms more than one, and the difference sits in the fit's squared part. | The text says so: each chunk's attention reads back the chunks before it. The 512-token text no longer adds up weight reads either. |
+| R17-4 | low | "8 steps, one per 2,048-token chunk": the slow-step count includes any slow step, and came out 9 in some runs. | "About one step per 2,048-token chunk (8 here)". |
+| R17-5 | low | The cannot-conclude list blamed `--max-num-partial-prefills`, which vLLM 0.19's V1 scheduler doesn't read. | A long prompt's chunk takes the whole step budget, so a second waits; `--long-prefill-token-threshold` caps one prompt's share. |
+| R17-6 | low | The texts put the whole gap between the two free-memory readings down to WSL; about 150 MiB of it is the probe's own CUDA context. | The comment, the annotation and the bubble say both. |
+| R17-7 | low | Nits: "vLLM's log below" (it's above), "Ubuntu's own Python" (it's the lab venv's, in Labs 5, 10, 11 and 12), "the same +4.3 ms as the 1.7B" (4.1), vLLM's warning when chunking is off had no bubble, and recall r3 sent learners to Lab 8 for disaggregation (Lab 6 compares it). | All corrected; the warning has a bubble. |
+| R17-8 | low | The Calculator's 59% matched Lab 11 partly by luck: for the 1.7B it gives 34% against the measured 43%. | Called an estimate wherever it's quoted, with both models' numbers; the test pins both as the formula's values. |
+| R17-9 | low | Simulated TTFT came out about 8 ms below Lab 11's for short prompts: the simulator had no time outside the engine. | A request spends 8 ms in the HTTP request and the API server before the scheduler sees it, not counted as waiting; the TTFT test no longer adds it by hand. |
+
+Round 18 checked the round-17 fixes: the memory probe under `set -euo pipefail` (normal, CUDA hidden, vLLM's venv
+missing), Lab 11's report for a shortened prompt on a real run (7,192 tokens), and the simulator's 8 ms before the
+scheduler (aborts during it, 64 arrivals in one step, a request too big for the KV cache). All nine held. No medium
+or high findings; four lows and four nits, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R18-1 | low | Lab 11 said each chunk's attention reads back the keys and values of the chunks before it, "which one pass doesn't need". vLLM's FLASH_ATTN backend reads the KV cache for every prefill, one pass too; the runs show only that attention costs more in chunks. | The texts state the measurement, not a mechanism. |
+| R18-2 | low | In the simulator, a request past its 8 ms didn't count as waiting until the step running then ended: during a long prefill step, the Waiting chart and Assist under-reported. | It joins the queue at its time, step or no step; a test checks it during a 12,000-token prefill. |
+| R18-3 | low | In Lab 2's quantized step, the memory probe's `2>/dev/null` chip showed the text for the offline download attempt, which shares the chip. | One text covers both uses. |
+| R18-4 | low | Lab 11's prediction labels said "a 15,000-token prompt" beside values measured on a shortened one. | "The long prompt, N tokens asked for". |
+| R18-5 | nit | The CUDA-unknown bubble said PyTorch couldn't open the GPU, also when vLLM's venv is missing; the budget bubble said "the smaller reading" with only one; a Sizing comment blamed slow attention kernels; narration's TTFT card left out the trip to the server. | Each says what it measures. |
+
+Observe's stories (recorded scenarios) were built after round 18. Recording them found a test bug: the AIPerf
+narration test connected without naming a mode, so with a vLLM listening on port 8000 it went Live and its simulated
+AIPerf never started. It names Simulated now.
+
+Round 19 checked the stories and the round-18 fixes. It recomputed every number on the cards from the recordings, checked
+the scheduler claims against vLLM 0.19.1's code, reproduced both runs on the GPU, and probed the replay's lifecycle.
+One medium finding and five lows, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R19-1 | medium | The stories' headline numbers included the GPU waking up: the recording left it idle before the long prompt, an idle RTX 3070 drops its clocks after about 2 s (to 270–405 MHz, 210 MHz in deep idle), and the long prefill ran while they came back. 807 ms to the agents' first token was 523–548 ms on a busy GPU; "1.58 s instead of 1.45 s" was mostly the same effect. | The recording test runs the agents and one long prompt first, so the recorded one starts on a busy GPU. Both stories were recorded again (528 ms; 263 ms with the cap; 1.17 s against 1.21 s) and their cards rewritten. A test recomputes the cards' numbers from the recordings. |
+| R19-2 | low | A story whose card id clashed with a usual card failed only after the page had been torn down. | The story's cards are combined with the usual ones before anything stops; a test covers the clash. |
+| R19-3 | low | One story file that couldn't be read hid every story. | Each file is read on its own; a test locks one. |
+| R19-4 | low | The cap's card said a prompt longer than 1,024 tokens gets at most 1,024 a step. vLLM counts the tokens still to compute after prefix-cache hits: the agents' 2,000-token prompts escape the cap because only a few tokens of each are left. | The card says so. |
+| R19-5 | low | The docs said the agents' tokens came 19–34 ms apart while the long prompt was prefilled; that is each call's average, and during the prefill they came about 100 ms apart. | The card shows the poll's spacing and gives the per-call averages as such. |
+| R19-6 | low | Two quick picks in Replay: the slower file to load won. A story beside your own recording narrated it without the menu saying so. | The later pick wins; such a recording is listed as a story. |
+
+Calibration, for later: a 2,200-token chat call spends about 45 ms outside vLLM's engine, where the simulator allows 8 ms.
+
+Round 20 checked the round-19 fixes. It reproduced both stories on the GPU (508–510 ms and 258–270 ms to the agents'
+first token, 1.16 s and 1.21 s for the long prompt's answer), recomputed every card's number, played the blocked card 29
+times from ¼× to 4×, and probed the replay races. No medium or high findings; four lows and a few nits, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R20-1 | low | Pressing Live or Simulated while a long recording loaded left Run agents greyed out: the overtaken replay returned quietly, and the page then acted as if it had started. | StartReplayAsync says whether it started; the page changes its buttons only then. A test overtakes a slow load. |
+| R20-2 | low | The cap's card said the agents' tokens go in the step after the one under way. vLLM schedules a step ahead, so they wait for that one too: about 212 ms in the engine, not 120. | The card says so. |
+| R20-3 | low | CONTRIBUTING gave a slow fresh vLLM as the reason to warm up, not the idle clocks: up to 1.5 s idle cost nothing, 2 s or more cost 180–310 ms. | It says to keep the GPU busy until the recorded run, and how to check. |
+| R20-4 | low | "About 0.8 s by Lab 11's fit" for the 0.6B, though Lab 11's fit is for the 1.7B. | "On its own, 12,000 tokens take about 0.83 s with this model on this card." |
+| R20-5 | nit | "Nothing ahead" for answer calls that went in two at a time; 99.5% printed as 100%; a mistyped flag ignored; the t=0 poll not marked as taken before the recording; a Connect landing between a replay's checks and its go-ahead lost; nothing tied the blocked card's 0.2 s to the run's start. | Each fixed; a test ties the card's time to the recording. |
+
+Left as they are: a bad file picked after a good one cancels the good one (the latest pick is the one wanted), and the
+recordings' first poll window carries the warm-up's last request (no card reads it).
+
+Round 21 reviewed the round-20 fixes and the card tensor rates with lab text that follows its models. It checked all 25
+card files against NVIDIA's whitepapers and spec pages, rendered Lab 2 on 8 to 32 GB cards with each plan idea, simulated
+GeForce cards in Observe, and found one medium and six lows, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R21-1 | medium | Clicking a command chip showed raw `{{model_big.weights_gb}}`: chip explanations (annotations and parameter help) never went through the page's prose. 21 chips in Lab 2. | One method builds what a chip shows, with its values filled in; a test explains every chip of every lab and fails without the fix. |
+| R21-2 | low | "Anything about a model you didn't run, such as the original lab's 8B" was false on a 24 GB card that ran the 8B. | "Anything about a model too big for your card". |
+| R21-3 | low | The download step said the files are about the weights' size; they hold the output matrix twice (1.50 and 4.06 GB). | "A bit more than … that vLLM will load". |
+| R21-4 | low | The roadmap counted 15 whitepaper cards and 9 derived (14 and 11), and the derived cards' sources said NVIDIA publishes no tensor rate, though Ada's and Blackwell's give a sparse "AI TOPS". | Counts fixed; "no dense tensor rate". |
+| R21-5 | low | CONTRIBUTING's "BF16 = 2 × FP32" rule holds for GeForce cards only (an RTX A6000 is 4×, an A100 16×). | It says so. |
+| R21-6 | low | Observe's own-card entry: the note described the data-center KV sizing, the label said "from Setup" for a picked card, and the menu was built once, so picking a card later left it stale. | An accurate note, "(your card)", and the menu follows card changes while Observe is open (tested in a window). |
+| R21-7 | low | An unlisted model read "? parameters in ? bits", and ids were case-sensitive. | Ids match in any case; an unlisted model's size and format come from its id. |
+| R21-8 | nit | "To your card's 448" without GB/s; the 1.7B's floor 7.6 ms where its 1.72B parameters give 7.7; 99.95% printed as 100.0%; the warm-up cost 150–310 ms, not 180–310; Surprise me picked GeForce cards at cloud prices and TP 8. | Each fixed; Surprise me keeps to data-center GPUs (tested). |
+
+Left as it is: the simulator's full-load power is 85% of the board's limit for any model, which overstates energy per
+token for a small model on a big card. The own-card note now says so.
+
+Round 22 checked the round-21 fixes. It diffed all 3,726 chip explanations before and after: 49 change, each a
+placeholder now filled in, including 28 older ones in Labs 4, 5, 7, 8 and 9 that the fix also cured. No medium or high
+findings; three lows and a few nits, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R22-1 | low | After the PC's card changed, Observe's card menu lost its ✓, or listed the card being simulated twice as "your card": the rebuilt list held new cards, and the menu compared them by reference. | Cards are matched by id; a card in use that the list no longer has is listed once, no longer "yours" (a flag, not part of its label). The window test checks the ✓. |
+| R22-2 | low | The download step said every model's files hold its output matrix twice; Qwen3's 8B and bigger don't tie it. | It says Qwen3 up to 4B. |
+| R22-3 | low | The 4-bit step said "(AWQ)" whatever model was set; ids with FP4, MXFP4 or w4a8 gave no bits, a BF16 "qat-int4-unquantized" checkpoint gave 4, and Llama 4's "17B-16E" gave its active size. | "N bits (the default is an AWQ build)"; the id rules handle each case, with tests. |
+| R22-4 | nit | "More than a 12 GB card has" (16.4 GB doesn't fit 16 GB either); the Surprise me test passed with no setups found; the own-card note didn't say the power rule overstates a small model's energy. | Each fixed. |

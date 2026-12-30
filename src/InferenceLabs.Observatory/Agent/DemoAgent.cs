@@ -38,7 +38,7 @@ public static class DemoAgent
 
             hub.ToolStarted(agent);
             var result = AgentScript.Analyse(AgentScript.CaseLog(agent), o.WeightsBytes, o.BandwidthBytesPerSecond);
-            if (o.ToolDelay > TimeSpan.Zero) await Task.Delay(o.ToolDelay, ct).ConfigureAwait(false);
+            if (o.ToolDelay > TimeSpan.Zero) await HubDelay(hub, o.ToolDelay, ct).ConfigureAwait(false);
             hub.ToolFinished(agent, result.ToString());
 
             await CallAsync(agent, AgentStep.Answer,
@@ -54,6 +54,17 @@ public static class DemoAgent
         {
             // An agent run reports its failure on its lane; it never takes the page down.
             hub.AgentFinished(agent, LaneStatus.Failed, Describe(e));
+        }
+    }
+
+    /// <summary>Wait in hub time, so the tool keeps its length in slow time (the hub clock may run slower than the wall's).</summary>
+    static async Task HubDelay(ObservatoryHub hub, TimeSpan delay, CancellationToken ct)
+    {
+        double until = hub.Now + delay.TotalSeconds;
+        while (hub.Now < until)
+        {
+            double left = (until - hub.Now) / Math.Max(hub.Clock.Rate, 0.05);
+            await Task.Delay(TimeSpan.FromSeconds(Math.Clamp(left, 0.005, 0.05)), ct).ConfigureAwait(false);
         }
     }
 

@@ -1,0 +1,19 @@
+{
+  "name": "B200",
+  "vendor": "nvidia",
+  "kind": "datacenter",
+  "arch": "Blackwell",
+  "computeCapability": "10.0",
+  "memoryGb": 180,
+  "memoryType": "HBM3e",
+  "busBits": 8192,
+  "memoryGbps": 7.8125,
+  "bandwidthGbs": 8000,
+  "powerW": 1000,
+  "bf16Tflops": 2250,
+  "match": [
+    "B200"
+  ],
+  "source": "NVIDIA's DGX B200 specifications: 1,440 GB and 64 TB/s across 8 GPUs, so 180 GB and 8 TB/s each; up to 1,000 W; BF16 2.25 PFLOPS dense (4.5 with sparsity)",
+  "notes": "Some partner guides list 7.7 TB/s per GPU."
+}

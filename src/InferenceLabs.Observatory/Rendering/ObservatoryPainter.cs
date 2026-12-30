@@ -173,7 +173,7 @@ public sealed class ObservatoryPainter : IDisposable
         string line1 = connecting
             ? $"Looking for a server at {server.Endpoint} · nothing is known about it yet"
             : sim
-            ? $"No server: a model of one replica · {server.Model} on an RTX 3070 · tokens, metrics and GPU numbers all come from the model"
+            ? $"No server: a model of one replica · {server.Model} on the simulated {SimulatedGpu(hub)}{(hub.Clock.Speed < 0.999 ? " · slow time, " + SpeedText(hub.Clock.Speed) : "")} · tokens, metrics and GPU numbers all come from the model"
             : $"{server.Kind}{(server.Version is null ? "" : " " + server.Version)} · {server.Model} · {server.Endpoint} · {server.MetricsStatus}";
         _t.DrawFit(c, line1, x, 18f, maxW, _fSmallBold, Palette.Ink);
         string line2 = connecting ? "Asking it for /v1/models: Live if it answers, otherwise the simulator." : server.Message;
@@ -717,6 +717,8 @@ public sealed class ObservatoryPainter : IDisposable
         bool compact = L.CompactPanels;
         _fill.Color = Palette.Panel;
         c.DrawRoundRect(r, 8, 8, _fill);
+        // While AIPerf benchmarks this server, the panel puts its view beside the server's.
+        if (s.Hub.Aiperf is { } ap && s.Hub.CompareAiperf() is { } cmp) { DrawClientVsServer(c, r, compact, ap, cmp); return; }
         double qp = 0, dec = 0, tool = 0;
         for (int i = 0; i < _laneCount; i++)
         {
@@ -776,6 +778,75 @@ public sealed class ObservatoryPainter : IDisposable
             : FirstFit(r.Width - 24, _fTiny, $"The tool wins only because its step is a fixed {pause} demo pause, standing in for a real tool call.",
                 $"The tool wins only because it is a fixed {pause} demo pause.");
         _t.DrawFit(c, insight, x, r.Top + 69, r.Width - 24, _fTiny, Palette.Dim);
+    }
+
+    /// <summary>"simulated AIPerf · concurrency 8 · 62 % · 356 tok/s · 2 errors": the run in one line.</summary>
+    static string AiperfLine(AiperfSnapshot ap)
+    {
+        var parts = new List<string> { ap.Name };
+        if (ap.Concurrency is int n) parts.Add(string.Create(Inv, $"concurrency {n}"));
+        else if (ap.RequestRate is double rate) parts.Add(string.Create(Inv, $"{rate:0.#} requests/s"));
+        if (!ap.Profiling) parts.Add("warming up (not counted)");
+        else if (ap.Percent is double p) parts.Add(string.Create(Inv, $"{p:0} %"));
+        if (ap.OutputTokensPerSecond is double t) parts.Add(string.Create(Inv, $"{t:#,0} tok/s"));
+        if (ap.Errors > 0) parts.Add(string.Create(Inv, $"{ap.Errors} error{(ap.Errors == 1 ? "" : "s")}"));
+        return string.Join(" · ", parts);
+    }
+
+    static string AiperfBrief(AiperfSnapshot ap) =>
+        ap.Name + (ap.Concurrency is int n ? string.Create(Inv, $" · c{n}") : "")
+        + (!ap.Profiling ? " · warmup" : ap.Percent is double p ? string.Create(Inv, $" · {p:0} %") : "");
+
+    /// <summary>
+    /// The same requests from both ends, since Observe found the run: AIPerf's TTFT, ITL, throughput and prompt length
+    /// beside the server's, and a line on the biggest difference and what causes it.
+    /// </summary>
+    void DrawClientVsServer(SKCanvas c, SKRect r, bool compact, AiperfSnapshot ap, AiperfComparison cmp)
+    {
+        float x = r.Left + 12, right = r.Right - 12, w = right - x, y = r.Top + (compact ? 14 : 16);
+        string since = cmp.Seconds >= 1 ? string.Create(Inv, $"last {cmp.Seconds:0} s") : "just found";
+        float sinceW = _t.Measure(since, _fTiny);
+        string title = FirstFit(w - sinceW - 10, _fSmallBold, $"Two views of the same requests: {ap.Name} (client) | server",
+            $"{ap.Name} (client) | server", "client | server");
+        _t.DrawFit(c, title, x, y, w - sinceW - 10, _fSmallBold, Palette.Ink);
+        _t.Draw(c, since, right, y, _fTiny, Palette.Dim, SKTextAlign.Right);
+
+        static string V(double? v, string fmt) => v is double d && double.IsFinite(d) ? d.ToString(fmt, Inv) : "–";
+        (string Label, string Value)[] cells =
+        [
+            ("TTFT mean", $"{V(cmp.ClientTtftMs, "0")} | {V(cmp.ServerTtftMs, "0")} ms"),
+            ("ITL mean", $"{V(cmp.ClientItlMs, "0.0")} | {V(cmp.ServerItlMs, "0.0")} ms"),
+            ("tokens/s out", $"{V(cmp.ClientTokensPerSecond, "#,0")} | {V(cmp.ServerTokensPerSecond, "#,0")}"),
+            ("prompt tokens", $"{V(cmp.ClientPromptTokens, "#,0")} | {V(cmp.ServerPromptTokens, "#,0")}"),
+        ];
+        float colW = w / 2, row = compact ? 13f : 15f, y0 = r.Top + (compact ? 29 : 33);
+        for (int i = 0; i < cells.Length; i++)
+        {
+            float cx = x + (i % 2) * colW, cy = y0 + (i / 2) * row;
+            float lw = _t.Draw(c, cells[i].Label, cx, cy, _fTiny, Palette.Soft);
+            _t.DrawFit(c, cells[i].Value, cx + lw + 8, cy, colW - lw - 16, _fTiny, Palette.Ink);
+        }
+        if (compact) return;
+        double tg = cmp.TokensGapHeldPercent ?? 0, pg = cmp.PromptGap ?? 0, g = cmp.TtftGapMs ?? 0;
+        string insight = cmp.Insight(ap) switch
+        {
+            AiperfInsight.AgentsShared => FirstFit(w, _fTiny, "Your agents use the server too, so its means mix their requests with AIPerf's: compare with the agents idle.",
+                "The server's numbers include your agents' requests."),
+            AiperfInsight.Waiting => FirstFit(w, _fTiny, "Waiting for a few rounds of requests to finish on both sides, so both means cover the same requests…",
+                "Waiting for a few rounds of requests…"),
+            AiperfInsight.Share => FirstFit(w, _fTiny, string.Create(Inv, $"The server generates {tg:0}% more than AIPerf receives: another client (your agents?) shares it."),
+                string.Create(Inv, $"Server +{tg:0}% tok/s: another client shares it.")),
+            AiperfInsight.Prompt => FirstFit(w, _fTiny, string.Create(Inv, $"The server counts {pg:+0;-0} prompt tokens per request: the chat template's role markers, or a tokenizer that isn't the model's."),
+                string.Create(Inv, $"Server counts {pg:+0;-0} prompt tokens: chat template or tokenizer.")),
+            AiperfInsight.NoNetwork => FirstFit(w, _fTiny, "The simulator has no network, so both views agree. On a real server AIPerf's TTFT is higher: network, HTTP, API server.",
+                "No network in the simulator: both views agree."),
+            AiperfInsight.TtftGap => FirstFit(w, _fTiny, string.Create(Inv, $"AIPerf waits {g:0} ms longer for a first token: the network, HTTP and the API server's work before the engine."),
+                string.Create(Inv, $"+{g:0} ms TTFT outside the engine: network, HTTP, API server.")),
+            AiperfInsight.TtftNotYet => FirstFit(w, _fTiny, "TTFT differs: the two sides don't cover the same requests yet (AIPerf counts a request when it ends).",
+                "Not the same requests yet: give it a few seconds."),
+            _ => "Waiting for requests to finish on both sides…",
+        };
+        _t.DrawFit(c, insight, x, r.Top + 69, w, _fTiny, Palette.Dim);
     }
 
     // ---- right: the stack ------------------------------------------------------------------------
@@ -845,15 +916,21 @@ public sealed class ObservatoryPainter : IDisposable
                     string a = ours > 0 ? $"{ours} agent request{(ours == 1 ? "" : "s")} in flight" : hub.BatchRunning ? "agents are between calls" : "idle";
                     string aBrief = ours > 0 ? $"{ours} in flight" : hub.BatchRunning ? "between calls" : "idle";
                     var col = ours > 0 ? Palette.G : Palette.Soft;
+                    var ap = hub.Aiperf;
+                    bool apHere = ap is not null && ap.Benchmarks(hub.Server.Model);
                     if (thin)
                     {
-                        string more = ext.Active ? string.Create(Inv, $" · +{ext.InSystem} from another client") : "";
-                        DrawEither(c, a + more, aBrief + (ext.Active ? string.Create(Inv, $" · +{ext.InSystem} other") : ""), tx, mid, tw, _fSmall, col);
+                        string more = apHere ? " · " + AiperfBrief(ap!) : ext.Active ? string.Create(Inv, $" · +{ext.InSystem} from another client") : "";
+                        DrawEither(c, a + more, aBrief + (apHere ? " · " + ap!.Name : ext.Active ? string.Create(Inv, $" · +{ext.InSystem} other") : ""), tx, mid, tw, _fSmall, col);
                     }
                     else
                     {
                         DrawEither(c, a, aBrief, tx, y1, tw, _fSmall, col);
-                        if (ext.Active)
+                        if (apHere)
+                            DrawEither(c, "+ " + AiperfLine(ap!), "+ " + AiperfBrief(ap!), tx, y2, tw, _fTiny, ap!.Errors > 0 ? Palette.Warn : Palette.Ink2);
+                        else if (ap is not null)
+                            DrawEither(c, $"AIPerf is benchmarking another server ({ap.Model})", "AIPerf: another server", tx, y2, tw, _fTiny, Palette.Dim);
+                        else if (ext.Active)
                             DrawEither(c, string.Create(Inv, $"+ {ext.InSystem} from another client (e.g. AIPerf) · {ext.TokensPerSecond:#,0} tok/s"),
                                 string.Create(Inv, $"+ {ext.InSystem} from another client"), tx, y2, tw, _fTiny, Palette.Ink2);
                         else DrawEither(c, "no other clients seen", "no others", tx, y2, tw, _fTiny, Palette.Dim);
@@ -1272,7 +1349,10 @@ public sealed class ObservatoryPainter : IDisposable
         if (ly + 16f <= bottom)
         {
             string src = g.Simulated ? "simulated card" : stale ? "nvidia-smi, stale" : "nvidia-smi";
-            DrawEither(c, string.Create(Inv, $"{Gb(used)} of {Gb(total)} used ({src}) · other = activations, CUDA graphs, the desktop"),
+            // A data-center card runs no desktop: its "other" is the CUDA context and activations only.
+            bool desktop = !g.Simulated || g.Name.Contains("RTX", StringComparison.Ordinal) || g.Name.Contains("GeForce", StringComparison.Ordinal);
+            string other = desktop ? "activations, CUDA graphs, the desktop" : "activations, CUDA graphs";
+            DrawEither(c, string.Create(Inv, $"{Gb(used)} of {Gb(total)} used ({src}) · other = {other}"),
                 string.Create(Inv, $"{Gb(used)} of {Gb(total)} used ({src})"), bar.Left, ly + 16f, bar.Width, _fTiny, Palette.Dim);
         }
     }
@@ -1595,6 +1675,13 @@ public sealed class ObservatoryPainter : IDisposable
                 list.Add($"our agent requests in flight  {hub.InFlight}");
                 list.Add(ext.Active ? $"other clients (estimated)     {ext.InSystem}" : "other clients                 none seen");
                 if (ext.Active) list.Add("other clients' tok/s          " + ext.TokensPerSecond.ToString("#,0", Inv));
+                if (hub.Aiperf is { } ap)
+                {
+                    list.Add((ap.Name + " run").PadRight(30) + AiperfBrief(ap));
+                    list.Add(string.Create(Inv, $"  sent / done / errors        {ap.Sent:#,0} / {ap.Completed:#,0} / {ap.Errors:#,0}"));
+                    list.Add(ap.Benchmarks(hub.Server.Model) ? "  model                       " + ap.Model : "  another server's model      " + ap.Model);
+                    if (ap.Port > 0) list.Add(string.Create(Inv, $"  live page                   127.0.0.1:{ap.Port}/dashboard"));
+                }
                 break;
             case StackLayers.Api:
                 list.Add($"endpoint   {hub.Server.Endpoint}");
@@ -1643,6 +1730,10 @@ public sealed class ObservatoryPainter : IDisposable
         }
         return list;
     }
+
+    /// <summary>The simulated card's short name, from its latest GPU sample ("RTX 3070", "H100 SXM").</summary>
+    static string SimulatedGpu(ObservatoryHub hub) =>
+        hub.Gpu?.Name is { Length: > 0 } n ? System.Text.RegularExpressions.Regex.Replace(n, @"^(NVIDIA\s+)?(GeForce\s+)?", "") : "GPU";
 
     public void Dispose()
     {

@@ -3,6 +3,11 @@ using System.Text;
 
 namespace InferenceLabs.Observatory.Simulation;
 
+/// <summary>Why the head of the waiting queue can't start: the step's token budget is used up, the KV cache lacks free
+/// blocks for it, the batch has its maximum of sequences, or a preemption this step admits nobody.</summary>
+/// <c>Arrived</c>: it came in during the step under way, so the scheduler hasn't looked at it yet.
+public enum WaitReason { None = 0, Budget = 1, Blocks = 2, Sequences = 3, Preempted = 4, Arrived = 5 }
+
 /// <summary>
 /// The model of one replica. Defaults: Qwen3-0.6B on an RTX 3070 in WSL, as measured in Lab 2
 /// (ITL 4.47 ms at one user = 1.05 ms fixed + 1.2 GB of weights read at 352 GB/s; here at the
@@ -22,7 +27,25 @@ public sealed record SimSpec
     public double PerSequenceSeconds { get; init; } = 0.00003;
     public int KvCapacityTokens { get; init; } = 20_000;
     public int BlockSize { get; init; } = 16;
-    public double PrefillTokensPerSecond { get; init; } = 15_000;
+    /// <summary>
+    /// Prefill's part that grows with the prompt: each new token through the weights. Lab 11 measured Qwen3-0.6B on the
+    /// RTX 3070 with random prompts of 512 to 15,000 tokens: TTFT = 9.0 ms + 31.5 ms per 1,000 tokens + 3.12 ms per
+    /// (1,000 tokens)². With 2,048-token chunks, 1.8 µs of the 31.5 is each chunk's step (weights and fixed cost, timed
+    /// separately here), which leaves 29.7 µs a token.
+    /// </summary>
+    public double PrefillTokensPerSecond { get; init; } = 33_700;
+    /// <summary>
+    /// Prefill's part that grows with the square of the prompt: attention, each new token against every token before it.
+    /// A chunk from position <c>o</c> to <c>o + n</c> costs this × ((o + n)² − o²), so cached tokens still count as
+    /// context. Lab 11's fit: 3.12 ms per (1,000 tokens)², 59% of a 15,000-token TTFT.
+    /// </summary>
+    public double AttentionSecondsPerTokenSquared { get; init; } = 3.12e-9;
+    /// <summary>
+    /// From a request's arrival until the scheduler sees it: the HTTP request and vLLM's API server. Lab 11's measured TTFT
+    /// for Qwen3-0.6B was about 8 ms more than its engine steps at every length (its fit's intercept, 9 ms, holds a step's
+    /// fixed cost too). Not counted as waiting: vLLM's queue doesn't hold the request yet.
+    /// </summary>
+    public double RequestOverheadSeconds { get; init; } = 0.008;
     public int MaxNumSeqs { get; init; } = 256;
     /// <summary>The scheduler's token budget per step (vLLM's max_num_batched_tokens; chunked prefill).</summary>
     public int MaxBatchedTokens { get; init; } = 2048;
@@ -34,11 +57,96 @@ public sealed record SimSpec
     public double IdlePowerW { get; init; } = 22;
     public double PowerLimitW { get; init; } = 220;
 
+    /// <summary>A card with made-up numbers: labelled as imaginary wherever it appears.</summary>
+    public bool Imaginary { get; init; }
+
+    /// <summary>The 3070's dense BF16 tensor rate, which <see cref="PrefillTokensPerSecond"/> was measured at.</summary>
+    public const double BaselineBf16Tflops = 40.6;
+    /// <summary>vLLM's default share of GPU memory (--gpu-memory-utilization) on a server.</summary>
+    public const double ServerMemoryUtilization = 0.9;
+
+    /// <summary>
+    /// The same replica on another card. The model and the fixed cost per step stay the ones measured on the RTX 3070
+    /// (a server outside WSL may pay less of the latter).
+    /// <list type="bullet">
+    /// <item>the scheduler's limits are vLLM's defaults for the card (<see cref="VllmSchedulerDefaults"/>);</item>
+    /// <item>bandwidth, memory and power are the card's;</item>
+    /// <item>on a server card, the KV cache gets what vLLM's default 90% of memory leaves after weights, activations
+    /// and the CUDA context; on a desktop card, the 3070's measured KV cache (the labs give vLLM free memory less
+    /// 1 GiB for Windows) plus 90% of every GiB beyond its 8;</item>
+    /// <item>prefill and the per-sequence compute scale with the dense BF16 rate (with bandwidth when it isn't known).</item>
+    /// </list>
+    /// </summary>
+    /// <summary>
+    /// vLLM's default scheduler limits for its API server on a GPU (vLLM 0.19, EngineArgs.get_batch_defaults): 70 GiB or
+    /// more and not an A100 gets 1,024 sequences and an 8,192-token budget per step; every other GPU 256 and 2,048 (a
+    /// larger budget slowed the A100 down, vLLM PR #17885).
+    /// </summary>
+    public static (int MaxNumSeqs, int MaxBatchedTokens) VllmSchedulerDefaults(string gpuName, double memoryGib) =>
+        memoryGib >= 70 && !gpuName.Contains("a100", StringComparison.OrdinalIgnoreCase) ? (1024, 8192) : (256, 2048);
+
+    public static SimSpec ForCard(string gpuName, double bandwidthGbs, double memoryGb, double powerW = 0, double bf16Tflops = 0,
+        bool desktop = false, bool imaginary = false)
+    {
+        var b = new SimSpec();
+        double memory = memoryGb * 1024 * 1024 * 1024;
+        double other = desktop ? b.OtherMemoryBytes : 0.5e9;
+        double kvBytes = desktop
+            ? b.KvReservedBytes + (memory >= b.GpuMemoryBytes ? (memory - b.GpuMemoryBytes) * ServerMemoryUtilization : memory - b.GpuMemoryBytes)
+            : memory * ServerMemoryUtilization - other - b.WeightsBytes - b.ActivationBytes;
+        int kvTokens = Math.Max(b.BlockSize * 64, (int)Math.Min(int.MaxValue / 2, kvBytes / b.KvBytesPerToken) / b.BlockSize * b.BlockSize);
+        double compute = bf16Tflops > 0 ? bf16Tflops / BaselineBf16Tflops : bandwidthGbs * 1e9 / b.BandwidthBytesPerSecond;
+        double power = powerW > 0 ? powerW : b.PowerLimitW;
+        var (seqs, budget) = VllmSchedulerDefaults(gpuName, memoryGb);
+        return b with
+        {
+            MaxNumSeqs = seqs,
+            MaxBatchedTokens = budget,
+            GpuName = gpuName,
+            BandwidthBytesPerSecond = bandwidthGbs * 1e9,
+            GpuMemoryBytes = memory,
+            OtherMemoryBytes = other,
+            KvCapacityTokens = kvTokens,
+            PrefillTokensPerSecond = b.PrefillTokensPerSecond * compute,
+            AttentionSecondsPerTokenSquared = b.AttentionSecondsPerTokenSquared / compute,
+            PerSequenceSeconds = b.PerSequenceSeconds / compute,
+            PowerLimitW = power,
+            IdlePowerW = Math.Round(power * b.IdlePowerW / b.PowerLimitW),
+            Imaginary = imaginary,
+        };
+    }
+
     public int KvBlocks => Math.Max(1, KvCapacityTokens / BlockSize);
+
+    /// <summary>One decode step with the given sequences' context lengths: the fixed cost, the weights read once, and
+    /// each sequence's KV cache read plus its small compute cost.</summary>
+    public double StepSeconds(IEnumerable<int> contexts)
+    {
+        double t = FixedStepSeconds + WeightsReadSeconds;
+        foreach (int c in contexts) t += c * KvBytesPerToken / BandwidthBytesPerSecond + PerSequenceSeconds;
+        return t;
+    }
+    /// <summary>The compute of one prefill chunk of <paramref name="tokens"/> tokens after <paramref name="before"/> tokens
+    /// of context (cached or computed earlier): the tokens through the weights, and their attention to everything before.</summary>
+    public double PrefillSeconds(int before, int tokens) =>
+        tokens / PrefillTokensPerSecond + AttentionSecondsPerTokenSquared * ((double)(before + tokens) * (before + tokens) - (double)before * before);
     public double WeightsReadSeconds => WeightsBytes / BandwidthBytesPerSecond;
     public double KvReservedBytes => (double)KvBlocks * BlockSize * KvBytesPerToken;
+    /// <summary>The share of a one-user decode step spent reading the weights (the rest is the fixed cost).</summary>
+    public double WeightsShare => WeightsReadSeconds / (WeightsReadSeconds + FixedStepSeconds);
     public string Describe() => string.Create(CultureInfo.InvariantCulture,
-        $"{WeightsBytes / 1e9:0.0} GB weights ÷ {BandwidthBytesPerSecond / 1e9:0} GB/s = {WeightsReadSeconds * 1000:0.0} ms per step + {FixedStepSeconds * 1000:0.00} ms fixed; prefill {PrefillTokensPerSecond:#,0} tok/s; KV {KvBlocks * BlockSize:#,0} tokens");
+        $"{WeightsBytes / 1e9:0.0} GB weights ÷ {BandwidthBytesPerSecond / 1e9:0} GB/s = {WeightsReadSeconds * 1000:0.0} ms per step + {FixedStepSeconds * 1000:0.00} ms fixed; prefill {PrefillTokensPerSecond:#,0} tok/s + attention {AttentionSecondsPerTokenSquared * 1e9:0.00} ms per (1,000 tokens)²; KV {KvBlocks * BlockSize:#,0} tokens; up to {MaxNumSeqs:#,0} sequences and {MaxBatchedTokens:#,0} tokens a step");
+}
+
+/// <summary>A card Observe can simulate: what its GPU ▾ menu lists.</summary>
+/// <param name="Id">The card file's id (rtx-3070, h100-sxm…), or a made-up id for an imaginary card.</param>
+/// <param name="Label">The menu's line, e.g. "H100 SXM · 80 GB · 3,350 GB/s".</param>
+/// <param name="Note">Where its numbers come from, for the tooltip.</param>
+/// <summary>A card Simulated can model. <paramref name="Yours"/> marks the card in the PC: its menu line says so.</summary>
+public sealed record SimCard(string Id, string Label, SimSpec Spec, string Note, bool Yours = false)
+{
+    /// <summary>The card's line in the menu.</summary>
+    public string MenuLabel => Yours ? Label + " (your card)" : Label;
 }
 
 /// <summary>Receives what the engine produces for one request.</summary>
@@ -91,7 +199,8 @@ public sealed class SimRequest
 /// under a token budget, a paged KV cache with prefix caching (blocks named by a hash chain, freed
 /// blocks kept until evicted), FIFO admission with head-of-line blocking when the KV cache is full,
 /// and recompute preemption when a running sequence needs a block and none is free.
-/// Step time = fixed + weights ÷ bandwidth + Σ (each sequence's KV bytes ÷ bandwidth + a small cost) + prefill tokens ÷ prefill rate.
+/// Step time = fixed + weights ÷ bandwidth + Σ (each sequence's KV bytes ÷ bandwidth + a small cost) + each prefill chunk's tokens ÷ prefill rate
+/// + its attention to the context before it.
 /// Not thread-safe: <see cref="SimulatedBackend"/> wraps it in a lock.
 /// </summary>
 public sealed class SimEngine
@@ -107,18 +216,22 @@ public sealed class SimEngine
 
     static readonly double[] TtftBuckets = [0.001, 0.005, 0.01, 0.02, 0.04, 0.06, 0.08, 0.1, 0.25, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0, 20.0, 40.0, 80.0, 160.0, 640.0, 2560.0];
     static readonly double[] ItlBuckets = [0.01, 0.025, 0.05, 0.075, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.75, 1.0, 2.5, 5.0, 7.5, 10.0, 20.0, 40.0, 80.0];
+    // vLLM's request_prompt_tokens buckets (1, 2, 5, 10, 20, 50, … up to the model's context).
+    static readonly double[] PromptBuckets = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000, 10000, 20000, 40000];
     static readonly double[] LatencyBuckets = [0.3, 0.5, 0.8, 1.0, 1.5, 2.0, 2.5, 5.0, 10.0, 15.0, 20.0, 30.0, 40.0, 50.0, 60.0, 120.0, 240.0, 480.0, 960.0, 1920.0, 7680.0];
 
     readonly Dictionary<ulong, CacheEntry> _cache = new();
     readonly LinkedList<ulong> _freeLru = new();
     readonly List<SimRequest> _waiting = [];
+    readonly List<SimRequest> _arriving = [];   // submitted, not yet past the API server (in order of arrival)
     readonly List<SimRequest> _running = [];
     readonly Dictionary<long, SimRequest> _byId = new();
     long _nextId, _admitCounter;
     int _usedHashed, _private;
     Step? _step;
 
-    readonly SimHistogram _ttft = new(TtftBuckets), _itl = new(ItlBuckets), _e2e = new(LatencyBuckets), _queue = new(LatencyBuckets);
+    readonly SimHistogram _ttft = new(TtftBuckets), _itl = new(ItlBuckets), _e2e = new(LatencyBuckets), _queue = new(LatencyBuckets),
+        _promptLen = new(PromptBuckets), _genLen = new(PromptBuckets);
     double _promptTokens, _generationTokens, _prefixQueries, _prefixHits, _preemptions;
     readonly Dictionary<string, double> _success = new() { ["stop"] = 0, ["length"] = 0, ["abort"] = 0 };
 
@@ -129,6 +242,10 @@ public sealed class SimEngine
     public int TotalBlocks => Spec.KvBlocks;
     public int UsedBlocks => _usedHashed + _private;
     public double KvUsage => (double)UsedBlocks / TotalBlocks;
+    /// <summary>Why the first waiting request didn't start at the last step (None when nothing waits).</summary>
+    public WaitReason HeadWaitReason { get; private set; }
+    /// <summary>The last step prefilled prompt tokens (a chunk of some request's prompt).</summary>
+    public bool PrefilledLastStep { get; private set; }
     public int RunningCount => _running.Count;
     public int WaitingCount => _waiting.Count;
     public double BusySeconds { get; private set; }
@@ -139,17 +256,12 @@ public sealed class SimEngine
     public double PrefixHits => _prefixHits;
     public double PrefixQueries => _prefixQueries;
     public double Preemptions => _preemptions;
-    public bool HasWork => _waiting.Count > 0 || _running.Count > 0;
+    public bool HasWork => _arriving.Count > 0 || _waiting.Count > 0 || _running.Count > 0;
     public IReadOnlyList<SimRequest> Running => _running;
     public IReadOnlyList<SimRequest> WaitingRequests => _waiting;
 
     /// <summary>The time one decode step takes with the given sequences' context lengths (no prefill).</summary>
-    public double DecodeStepSeconds(IEnumerable<int> contexts)
-    {
-        double t = Spec.FixedStepSeconds + Spec.WeightsReadSeconds;
-        foreach (int c in contexts) t += c * Spec.KvBytesPerToken / Spec.BandwidthBytesPerSecond + Spec.PerSequenceSeconds;
-        return t;
-    }
+    public double DecodeStepSeconds(IEnumerable<int> contexts) => Spec.StepSeconds(contexts);
 
     // ---- requests ------------------------------------------------------------------------------
 
@@ -157,7 +269,7 @@ public sealed class SimEngine
     {
         if (at > Now && _step is null) Now = at;
         var r = new SimRequest(++_nextId, Math.Max(1, promptTokens), blockHashes, Math.Max(1, maxTokens), text, sink, at, external);
-        _waiting.Add(r);
+        _arriving.Add(r);
         _byId[r.Id] = r;
         return r;
     }
@@ -179,15 +291,35 @@ public sealed class SimEngine
         {
             if (_step is { } s)
             {
-                if (s.End > t) return;
+                if (s.End > t) { Arrive(t); return; }   // past the API server now: waiting, though the step runs on
                 Now = s.End;
                 Complete(s);
                 _step = null;
                 continue;
             }
             if (!HasWork) { if (t > Now) Now = t; return; }
+            Arrive(Now);
             _step = Plan(Now);
-            if (_step is null) { if (t > Now) Now = t; return; }
+            if (_step is null)
+            {
+                // Idle until the next request is past the API server, if that's before t: start there, not at t.
+                double next = _arriving.Count > 0 ? _arriving.Min(a => a.ArrivedAt) + Spec.RequestOverheadSeconds : double.MaxValue;
+                if (next > Now && next <= t) { Now = next; continue; }
+                if (t > Now) Now = t;
+                return;
+            }
+        }
+    }
+
+    /// <summary>Requests whose API-server time is over join the scheduler's queue, in order of arrival.</summary>
+    void Arrive(double now)
+    {
+        for (int i = 0; i < _arriving.Count; i++)
+        {
+            var r = _arriving[i];
+            if (r.ArrivedAt + Spec.RequestOverheadSeconds > now + 1e-12) continue;
+            _arriving.RemoveAt(i--);
+            _waiting.Add(r);
         }
     }
 
@@ -236,6 +368,13 @@ public sealed class SimEngine
             budget -= chunk;
         }
 
+        HeadWaitReason = _waiting.Count == 0 ? WaitReason.None
+            : preempted ? WaitReason.Preempted
+            : _running.Count >= Spec.MaxNumSeqs ? WaitReason.Sequences
+            : budget <= 0 ? WaitReason.Budget
+            : WaitReason.Blocks;                                   // TryAdmit found too few free blocks
+        PrefilledLastStep = step.Prefills.Count > 0;
+
         if (step.Decoders.Count == 0 && step.Prefills.Count == 0)
         {
             // Nothing can run: a request bigger than the whole KV cache would wait forever. vLLM rejects it.
@@ -243,11 +382,8 @@ public sealed class SimEngine
             return null;
         }
 
-        double dur = Spec.FixedStepSeconds + Spec.WeightsReadSeconds;
-        foreach (var r in step.Decoders) dur += r.ContextTokens * Spec.KvBytesPerToken / Spec.BandwidthBytesPerSecond + Spec.PerSequenceSeconds;
-        int prefillTokens = 0;
-        foreach (var (_, c) in step.Prefills) prefillTokens += c;
-        dur += prefillTokens / Spec.PrefillTokensPerSecond;
+        double dur = Spec.StepSeconds(step.Decoders.Select(r => r.ContextTokens));
+        foreach (var (r, c) in step.Prefills) dur += Spec.PrefillSeconds(r.ContextTokens, c);
         step.End = now + dur;
         LastStepSeconds = dur;
         return step;
@@ -311,12 +447,13 @@ public sealed class SimEngine
         Release(r);
         _running.Remove(r);
         _waiting.Remove(r);
+        _arriving.Remove(r);
         _byId.Remove(r.Id);
         r.State = SimState.Done;
         r.FinishReason = reason;
         r.FinishedAt = at;
         _success[reason] = _success.GetValueOrDefault(reason) + 1;
-        if (reason != "abort") _e2e.Observe(at - r.ArrivedAt);
+        if (reason != "abort") { _e2e.Observe(at - r.ArrivedAt); _promptLen.Observe(r.PromptTokens); _genLen.Observe(r.Generated); }
         r.Sink.OnFinished(r, reason, at);
     }
 
@@ -345,13 +482,16 @@ public sealed class SimEngine
         r.PrefillRemaining = context - cached;
         r.State = SimState.Running;
         r.AdmitOrder = ++_admitCounter;
-        _prefixQueries += r.PromptTokens;
-        _prefixHits += Math.Min(cached, r.PromptTokens);
+        if (Spec.PrefixCaching)            // vLLM counts lookups only when it has a prefix cache to look in
+        {
+            _prefixQueries += r.PromptTokens;
+            _prefixHits += Math.Min(cached, r.PromptTokens);
+        }
         if (r.AdmittedAt is null)
         {
             r.AdmittedAt = now;
             r.CachedTokens = Math.Min(cached, r.PromptTokens);
-            _queue.Observe(now - r.ArrivedAt);
+            _queue.Observe(Math.Max(0, now - r.ArrivedAt - Spec.RequestOverheadSeconds));   // vLLM times its queue from when it gets the request
         }
         return true;
     }
@@ -473,6 +613,8 @@ public sealed class SimEngine
         _itl.Render(sb, "inter_token_latency_seconds", "Histogram of inter-token latency in seconds.", L);
         _e2e.Render(sb, "e2e_request_latency_seconds", "Histogram of e2e request latency in seconds.", L);
         _queue.Render(sb, "request_queue_time_seconds", "Histogram of time spent in WAITING phase for request.", L);
+        _promptLen.Render(sb, "request_prompt_tokens", "Number of prefill tokens processed.", L);
+        _genLen.Render(sb, "request_generation_tokens", "Number of generation tokens processed.", L);
         sb.Append("# HELP vllm:cache_config_info Information of the LLMEngine CacheConfig\n# TYPE vllm:cache_config_info gauge\n");
         sb.Append("vllm:cache_config_info{block_size=\"").Append(Spec.BlockSize).Append("\",cache_dtype=\"auto\",enable_prefix_caching=\"")
           .Append(Spec.PrefixCaching ? "True" : "False").Append("\",engine=\"0\",num_gpu_blocks=\"").Append(TotalBlocks).Append("\"} 1.0\n");

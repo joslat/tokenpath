@@ -102,11 +102,16 @@ public sealed partial class ReportView : ScrollViewer
         var refresh = Ui.Btn("Refresh", Refresh);
         var head = new DockPanel();
         var tools = Ui.H(8, refresh, copy, save);
+        tools.VerticalAlignment = VerticalAlignment.Top; // stays by the title when the dashboard bar shows what it runs
         DockPanel.SetDock(tools, Dock.Right);
         head.Children.Add(tools);
-        head.Children.Add(Ui.V(4,
+        var intro = Ui.V(4,
             Ui.T("Your lab report", 26, Skin.Ink, FontWeight.SemiBold),
-            Ui.T("Built from the latest successful run of each step. Runs with failed requests are shown but left out of the fits.", 14, Skin.Soft)));
+            Ui.T("Built from the latest successful run of each step. Runs with failed requests are shown but left out of the fits.", 14, Skin.Soft));
+        // AIPerf's own web dashboard over the same runs, for labs that benchmark with it.
+        if (lab.AllSteps.Any(s => s.Aiperf))
+            intro.Children.Add(Ui.Tour(new AiperfDashboardBar(lab.Id, () => AiperfDashboard.RunsFor(_ctx.Lab, _ctx.Notebook)), "TourAiperfDashboard"));
+        head.Children.Add(intro);
         _root.Children.Insert(0, head);
         if (Lead != null && !_root.Children.Contains(Lead)) _root.Children.Insert(1, Lead);
         _mdLeadAt = _md.Length;
@@ -259,6 +264,18 @@ public sealed partial class ReportView : ScrollViewer
                   "I calibrated AIPerf against a mock with known physics first. I wouldn't size from a shared endpoint, but it's the same tool and the same metrics I'd use on a customer's cluster.\"";
         }
 
+        // ---------------------------------------------------------- energy, when the runs recorded GPU readings
+        var energyRuns = new List<(string Label, AiperfResult R)>();
+        foreach (var s in lab.AllSteps.Where(s => s.Aiperf))
+            if (res.TryGetValue(s.Id, out var ep)) energyRuns.Add(($"{_ctx.StepNumber(s.Id)}. {s.Title}", ep.R));
+        var energySweeps = new List<(string Label, List<AiperfResult> Points)>();
+        foreach (var (id, (pts, _)) in sweeps)
+        {
+            foreach (var r in pts) energyRuns.Add(($"{_ctx.StepNumber(id)}. {lab.Step(id)?.Title} · {r.Concurrency} user{(r.Concurrency == 1 ? "" : "s")}", r));
+            energySweeps.Add(($"{_ctx.StepNumber(id)}. {lab.Step(id)?.Title}", pts));
+        }
+        EnergySection(energyRuns, energySweeps);
+
         // ---------------------------------------------------------- 4. runs
         var runRows = new List<string[]>();
         foreach (var s in lab.AllSteps.Where(s => s.Aiperf))
@@ -313,7 +330,7 @@ public sealed partial class ReportView : ScrollViewer
             var mv = _ctx.Measure(pd.Metric, pd.Step);
             if (pv.Length == 0 && mv == null) continue;
             var cmp = mv is double m ? StepView.Compare(pv, m, pd.Unit).text.Replace("measured: ", "") : "–";
-            predRows.Add(new[] { $"{_ctx.StepNumber(pd.Step)}. {pd.Label}", pv.Length > 0 ? pv : "–", cmp, _ctx.Notebook.Gaps.GetValueOrDefault(pd.Id, "") });
+            predRows.Add(new[] { $"{_ctx.StepNumber(pd.Step)}. {_ctx.Prose(pd.Label)}", pv.Length > 0 ? pv : "–", cmp, _ctx.Notebook.Gaps.GetValueOrDefault(pd.Id, "") });
         }
         var predHead = new[] { "Prediction", "You said", "Measured", "Why the gap" };
         var t5 = H("Predicted versus measured");
@@ -346,7 +363,7 @@ public sealed partial class ReportView : ScrollViewer
     /// edited after the report was built is the one saved.</summary>
     public string Markdown()
     {
-        var md = _md.ToString();
+        var md = _md.ToString().Replace(EnergyMdMarker, _energyMd?.Invoke() ?? "");
         var lead = LeadMarkdown?.Invoke() is { Length: > 0 } l ? l + Environment.NewLine : "";
         return lead.Length == 0 ? md : md.Insert(Math.Min(_mdLeadAt, md.Length), lead);
     }

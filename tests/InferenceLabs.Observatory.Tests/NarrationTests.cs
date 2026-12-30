@@ -26,7 +26,7 @@ public class NarrationTests
     public void TheShippedNarrationParsesAndPointsAtKnownRegions()
     {
         var script = NarrationScript.Load(Path.Combine(ContentFolder(), "narration.json"));
-        Assert.InRange(script.Cues.Count, 10, 14);
+        Assert.InRange(script.Cues.Count, 10, 20);
         Assert.Equal(script.Cues.Count, script.Cues.Select(c => c.Id).Distinct().Count());
         foreach (var cue in script.Cues)
         {

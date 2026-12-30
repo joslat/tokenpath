@@ -28,6 +28,18 @@ public sealed record ObservatoryOptions
     /// <summary>Agents per run: 1, 4 or 16.</summary>
     public int Agents { get; init; } = 4;
     public SimSpec Simulation { get; init; } = new();
+    /// <summary>
+    /// The cards the GPU ▾ menu offers for Simulated mode, first the default. Empty: only <see cref="Simulation"/>.
+    /// </summary>
+    /// <summary>The cards Simulated can model. Settable: the app replaces it when the card in the PC changes.</summary>
+    public IReadOnlyList<SimCard> SimulatedCards { get; set; } = [];
+    /// <summary>How long a scenario's opening card shows before its agents start, so it can be read first.</summary>
+    public TimeSpan ScenarioLead { get; init; } = TimeSpan.FromSeconds(3);
+    /// <summary>
+    /// The bandwidth of the card in this PC, for Live (bytes/s), asked again on every narration tick so a card Setup
+    /// finds later counts. Null, or a null answer: the RTX 3070's 448 GB/s. Live assumes the server runs on this PC.
+    /// </summary>
+    public Func<double?>? LiveBandwidth { get; init; }
     public DemoAgentOptions Agent { get; init; } = new();
     /// <summary>Null = follow Windows' "Show animations" setting.</summary>
     public bool? ReducedMotion { get; init; }
@@ -48,6 +60,12 @@ public sealed record ObservatoryOptions
     public string? ContentFolder { get; init; }
     /// <summary>Narrate Live and Simulated runs too (off by default; a replay narrates unless the user turns it off).</summary>
     public bool Narrate { get; init; }
+    /// <summary>
+    /// In Live, look for a running AIPerf's API on these ports and show its numbers beside the server's. Null: don't.
+    /// </summary>
+    public (int First, int Count)? AiperfPorts { get; init; } = (AiperfFeed.FirstPort, AiperfFeed.PortCount);
+    /// <summary>How often the AIPerf feed reads a run it found (it looks for one every three of these).</summary>
+    public TimeSpan AiperfInterval { get; init; } = TimeSpan.FromSeconds(1);
 }
 
 /// <summary>
@@ -65,12 +83,15 @@ public sealed class ObservatoryController : IDisposable
     OpenAiBackend? _live;
     SimulatedBackend? _sim;
     MetricsPoller? _poller;
+    AiperfFeed? _aiperf;
     NvidiaSmiMonitor? _smi;
     Timer? _simGpu;
     CancellationTokenSource? _agents;
     CancellationTokenSource? _connectCts;
     Task? _agentsTask;
     int _generation;
+    int _replayPicks, _connects;     // replays and Connects asked for: the later one wins, whichever is ready first
+    readonly object _picks = new();  // a Connect and a replay's go-ahead don't interleave
     bool _paused;
     volatile bool _disposed;
     // Replay and recording.
@@ -81,7 +102,11 @@ public sealed class ObservatoryController : IDisposable
     readonly System.Diagnostics.Stopwatch _wall = System.Diagnostics.Stopwatch.StartNew();
     NarrationScript? _script;
     Narrator? _narrator;
-    bool _scriptLoaded, _narrateLive, _narrateReplay = true;
+    SessionStory? _story;            // the replay's own narration, when its session has one
+    Narrator? _storyNarrator;
+    bool _scriptLoaded, _narrateLive, _narrateReplay = true, _assist;
+    readonly AssistNarrator _assistNarrator = new();
+    string? _assistText;
     Timer? _narrationTimer;
 
     public ObservatoryController(ObservatoryOptions? options = null, ObservatoryHub? hub = null)
@@ -92,6 +117,8 @@ public sealed class ObservatoryController : IDisposable
         Endpoint = OpenAiBackend.CheckEndpoint(e) is null ? e : OpenAiBackend.NormaliseEndpoint(new ObservatoryOptions().Endpoint);
         SessionsFolder = Options.SessionsFolder ?? (Options.TraceFolder is { Length: > 0 } t ? Path.Combine(t, "sessions") : null);
         ContentFolder = Options.ContentFolder ?? FindContentFolder();
+        _simCard = Options.SimulatedCards.FirstOrDefault();
+        Hub.WeightsBytes = Options.Simulation.WeightsBytes;
         _narrateLive = Options.Narrate;
         if (_narrateLive)
         {
@@ -104,6 +131,105 @@ public sealed class ObservatoryController : IDisposable
     public ObservatoryHub Hub { get; }
     public string Endpoint { get; private set; }
     public ObservatoryMode Mode => Hub.Server.Mode;
+
+    SimCard? _simCard;
+    double _simSpeed = 1;
+
+    /// <summary>Simulated mode's clock speed: 1 = real time, 0.1 = a tenth (slow time). Replays have their own speed.</summary>
+    public double SimulatedSpeed => _simSpeed;
+
+    /// <summary>Run the simulator in slow time (0.05–1). Takes effect at once in Simulated mode, else at its next start.</summary>
+    public void SetSimulatedSpeed(double speed)
+    {
+        _simSpeed = Math.Clamp(double.IsFinite(speed) ? speed : 1, HubClock.MinSpeed, 1);
+        if (Mode == ObservatoryMode.Simulated && !ReplayActive) Hub.Clock.Speed = _simSpeed;
+    }
+    /// <summary>The card Simulated mode models now: one of <see cref="ObservatoryOptions.SimulatedCards"/>, or null for the default.</summary>
+    public SimCard? SimulatedCard => _simCard;
+    /// <summary>The card's spec, before any scenario changes it.</summary>
+    public SimSpec SimulatedSpec => _simCard?.Spec ?? Options.Simulation;
+
+    ObserveScenario? _scenario;
+    /// <summary>The scenario Simulated mode runs now, or null. Any other Connect ends it.</summary>
+    public ObserveScenario? ActiveScenario => _scenario;
+
+    IReadOnlyList<ObserveScenario>? _scenarios;
+    /// <summary>Why scenarios.json couldn't be read, or null.</summary>
+    public string? ScenarioError { get; private set; }
+
+    /// <summary>The scenarios in content/observe/scenarios.json (empty when it's missing or has a mistake: see <see cref="ScenarioError"/>).</summary>
+    public IReadOnlyList<ObserveScenario> Scenarios
+    {
+        get
+        {
+            if (_scenarios is { } done) return done;
+            string? path = ContentFolder is { } c ? Path.Combine(c, "scenarios.json") : null;
+            try { _scenarios = path is not null && File.Exists(path) ? ScenarioFile.Load(path) : []; }
+            catch (Exception e) when (e is ScenarioException or IOException or UnauthorizedAccessException)
+            {
+                ScenarioError = "No scenarios: " + e.Message;
+                _scenarios = [];
+            }
+            return _scenarios;
+        }
+    }
+
+    /// <summary>
+    /// Run <paramref name="scenario"/> on the card picked: <see cref="PrepareScenarioAsync"/>, wait
+    /// <see cref="ObservatoryOptions.ScenarioLead"/> so its card can be read, then <see cref="StartScenarioTrafficAsync"/>.
+    /// </summary>
+    public async Task RunScenarioAsync(ObserveScenario scenario, CancellationToken ct = default)
+    {
+        if (!await PrepareScenarioAsync(scenario, ct).ConfigureAwait(false)) return;
+        await Task.Delay(Options.ScenarioLead, ct).ConfigureAwait(false);
+        await StartScenarioTrafficAsync(scenario).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Simulated starts again with the scenario's changes, and its opening card says what to watch (Narrate turns on).
+    /// False when it didn't start: agents were running, or another Connect took over.
+    /// </summary>
+    public async Task<bool> PrepareScenarioAsync(ObserveScenario scenario, CancellationToken ct = default)
+    {
+        if (AgentsRunning) return false;
+        await ConnectCoreAsync(null, ObservatoryMode.Simulated, scenario, ct).ConfigureAwait(false);
+        if (!ReferenceEquals(_scenario, scenario) || _sim is null) return false;
+        lock (_narration)
+        {
+            _narrateLive = true;
+            EnsureScriptLocked();
+            // Marked as pausing so a busy run can't drop it from the queue; outside a replay nothing pauses.
+            _cues.Add(new ObserveCue("scenario:" + scenario.Id, scenario.Target, scenario.Title, scenario.Watch, Pause: true));
+        }
+        EnsureNarrationTimer();
+        return true;
+    }
+
+    /// <summary>
+    /// The scenario's traffic: its long prompt first, the other client or its burst, then its agents. The other client
+    /// stops when the agents are done. False, doing nothing, when the scenario is no longer the one running or agents
+    /// already run.
+    /// </summary>
+    public async Task<bool> StartScenarioTrafficAsync(ObserveScenario scenario)
+    {
+        if (!ReferenceEquals(_scenario, scenario) || _sim is not { } sim || AgentsRunning) return false;
+        if (scenario.LongPromptTokens > 0)
+        {
+            sim.SubmitExternalOnce(scenario.LongPromptTokens, scenario.LongPromptOutputTokens);
+            await Task.Delay(50).ConfigureAwait(false);         // it reaches the queue first
+            if (!ReferenceEquals(_sim, sim)) return false;
+        }
+        int before = sim.ExternalUsers;
+        if (scenario.OtherClient > 0) sim.SetExternalLoad(scenario.OtherClient);
+        if (scenario.BurstRequests > 0) sim.SubmitExternalBurst(scenario.BurstRequests);
+        var run = RunAgentsAsync(scenario.Agents);
+        try { await run.ConfigureAwait(false); }
+        finally { if (scenario.OtherClient > 0) sim.SetExternalLoad(before); }
+        return true;
+    }
+
+    /// <summary>The card the next Simulated start models. Connect in Simulated mode to start it.</summary>
+    public void SelectSimulatedCard(SimCard card) => _simCard = card;
     public bool AgentsRunning => _agentsTask is { IsCompleted: false };
     public SimulatedBackend? Simulator => _sim;
 
@@ -161,7 +287,10 @@ public sealed class ObservatoryController : IDisposable
     /// http(s) address throws <see cref="ArgumentException"/> before anything changes. A Connect overtaken by a
     /// newer one, by <see cref="Suspend"/> or by <see cref="Dispose"/> returns without starting anything.
     /// </summary>
-    public async Task ConnectAsync(string? endpoint = null, ObservatoryMode? mode = null, CancellationToken ct = default)
+    public Task ConnectAsync(string? endpoint = null, ObservatoryMode? mode = null, CancellationToken ct = default) =>
+        ConnectCoreAsync(endpoint, mode, null, ct);
+
+    async Task ConnectCoreAsync(string? endpoint, ObservatoryMode? mode, ObserveScenario? scenario, CancellationToken ct)
     {
         if (mode == ObservatoryMode.Replay)
             throw new ArgumentException("Replay is not a server to connect to: call StartReplayAsync with a session file.", nameof(mode));
@@ -173,7 +302,8 @@ public sealed class ObservatoryController : IDisposable
             else throw new ArgumentException(why, nameof(endpoint));
         }
 
-        int gen = Interlocked.Increment(ref _generation);
+        int gen;
+        lock (_picks) { gen = Interlocked.Increment(ref _generation); _connects++; }
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         TryCancel(Interlocked.Exchange(ref _connectCts, cts));     // a newer Connect overtakes an older one
         try { await _switch.WaitAsync(cts.Token).ConfigureAwait(false); }
@@ -187,11 +317,14 @@ public sealed class ObservatoryController : IDisposable
                 if (Stale(gen)) return;
                 SaveRecordingQuietly();      // a recording ends where its source does
                 TearDown();
+                _scenario = mode == ObservatoryMode.Simulated ? scenario : null;
                 if (next is not null) Endpoint = next;
                 Hub.ResetServerSeries();
                 if (mode == ObservatoryMode.Simulated)
                 {
-                    StartSimulated("Simulated by choice: a model of one RTX 3070 replica, no server needed.");
+                    StartSimulated(_scenario is { } sc
+                        ? $"Scenario · {sc.Title}: {sc.Setup}"
+                        : $"Simulated by choice: a model of one {Short(SimulatedSpec.GpuName)} replica, no server needed.");
                     return;
                 }
                 Hub.Server = new ServerInfo
@@ -225,9 +358,21 @@ public sealed class ObservatoryController : IDisposable
         }
     }
 
+    double LiveBandwidthNow()
+    {
+        try { return Options.LiveBandwidth?.Invoke() is > 0 and double b ? b : 448e9; }
+        catch (Exception) { return 448e9; }
+    }
+
+    /// <summary>"NVIDIA GeForce RTX 3070" → "RTX 3070".</summary>
+    static string Short(string gpu) => System.Text.RegularExpressions.Regex.Replace(gpu, @"^(NVIDIA\s+)?(GeForce\s+)?", "");
+
     void StartLive(ProbeResult probe)
     {
         _live = new OpenAiBackend(Endpoint, _http);
+        Hub.ServingBandwidth = LiveBandwidthNow();
+        Hub.FixedStepSeconds = 0.00105;
+        Hub.Clock.RealTime();                  // a real server runs in real time
         _backend = _live;
         bool nim = Options.ServerIsNim ?? probe.IsNim;
         bool container = Options.ServerInContainer ?? nim;
@@ -249,15 +394,19 @@ public sealed class ObservatoryController : IDisposable
         Hub.DriverVersion = null;
         Hub.GpuStatus = Options.UseNvidiaSmi ? "nvidia-smi starting…" : "GPU numbers off (nvidia-smi not used)";
         _poller = new MetricsPoller(Hub, _live, model, Options.MetricsInterval);
+        _aiperf = Options.AiperfPorts is { } ports ? new AiperfFeed(Hub, Options.AiperfInterval, ports.First, ports.Count) : null;
         _paused = false;
         StartSources();
     }
 
     void StartSimulated(string message)
     {
-        _sim = new SimulatedBackend(Options.Simulation, () => Hub.Now);
+        var spec = _scenario?.Apply(SimulatedSpec) ?? SimulatedSpec;
+        _sim = new SimulatedBackend(spec, () => Hub.Now);
         _backend = _sim;
-        var spec = Options.Simulation;
+        Hub.ServingBandwidth = spec.BandwidthBytesPerSecond;
+        Hub.FixedStepSeconds = spec.FixedStepSeconds;
+        Hub.Clock.Speed = _simSpeed;           // slow time, if it was chosen
         Hub.Server = new ServerInfo
         {
             Mode = ObservatoryMode.Simulated,
@@ -282,8 +431,16 @@ public sealed class ObservatoryController : IDisposable
     void StartSources()
     {
         _poller?.Start();
+        _aiperf?.Start();
         if (_sim is { } sim)
-            _simGpu ??= new Timer(_ => Hub.SetGpu(sim.SampleGpu(Hub.Now)), null, TimeSpan.Zero, TimeSpan.FromMilliseconds(500));
+            _simGpu ??= new Timer(_ =>
+            {
+                double now = Hub.Now;
+                Hub.SetGpu(sim.SampleGpu(now));
+                // The AIPerf-like client reports like AIPerf; it says so (simulated AIPerf).
+                var client = sim.ClientSnapshot(now);
+                if (client is not null || Hub.Aiperf is { Simulated: true }) Hub.OnAiperf(client);
+            }, null, TimeSpan.Zero, TimeSpan.FromMilliseconds(500));
         else if (_live is not null && Options.UseNvidiaSmi)
         {
             _smi ??= new NvidiaSmiMonitor(Hub);
@@ -294,6 +451,7 @@ public sealed class ObservatoryController : IDisposable
     void StopSources()
     {
         _poller?.Stop();
+        _aiperf?.Stop();
         _simGpu?.Dispose(); _simGpu = null;
         _smi?.Stop();
     }
@@ -303,6 +461,7 @@ public sealed class ObservatoryController : IDisposable
         StopReplay();
         StopSources();
         _poller?.Dispose(); _poller = null;
+        _aiperf?.Dispose(); _aiperf = null;
         _sim?.Dispose(); _sim = null;
         _live?.Dispose(); _live = null;
         _backend = null;
@@ -429,21 +588,40 @@ public sealed class ObservatoryController : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { LastSessionPath = "session not saved: " + e.Message; }
     }
 
-    /// <summary>The sessions a picker offers: the bundled sample first, then the user's recordings, newest first.</summary>
+    /// <summary>Observe's bundled stories: recordings with their own narration, in content/observe/recordings.</summary>
+    public string? StoriesFolder => ContentFolder is { } c && Directory.Exists(Path.Combine(c, "recordings")) ? Path.Combine(c, "recordings") : null;
+
+    /// <summary>
+    /// The sessions a picker offers: the bundled sample first, then the bundled stories (by file name), then the user's
+    /// recordings, newest first. A bundled story whose narration can't be read or parsed is left out (its replay would
+    /// say why). A user's recording with a story file beside it is labelled with the story's title.
+    /// </summary>
     public IReadOnlyList<SessionListing> ListSessions(int max = 30)
     {
         var list = new List<SessionListing>();
         if (SampleSessionPath is { } sp && ObserveSession.ReadHeader(sp) is { } h) list.Add(new SessionListing(sp, h, Bundled: true));
+        if (StoriesFolder is { } stories)
+            foreach (var file in Files(stories).OrderBy(x => x.Name, StringComparer.Ordinal))
+                if (StoryTitle(file.FullName) is { } title && ObserveSession.ReadHeader(file.FullName) is { } sh)
+                    list.Add(new SessionListing(file.FullName, sh, Bundled: true, Story: title));
         if (SessionsFolder is { } f && Directory.Exists(f))
-        {
-            try
-            {
-                foreach (var file in new DirectoryInfo(f).GetFiles("*.jsonl").OrderByDescending(x => x.LastWriteTimeUtc).Take(max))
-                    if (ObserveSession.ReadHeader(file.FullName) is { } hh) list.Add(new SessionListing(file.FullName, hh, Bundled: false));
-            }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        }
+            foreach (var file in Files(f).OrderByDescending(x => x.LastWriteTimeUtc).Take(max))
+                if (ObserveSession.ReadHeader(file.FullName) is { } hh)
+                    list.Add(new SessionListing(file.FullName, hh, Bundled: false, Story: StoryTitle(file.FullName)));
         return list;
+
+        static FileInfo[] Files(string folder)
+        {
+            try { return new DirectoryInfo(folder).GetFiles("*.jsonl"); }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return []; }
+        }
+
+        // One file that can't be read leaves out only its own story.
+        static string? StoryTitle(string session)
+        {
+            try { return SessionStory.For(session)?.Title; }
+            catch (Exception e) when (e is NarrationException or IOException or UnauthorizedAccessException) { return null; }
+        }
     }
 
     // ---- replay ---------------------------------------------------------------------------------
@@ -453,24 +631,41 @@ public sealed class ObservatoryController : IDisposable
     /// The real sources stop first (agents, server, metrics, nvidia-smi, simulator; a recording in progress is saved),
     /// and the page shows REPLAY until the next Connect. Returns once it plays; <see cref="Player"/>'s Completion and
     /// <see cref="ReplayEnded"/> mark the end, where the page holds the last frame. A file that is not a session throws
-    /// <see cref="InvalidDataException"/> before anything changes.
+    /// <see cref="InvalidDataException"/> before anything changes. Returns false when a Connect or another replay asked
+    /// for while this file loaded took over, so this one didn't start.
     /// </summary>
-    public async Task StartReplayAsync(string sessionPath, double speed = 0.25, CancellationToken ct = default)
+    public async Task<bool> StartReplayAsync(string sessionPath, double speed = 0.25, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
+        int pick = Interlocked.Increment(ref _replayPicks), connects = Volatile.Read(ref _connects);
         var session = await Task.Run(() => ObserveSession.Load(sessionPath), ct).ConfigureAwait(false);
-        Interlocked.Increment(ref _generation);
+        // Its story, if it has one, combined with the usual cards: before anything stops, so a broken story or a
+        // card id that clashes with a usual one fails the replay and leaves the page as it was.
+        var story = await Task.Run(() => SessionStory.For(sessionPath), ct).ConfigureAwait(false);
+        NarrationScript? storyScript = null;
+        if (story is not null) lock (_narration) { EnsureScriptLocked(); storyScript = story.ScriptWith(_script); }
+        // A replay or a Connect asked for while this file loaded wins, even if it was ready first.
+        int gen;
+        lock (_picks)
+        {
+            if (_disposed || pick != Volatile.Read(ref _replayPicks) || connects != _connects) return false;
+            gen = Interlocked.Increment(ref _generation);
+        }
         TryCancel(_connectCts);                  // a Connect still probing gives up and starts nothing
         await _switch.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_disposed) return;
+            if (Stale(gen)) return false;
             await StopAgentsAsync().ConfigureAwait(false);
             lock (_gate)
             {
-                if (_disposed) return;
+                if (Stale(gen)) return false;
                 SaveRecordingQuietly();
                 TearDown();
+                _scenario = null;
+                // Sessions recorded before the header carried it were all made on the RTX 3070.
+                Hub.ServingBandwidth = session.Header.BandwidthGbs is > 0 and double gbs ? gbs * 1e9 : 448e9;
+                Hub.FixedStepSeconds = 0.00105;
                 var player = new SessionPlayer(Hub, session, speed);
                 player.AfterApply = NarrateTick;
                 player.Finished += () => ReplayEnded?.Invoke();
@@ -478,14 +673,19 @@ public sealed class ObservatoryController : IDisposable
                 {
                     _cues.Clear();
                     if (_narrateReplay) EnsureScriptLocked();
+                    _story = story;
+                    _storyNarrator = storyScript is null ? null : new Narrator(storyScript);
                     _player = player;
-                    player.Begin();
-                    _narrator?.Reset(Hub);       // the player's first tick waits for this lock
+                    // The narrators start over once the hub is cleared and before the first event plays. Reset after
+                    // Begin, a slow machine let the player's thread apply the run's start first, and "A run starts"
+                    // never fired.
+                    player.Begin(() => { _narrator?.Reset(Hub); _storyNarrator?.Reset(Hub); });
                 }
             }
         }
         finally { _switch.Release(); }
         EnsureNarrationTimer();
+        return true;
     }
 
     /// <summary>Change a replay's speed while it plays (0.25, 0.5, 1…).</summary>
@@ -508,6 +708,8 @@ public sealed class ObservatoryController : IDisposable
             hide = _cues.Current is not null;
             _cues.Clear();
             _narrator?.Reset(Hub);
+            _story = null;
+            _storyNarrator = null;
         }
         if (hide) CueChanged?.Invoke(null);
     }
@@ -522,6 +724,9 @@ public sealed class ObservatoryController : IDisposable
 
     /// <summary>Why narration is unavailable (no narration.json, or one that doesn't parse); null when it loaded.</summary>
     public string? NarrationError { get; private set; }
+
+    /// <summary>The story of the session being replayed (its own narration), or null.</summary>
+    public SessionStory? Story { get { lock (_narration) return _player is not null ? _story : null; } }
 
     /// <summary>The narration rules (loaded from the content folder on first use); null when unavailable.</summary>
     public NarrationScript? Narration { get { lock (_narration) { EnsureScriptLocked(); return _script; } } }
@@ -543,6 +748,7 @@ public sealed class ObservatoryController : IDisposable
                 {
                     EnsureScriptLocked();
                     _narrator?.Reset(Hub);               // what already happened doesn't fire now
+                    _storyNarrator?.Reset(Hub);
                 }
                 else
                 {
@@ -569,6 +775,29 @@ public sealed class ObservatoryController : IDisposable
         get { lock (_narration) return _narrateLive; }
         set { if (_player is null) Narrate = value; else lock (_narration) _narrateLive = value; }
     }
+
+    /// <summary>
+    /// Assist mode: a "Now:" line that explains every moment (<see cref="AssistText"/>), with narration on. The page
+    /// also slows time when it turns it on.
+    /// </summary>
+    public bool Assist
+    {
+        get { lock (_narration) return _assist; }
+        set
+        {
+            lock (_narration)
+            {
+                _assist = value;
+                _assistText = null;
+                _assistNarrator.Reset();
+                if (value) { _narrateLive = true; _narrateReplay = true; EnsureScriptLocked(); }
+            }
+            if (value) EnsureNarrationTimer();
+        }
+    }
+
+    /// <summary>Assist mode's line for this moment, or null when Assist is off or nothing was read yet.</summary>
+    public string? AssistText { get { lock (_narration) return _assistText; } }
 
     /// <summary>The user read the card: hide it and, if it held the replay, play on (the next card may show at once).</summary>
     public void ContinueAfterCue()
@@ -623,9 +852,26 @@ public sealed class ObservatoryController : IDisposable
             if (_disposed) return;
             var p = _player;
             bool on = p is not null ? _narrateReplay : _narrateLive;
-            if (on) EnsureScriptLocked();
-            if (on && _narrator is not null)
-                foreach (var cue in _narrator.Evaluate(Hub)) _cues.Add(cue);
+            if (p is null && Mode == ObservatoryMode.Live) Hub.ServingBandwidth = LiveBandwidthNow();
+            // Only the simulator knows why a request waits; a real server's metrics don't say.
+            if (p is null && _sim is { } simNow)
+            {
+                var (why, pre, waiting) = simNow.Inspect(e => (e.HeadWaitReason, e.PrefilledLastStep, e.WaitingCount));
+                // A request that came in during the current step hasn't been looked at yet: the reason is from before it.
+                if (why == WaitReason.None && waiting > 0) why = WaitReason.Arrived;
+                Hub.SimWaitReason = (double)why;
+                Hub.SimPrefilling = pre;
+            }
+            else { Hub.SimWaitReason = null; Hub.SimPrefilling = null; }
+            if (on || _assist) EnsureScriptLocked();
+            // A replay with a story narrates with its cues (and the usual ones after them, if the story keeps them).
+            var narrator = (p is not null ? _storyNarrator : null) ?? _narrator;
+            if ((on || _assist) && narrator is not null)
+            {
+                var fired = narrator.Evaluate(Hub);
+                if (on) foreach (var cue in fired) _cues.Add(cue);
+                if (_assist) _assistText = _assistNarrator.Describe(narrator.Values, Hub.Now, _wall.Elapsed.TotalSeconds);
+            }
             changed = _cues.Tick(_wall.Elapsed.TotalSeconds, p is { IsPlaying: true });
             if (changed && p is not null) p.CuePaused = _cues.Holding;
             show = _cues.Current;

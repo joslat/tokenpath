@@ -320,12 +320,15 @@
 
                   <!-- A benchmark handed in by the host app, for example Lab 5's sweep. -->
                   <Border x:Name="MeasuredPanel" IsVisible="{Binding ShowMeasured}" Background="{DynamicResource PanelBrush}" BorderBrush="#76B900" BorderThickness="1" CornerRadius="8" Padding="14,8">
-                    <WrapPanel ItemSpacing="12" LineSpacing="6">
-                      <TextBlock Text="{Binding MeasuredText}" FontWeight="SemiBold" VerticalAlignment="Center"/>
-                      <Button x:Name="UseMeasuredButton" Classes="accent" Content="Use the measurement" Command="{Binding UseMeasuredCommand}" IsVisible="{Binding !MeasuredInUse}"
-                              ToolTip.Tip="Puts the measured value in &quot;One copy holds&quot;."/>
-                      <TextBlock Classes="label" Text="In use" IsVisible="{Binding MeasuredInUse}" VerticalAlignment="Center"/>
-                    </WrapPanel>
+                    <StackPanel Spacing="6">
+                      <WrapPanel ItemSpacing="12" LineSpacing="6">
+                        <TextBlock Text="{Binding MeasuredText}" FontWeight="SemiBold" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <Button x:Name="UseMeasuredButton" Classes="accent" Content="Use the measurement" Command="{Binding UseMeasuredCommand}" IsVisible="{Binding !MeasuredInUse}"
+                                ToolTip.Tip="Puts the measured value in &quot;One copy holds&quot;, and the run's output and input tokens and GPUs per copy when it has them."/>
+                        <TextBlock Classes="label" Text="In use" IsVisible="{Binding MeasuredInUse}" VerticalAlignment="Center"/>
+                      </WrapPanel>
+                      <TextBlock x:Name="MeasuredCost" Text="{Binding MeasuredCostText}" IsVisible="{Binding ShowMeasuredCost}" TextWrapping="Wrap" FontSize="13.5"/>
+                    </StackPanel>
                   </Border>
 
                   <v:StepPicture x:Name="Picture" IsVisible="{Binding HasPicture}" Height="272" Sizing="{Binding Sizing}" Step="{Binding Step}" HideAnswer="{Binding Hidden}"/>

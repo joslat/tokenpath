@@ -185,7 +185,7 @@ lab = {
                         "grep": "Keep only the matching text.",
                         "-o 'CUDA Version: [0-9.]*'": "grep -o prints only the match: 'CUDA Version: 12.6'.",
                         "-o '[0-9.]*$')": "Then only the number at its end.",
-                        "python3": "Ubuntu's Python.",
+                        "python3": "The lab venv's Python (the runner activates ~/.venvs/inferencelabs).",
                         "content/lab5/needs.py": "A short script in the repo: reads NVIDIA_REQUIRE_CUDA from the configuration and compares it with your driver. Open it to read it.",
                         "\"$DRV\"": "Your driver's CUDA version.",
                         "tee": "Show the result and save it.",

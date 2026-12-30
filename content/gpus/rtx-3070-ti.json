@@ -1,0 +1,18 @@
+{
+  "name": "RTX 3070 Ti",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ampere",
+  "computeCapability": "8.6",
+  "memoryGb": 8,
+  "memoryType": "GDDR6X",
+  "busBits": 256,
+  "memoryGbps": 19,
+  "bandwidthGbs": 608,
+  "powerW": 290,
+  "bf16Tflops": 43.5,
+  "match": [
+    "RTX 3070 Ti"
+  ],
+  "source": "NVIDIA's published specifications for the card; power and dense BF16 tensor rates (FP32 accumulate) from NVIDIA's RTX Blackwell GPU architecture whitepaper, Table 5"
+}

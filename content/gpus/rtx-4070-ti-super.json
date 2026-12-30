@@ -1,0 +1,19 @@
+{
+  "name": "RTX 4070 Ti SUPER",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ada Lovelace",
+  "computeCapability": "8.9",
+  "memoryGb": 16,
+  "memoryType": "GDDR6X",
+  "busBits": 256,
+  "memoryGbps": 21,
+  "bandwidthGbs": 672,
+  "powerW": 285,
+  "bf16Tflops": 88.2,
+  "fp8Tflops": 176.4,
+  "match": [
+    "RTX 4070 Ti SUPER"
+  ],
+  "source": "NVIDIA's published specifications for the card; NVIDIA publishes no dense tensor rate for this card: dense BF16 (FP32 accumulate) is 2 × its FP32 rate and FP8 4 ×, as for every GeForce card in NVIDIA's whitepapers (FP32: 44.1 TFLOPS, 8,448 cores × 2 × 2.61 GHz)"
+}

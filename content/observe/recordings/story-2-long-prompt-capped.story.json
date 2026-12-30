@@ -1,0 +1,39 @@
+{
+  "title": "The same run, with long prefills capped",
+  "about": "As the story before, with vLLM started with --long-prefill-token-threshold 1024.",
+  "general": false,
+  "cues": [
+    {
+      "id": "cap-start",
+      "when": "batch_started",
+      "target": "TourAgentPane",
+      "pause": true,
+      "title": "The same run, with long prefills capped",
+      "text": "Again another client sent 12,000 random tokens 0.3 s before the four agents. This server runs with --long-prefill-token-threshold 1024: a request with more than 1,024 tokens still to prefill gets at most 1,024 of a step's 2,048, which leaves room in every step for others. The agents' prompts are over 1,024 tokens too, but almost all of each is in the prefix cache, so only a few tokens are left to compute."
+    },
+    {
+      "id": "cap-ttft",
+      "when": "first_token",
+      "target": "TourSpans",
+      "pause": true,
+      "title": "First token after {ttft_ms:0} ms",
+      "text": "It was 528 ms without the cap: about half. Each step still carries 1,024 of the long prompt's tokens, and late in a 12,000-token prompt such a step takes about 0.1 s, because each chunk also attends to all the tokens before it. vLLM schedules a step ahead, so the agents' few tokens wait for the step under way and the one already scheduled behind it, then go in the one after."
+    },
+    {
+      "id": "cap-decode",
+      "when": "itl_ms >= 15",
+      "target": "TourEngineNumbers",
+      "pause": true,
+      "title": "Tokens come slower: {itl_ms:0} ms apart",
+      "text": "While the long prompt is prefilled, every step also carries 1,024 of its tokens, so each step, and each of the agents' tokens, takes longer. Over a whole plan call the tokens came 12 to 19 ms apart, against 7 to 10 without the cap. The cap moved part of the agents' wait from before their first token to between their tokens."
+    },
+    {
+      "id": "cap-done",
+      "when": "batch_finished",
+      "target": "TourSplit",
+      "pause": true,
+      "title": "What the cap bought",
+      "text": "The run took {batch_s:0.0} s, against 2.3 s without the cap: the agents saw their first token about twice as soon, and their plan calls ended at about the same time. The other client's answer took 1.21 s instead of 1.17 s (timed by that client), as its prefill takes 12 steps instead of 6. The cap suits streaming chat, where the first word matters most; it doesn't make the server do more work per second."
+    }
+  ]
+}

@@ -1,0 +1,47 @@
+{
+  "title": "One long prompt holds up four agents",
+  "about": "Recorded on an RTX 3070, Qwen3 0.6B in vLLM: another client sends 12,000 tokens, and four agents start 0.3 s later.",
+  "general": false,
+  "cues": [
+    {
+      "id": "lp-start",
+      "when": "batch_started",
+      "target": "TourAgentPane",
+      "pause": true,
+      "title": "Four agents start behind a long prompt",
+      "text": "0.3 s ago another client sent one prompt of 12,000 random tokens to the same server, asking for 32 tokens back. Each agent's first call is about 2,000 tokens. With no long prompt ahead, a call like that gets its first token in 70 to 90 ms on this card, as the agents' later calls show (the 90 ms ones went in two at a time)."
+    },
+    {
+      "id": "lp-blocked",
+      "when": "lanes_waiting >= 4 && clock_s >= 0.55",
+      "target": "TourLanes",
+      "pause": true,
+      "title": "0.2 s in, still no first token",
+      "text": "With nothing ahead, they would have it by now. The server is prefilling the other client's prompt. Chunked prefill gives it 2,048 tokens per step, the step's whole token budget, so the agents' prompts can't start, though they need very little: they are almost all in the prefix cache."
+    },
+    {
+      "id": "lp-ttft",
+      "when": "first_token",
+      "target": "TourSpans",
+      "pause": true,
+      "title": "First token after {ttft_ms:0} ms",
+      "text": "All four got it at the same moment, 6 to 8× later than with no long prompt ahead. 8,208 of their 8,248 prompt tokens were in the prefix cache, from an earlier run of the same agents, so they needed about 40 tokens of prefill between them. The wait was the rest of the long prompt's prefill: on its own, 12,000 tokens take about 0.83 s to a first token with this model on this card, and it had a 0.3 s head start."
+    },
+    {
+      "id": "lp-answer",
+      "when": "ttft_ms > 0 && ttft_ms < 200",
+      "target": "TourSpans",
+      "pause": true,
+      "title": "The next call: first token after {ttft_ms:0} ms",
+      "text": "The same agent, a prompt of the same kind, and nothing ahead of it. The other client got its answer 1.17 s after sending (timed by that client): 12,000 tokens of prefill, then 32 of decode."
+    },
+    {
+      "id": "lp-done",
+      "when": "batch_finished",
+      "target": "TourSplit",
+      "pause": true,
+      "title": "Where the agents' time went",
+      "text": "The run took {batch_s:0.0} s, and {queue_pct:0}% of the agents' time went to waiting for a first token. vLLM's dial for this is --long-prefill-token-threshold, which caps how many of a step's tokens one request may take. A smaller step budget alone wouldn't help: the long prompt would still fill every step. The next story is the same run with the cap at 1,024."
+    }
+  ]
+}

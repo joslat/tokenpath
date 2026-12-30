@@ -165,10 +165,13 @@ public sealed class StationBlock
 
     Control PromptCard(string prompt)
     {
-        var text = new SelectableTextBlock { Text = prompt, FontFamily = Skin.Mono, FontSize = 12.5, Foreground = Skin.CodeInk, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        // The prompt names parameters ({{levels}}): it shows, and copies, the current values.
+        string Filled() => _ctx.Expand(prompt, "{{run_dir}}");
+        var text = new SelectableTextBlock { Text = Filled(), FontFamily = Skin.Mono, FontSize = 12.5, Foreground = Skin.CodeInk, TextWrapping = TextWrapping.Wrap, IsVisible = false };
+        if (prompt.Contains("{{")) _ctx.ParamsChanged += () => text.Text = Filled();
         Button? toggle = null;
         toggle = Ui.Btn("Show", () => { text.IsVisible = !text.IsVisible; toggle!.Content = text.IsVisible ? "Hide" : "Show"; });
-        var copy = Ui.Btn("Copy prompt", () => _ = TopLevel.GetTopLevel(Footer)?.Clipboard?.SetTextAsync(prompt));
+        var copy = Ui.Btn("Copy prompt", () => _ = TopLevel.GetTopLevel(Footer)?.Clipboard?.SetTextAsync(Filled()));
         return Ui.Card(Ui.V(8,
             Ui.H(10, Ui.T("Prefer an IDE agent? This station as a prompt", 13.5, Skin.Soft, FontWeight.SemiBold, wrap: false), toggle, copy),
             text), 14, Skin.Panel);

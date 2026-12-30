@@ -1,0 +1,19 @@
+{
+  "name": "RTX 3070",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ampere",
+  "computeCapability": "8.6",
+  "memoryGb": 8,
+  "memoryType": "GDDR6",
+  "busBits": 256,
+  "memoryGbps": 14,
+  "bandwidthGbs": 448,
+  "powerW": 220,
+  "bf16Tflops": 40.6,
+  "match": [
+    "RTX 3070"
+  ],
+  "source": "NVIDIA's published specifications for the card; BF16 is the dense tensor rate with FP32 accumulate, from NVIDIA's Ampere GA102 whitepaper",
+  "notes": "The card the labs were written and tested on."
+}

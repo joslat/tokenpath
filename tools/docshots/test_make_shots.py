@@ -57,6 +57,12 @@ class ScrubTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             self.scrub({"env.txt": b"NVIDIA_API_KEY=nvapi-" + b"A" * 40 + b"\n"}, set())
 
+    def test_a_name_glued_to_other_letters_stops_the_run(self):
+        with self.assertRaises(SystemExit):
+            self.scrub({"log.txt": b"built by alicia_dev on her laptop\n"}, {"alicia"})
+        # A short name inside an ordinary word is not a hit.
+        self.assertEqual(self.scrub({"r.txt": b"maximum throughput\n"}, {"max"})["r.txt"], b"maximum throughput\n")
+
     def test_pictures_are_not_touched(self):
         png = b"\x89PNG\r\n/home/someone/x"
         self.assertEqual(self.scrub({"a.png": png}, set())["a.png"], png)

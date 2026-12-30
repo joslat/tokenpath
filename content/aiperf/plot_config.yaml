@@ -1,0 +1,182 @@
+# Tokenpath's plot configuration for AIPerf's dashboard (aiperf plot --dashboard).
+#
+# The app copies this file for each launch and fills the two default lists below from plots.json: which charts a lab
+# shows first, without the per-GPU charts when none of its runs recorded GPU readings. Every chart defined here is
+# also offered in the dashboard's "Hidden plots" list.
+#
+# The format is AIPerf's own (its default is ~/.aiperf/plot_config.yaml). Metric names are the keys of a run's
+# profile_export_aiperf.json; stat is avg, p50, p90 and so on.
+#
+# Check a change with: wsl -- python3 tools/aiperf/check_plot_config.py <run folders>
+
+visualization:
+  multi_run_defaults:
+    # tokenpath:multi_run_defaults
+
+  single_run_defaults:
+    # tokenpath:single_run_defaults
+
+  # ---------------------------------------------------------------------------------------------------------------
+  # Comparing runs. labels: the text at each point; groups: one line and colour per value.
+  # ---------------------------------------------------------------------------------------------------------------
+  multi_run_plots:
+    ttft_vs_input_length:
+      type: scatter_line
+      description: "The slope is the server's prefill time per prompt token; where the line meets zero is the fixed cost (network and overhead)."
+      x:
+        metric: input_sequence_length
+        stat: avg
+      y:
+        metric: time_to_first_token
+        stat: avg
+      labels: [run_name]
+      groups: [model]
+      x_label: "Prompt length (tokens)"
+      y_label: "Time to first token (ms)"
+      title: "TTFT against prompt length"
+
+    interactivity_vs_throughput:
+      type: scatter_line
+      description: "More users in flight: the server makes more tokens in total, and each user gets fewer. The bend is the knee."
+      x:
+        metric: output_token_throughput_per_user
+        stat: avg
+      y:
+        metric: output_token_throughput
+        stat: avg
+      labels: [concurrency]
+      groups: [model]
+      x_label: "Tokens per second, each user"
+      y_label: "Tokens per second, whole server"
+      title: "Each user against the whole server"
+
+    itl_vs_throughput:
+      type: scatter_line
+      description: "Each point is a concurrency level. ITL stays near the decode floor while more users add throughput almost for free; past the knee it climbs."
+      x:
+        metric: output_token_throughput
+        stat: avg
+      y:
+        metric: inter_token_latency
+        stat: avg
+      labels: [concurrency]
+      groups: [model]
+      x_label: "Tokens per second, whole server"
+      y_label: "Inter-token latency (ms)"
+      title: "ITL against throughput"
+
+    ttft_vs_throughput:
+      type: scatter_line
+      description: "How time to first token changes as the request rate grows across runs."
+      x:
+        metric: time_to_first_token
+        stat: avg
+      y:
+        metric: request_throughput
+        stat: avg
+      labels: [run_name]
+      groups: [model]
+      title: "TTFT against throughput"
+
+    latency_vs_throughput:
+      type: scatter_line
+      description: "What each answer's full time costs in total server throughput."
+      x:
+        metric: request_latency
+        stat: avg
+      y:
+        metric: output_token_throughput
+        stat: avg
+      labels: [run_name]
+      groups: [model]
+      x_label: "Request latency (ms)"
+      y_label: "Tokens per second, whole server"
+      title: "Latency against throughput"
+
+    # Need GPU readings (aiperf profile --gpu-telemetry pynvml): left out when no run has them.
+    pareto_curve_throughput_per_gpu_vs_latency:
+      type: pareto
+      description: "The best throughput per GPU for each latency: the frontier."
+      x:
+        metric: request_latency
+        stat: avg
+      y:
+        metric: output_token_throughput_per_gpu
+        stat: avg
+      labels: [concurrency]
+      groups: [model]
+      title: "Pareto: throughput per GPU against latency"
+
+    pareto_curve_throughput_per_gpu_vs_interactivity:
+      type: pareto
+      description: "System efficiency against each user's speed."
+      x:
+        metric: output_token_throughput_per_user
+        stat: avg
+      y:
+        metric: output_token_throughput_per_gpu
+        stat: avg
+      labels: [concurrency]
+      groups: [model]
+      title: "Pareto: throughput per GPU against tokens per user"
+
+  # ---------------------------------------------------------------------------------------------------------------
+  # One run over time.
+  # ---------------------------------------------------------------------------------------------------------------
+  single_run_plots:
+    ttft_over_time:
+      type: scatter
+      description: "Each request's time to first token, in the order they were sent."
+      x: request_number
+      y: time_to_first_token
+      title: "TTFT per request"
+
+    itl_over_time:
+      type: scatter
+      description: "Each request's inter-token latency."
+      x: request_number
+      y: inter_token_latency
+      title: "ITL per request"
+
+    latency_over_time:
+      type: scatter_with_percentiles
+      description: "Request latency with rolling p50, p95 and p99 lines, to spot a slowdown."
+      x: timestamp
+      y: request_latency
+      title: "Request latency over time"
+
+    ttft_timeline:
+      type: request_timeline
+      description: "Each request as a bar: waiting for the first token, then generating."
+      x: request_start_ns
+      y: time_to_first_token
+      title: "Request timeline"
+
+    dispersed_throughput_over_time:
+      type: area
+      description: "Output tokens per second across the run."
+      x: timestamp_s
+      y: throughput_tokens_per_sec
+      title: "Throughput over time"
+
+    # Needs GPU readings: left out when the run has none.
+    gpu_utilization_and_throughput_over_time:
+      type: dual_axis
+      description: "Token throughput with the GPU's utilisation under it."
+      x: timestamp_s
+      y: throughput_tokens_per_sec
+      y2: nvidia_gpu_utilization
+      title: "Throughput and GPU utilisation"
+      primary_style:
+        mode: lines
+        line_shape: hv
+      secondary_style:
+        mode: lines
+        fill: tozeroy
+      supplementary_col: active_requests
+
+settings:
+  server_metrics_downsampling:
+    enabled: true
+    window_size_seconds: 5.0
+    aggregation_method: "mean"

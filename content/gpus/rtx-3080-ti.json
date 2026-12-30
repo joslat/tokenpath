@@ -1,0 +1,18 @@
+{
+  "name": "RTX 3080 Ti",
+  "vendor": "nvidia",
+  "kind": "consumer",
+  "arch": "Ampere",
+  "computeCapability": "8.6",
+  "memoryGb": 12,
+  "memoryType": "GDDR6X",
+  "busBits": 384,
+  "memoryGbps": 19,
+  "bandwidthGbs": 912,
+  "powerW": 350,
+  "bf16Tflops": 68.2,
+  "match": [
+    "RTX 3080 Ti"
+  ],
+  "source": "NVIDIA's published specifications for the card; power and dense BF16 tensor rates (FP32 accumulate) from NVIDIA's Ada GPU architecture whitepaper, Table 3"
+}

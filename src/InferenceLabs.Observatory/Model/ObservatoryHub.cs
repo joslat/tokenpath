@@ -59,6 +59,8 @@ public sealed record ReplayInfo
     public double Base { get; init; }
     /// <summary>Recorded seconds the replay lasts.</summary>
     public double Duration { get; init; }
+    /// <summary>The recording's own time (its events' t) at which the replay starts, after the skipped lead-in.</summary>
+    public double RecordedStart { get; init; }
     /// <summary>The last event has played: the page holds the last frame.</summary>
     public bool Ended { get; init; }
     /// <summary>The clock stands still on a narration card until the user continues.</summary>
@@ -68,6 +70,9 @@ public sealed record ReplayInfo
 
     /// <summary>Recorded seconds played so far.</summary>
     public double Position(double hubNow) => Math.Clamp(hubNow - Base, 0, Duration);
+
+    /// <summary>Where the replay stands on the recording's own clock (the t its events carry).</summary>
+    public double RecordedTime(double hubNow) => RecordedStart + Position(hubNow);
 }
 
 /// <summary>A fixed-length history of one measure, for a sparkline. NaN = not reported.</summary>
@@ -135,6 +140,18 @@ public sealed class ObservatoryHub
     volatile MetricsWindow? _window;
     volatile GpuSample? _gpu;
     volatile ExternalLoad _external = ExternalLoad.None;
+    // AIPerf's latest reading and the comparison's starting point change together, under one lock: the feed's thread
+    // writes them, the metrics poll fills in the server's side, and the painter and narrator read both.
+    readonly object _aiperfLock = new();
+    AiperfSnapshot? _aiperf;
+    AiperfBase? _aiperfBase;
+    // The server's recent readings (about two minutes): the comparison starts at the one before AIPerf's profiling
+    // began, and reads the one nearest the moment AIPerf's numbers describe, which lag by up to its stats interval.
+    readonly List<MetricsSnapshot> _serverHistory = new();
+    const double ServerHistorySeconds = 120;
+    // The token gap at AIPerf's last three different readings (what they showed, their moment, the gap), for a gap that
+    // holds. Two polls of the same numbers are one reading.
+    readonly List<(AiperfSnapshot Shown, double At, double? Gap)> _gapHistory = new();
     volatile string _gpuStatus = "nvidia-smi not started";
     volatile string? _driverVersion, _lastTracePath;
     TimeSpan _toolPause;
@@ -179,6 +196,22 @@ public sealed class ObservatoryHub
     public MetricsWindow? Window => _window;
     public GpuSample? Gpu => _gpu;
 
+    /// <summary>
+    /// The serving card's peak memory bandwidth in bytes/s: the simulated card's, the one the host says is in the PC
+    /// (Live), or the one a session was recorded on. Narration's decode floor is <see cref="WeightsBytes"/> ÷ this.
+    /// </summary>
+    public double ServingBandwidth { get; set; } = 448e9;
+    /// <summary>The sized model's weights (Qwen3-0.6B in BF16 by default).</summary>
+    public double WeightsBytes { get; set; } = 1.2e9;
+    /// <summary>The per-step cost that doesn't scale with bytes: the simulator's, or the 1.05 ms Lab 2 measured on the 3070.</summary>
+    public double FixedStepSeconds { get; set; } = 0.00105;
+    /// <summary>
+    /// What only the simulator can know, refreshed on each narration tick: why the first waiting request can't start
+    /// (a <c>WaitReason</c> as a number), and whether the last step prefilled. Null from a real server and in replays.
+    /// </summary>
+    public double? SimWaitReason { get; set; }
+    public bool? SimPrefilling { get; set; }
+
     public string GpuStatus
     {
         get => _gpuStatus;
@@ -204,6 +237,188 @@ public sealed class ObservatoryHub
     }
 
     public ExternalLoad External => _external;
+
+    /// <summary>The AIPerf run Observe is reading (or the simulator's AIPerf-like client), null when there is none.</summary>
+    public AiperfSnapshot? Aiperf { get { lock (_aiperfLock) return _aiperf; } }
+
+    // Both ends when AIPerf started counting: the comparison starts there, so both cover the same requests. During
+    // AIPerf's warmup the server counts requests that AIPerf doesn't, so there's no starting point yet. Aligned: the
+    // start is AIPerf's profiling start itself (AIPerf's counts zero, the server's reading just before it), so the first
+    // wave counts on both sides; otherwise it's the moment Observe first read the run in profiling. OurTokens: our
+    // agents' tokens then, to tell whether they shared the server in the comparison's window.
+    // Provisional: taken from counts Observe hadn't seen change, so their moment was a guess (empty counts are empty
+    // whenever they were read); it's taken again at the first change. TtftClient/TtftServer: both ends after the first round. A closed loop's first wave starts all at once
+    // and waits longest for its first token, and the server counts those TTFTs when the tokens come out, AIPerf when the
+    // requests end: TTFT is compared from the second round on.
+    sealed record AiperfBase(AiperfSnapshot Client, double ClientAt, MetricsSnapshot? Server, long OurTokens, bool Aligned)
+    {
+        public bool Provisional { get; init; }
+        public AiperfSnapshot? TtftClient { get; init; }
+        public MetricsSnapshot? TtftServer { get; init; }
+    }
+    // Whether the current run's numbers have changed between two of Observe's polls: until then their moment is unknown.
+    bool _numbersTimed;
+
+    static bool SameRun(AiperfSnapshot a, AiperfSnapshot b) =>
+        a.BenchmarkId == b.BenchmarkId && a.Port == b.Port && a.Simulated == b.Simulated;
+
+    AiperfBase NewBase(AiperfSnapshot s)
+    {
+        long ours = Interlocked.Read(ref _ourTokens);
+        if (!s.Simulated && s.PhaseStart is double start)
+        {
+            MetricsSnapshot? before = null;
+            foreach (var m in _serverHistory) if (m.At <= start) before = m;
+            if (before is not null) return new AiperfBase(new AiperfSnapshot { At = start }, start, before, ours, true);
+        }
+        return new AiperfBase(s, s.DataAt, ServerNear(s.DataAt, null) ?? _metrics, ours, false) { Provisional = !s.Simulated && !_numbersTimed && s.Ttft.Count > 0 };
+    }
+
+    /// <summary>The server's reading nearest <paramref name="t"/>, not before <paramref name="from"/>'s.</summary>
+    MetricsSnapshot? ServerNear(double t, MetricsSnapshot? from)
+    {
+        MetricsSnapshot? best = null;
+        foreach (var m in _serverHistory)
+            if ((from is null || m.At >= from.At) && (best is null || Math.Abs(m.At - t) < Math.Abs(best.At - t))) best = m;
+        return best;
+    }
+
+    /// <summary>A new reading from AIPerf, or null when its run ended (or the feed stopped).</summary>
+    public void OnAiperf(AiperfSnapshot? snapshot)
+    {
+        if (Blocked) return;
+        var input = snapshot;
+        lock (_aiperfLock)
+        {
+            var prev = _aiperf;
+            if (snapshot is null)
+            {
+                if (prev is null) return;
+                _aiperf = null;
+                _aiperfBase = null;
+                _gapHistory.Clear();
+            }
+            else
+            {
+                // /api/progress didn't answer this time: the run is still in the phase it was in.
+                bool same = prev is not null && SameRun(prev, snapshot);
+                if (snapshot.Phase.Length == 0 && !snapshot.Simulated && same && prev!.Phase.Length > 0)
+                    snapshot = snapshot with { Phase = prev.Phase, PhaseElapsed = null, ProgressAge = null };
+                // The moment AIPerf's numbers describe: when they last changed. They change once per stats interval;
+                // between two polls that saw a change, it happened about half a poll ago.
+                if (!same) _numbersTimed = false;
+                if (!snapshot.Simulated)
+                {
+                    bool changed = same && !snapshot.SameNumbers(prev!);
+                    if (changed) _numbersTimed = true;
+                    snapshot = snapshot with
+                    {
+                        DataAge = same && !changed ? Math.Max(0, snapshot.At - prev!.DataAt)
+                            : same ? Math.Clamp((snapshot.At - prev!.At) / 2, 0, 0.5) : 0,
+                    };
+                }
+                if (!snapshot.Profiling)
+                    _aiperfBase = null;
+                else if (_aiperfBase is null || !same)
+                    _aiperfBase = NewBase(snapshot);
+                // A start taken before AIPerf said when its phase began is taken again, aligned, once it does.
+                else if (_aiperfBase is { Aligned: false } && !snapshot.Simulated && snapshot.PhaseStart is not null
+                         && NewBase(snapshot) is { Aligned: true } aligned)
+                {
+                    _aiperfBase = aligned;
+                    _gapHistory.Clear();
+                }
+                // Joined mid-run: the first start paired numbers of unknown age with the server as it was. Now that they
+                // changed, their moment is known: start again here.
+                else if (_aiperfBase is { Aligned: false, Provisional: true } && _numbersTimed)
+                {
+                    _aiperfBase = NewBase(snapshot);
+                    _gapHistory.Clear();
+                }
+                if (_aiperfBase is { TtftClient: null } tb && snapshot.Profiling
+                    && (snapshot.Ttft.Count - tb.Client.Ttft.Count) / snapshot.RoundSize >= 1)
+                    _aiperfBase = tb with { TtftClient = snapshot, TtftServer = ServerNear(snapshot.DataAt, tb.Server) ?? _metrics };
+                if (!same) _gapHistory.Clear();
+                _aiperf = snapshot;
+                if (_aiperfBase is { } b && Compare(snapshot, b) is { } cmp)
+                {
+                    if (_gapHistory.Count > 0 && _gapHistory[^1].Shown.SameNumbers(snapshot)) _gapHistory[^1] = (snapshot, snapshot.DataAt, cmp.TokensGapPercent);
+                    else _gapHistory.Add((snapshot, snapshot.DataAt, cmp.TokensGapPercent));
+                    if (_gapHistory.Count > 3) _gapHistory.RemoveAt(0);
+                }
+            }
+        }
+        // What the feed read, as it read it: a replay works the timing out again.
+        _recorder?.Record(new AiperfEvent(Now, input));
+    }
+
+    /// <summary>
+    /// AIPerf's view beside the server's, both from when Observe found the run to now; null without a run, or when the
+    /// run benchmarks another model than this server's.
+    /// </summary>
+    public AiperfComparison? CompareAiperf()
+    {
+        lock (_aiperfLock)
+        {
+            if (_aiperf is not { } a || _aiperfBase is not { } b) return null;
+            var cmp = Compare(a, b);
+            if (cmp is null) return null;
+            // Held: the smallest of the last three readings' gaps, when they span 2 s or more.
+            double? held = null;
+            if (_gapHistory.Count == 3 && _gapHistory[2].At - _gapHistory[0].At >= 2 && _gapHistory.All(g => g.Gap is not null))
+                held = _gapHistory.Min(g => g.Gap!.Value);
+            return cmp with { TokensGapHeldPercent = held };
+        }
+    }
+
+    // Call under _aiperfLock.
+    AiperfComparison? Compare(AiperfSnapshot a, AiperfBase b)
+    {
+        if (!a.Benchmarks(_server.Model)) return null;
+        // The server's side at the moment AIPerf's numbers describe, not at the latest poll.
+        var s0 = b.Server;
+        var m = ServerNear(a.DataAt, s0) ?? _metrics;
+        var c0 = b.Client;
+        double secs = a.DataAt - b.ClientAt;
+        double? clientTok = secs >= 1 ? (a.OutputTokens.Sum - c0.OutputTokens.Sum) / secs : null;
+        double? serverTtft = null, serverItl = null, serverTok = null, serverPrompt = null;
+        // TTFT from the second round on once a request has ended since; until then, the whole window.
+        bool settled = b.TtftClient is { } tcl && a.Ttft.Count > tcl.Ttft.Count;
+        var clientTtftFrom = settled ? b.TtftClient!.Ttft : c0.Ttft;
+        if (m is not null && s0 is not null)
+        {
+            static double? MeanSince(Histogram? now, Histogram? then)
+            {
+                if (now is null) return null;
+                double n = now.Count - (then?.Count ?? 0);
+                return n > 0 ? (now.Sum - (then?.Sum ?? 0)) / n : null;
+            }
+            serverTtft = MeanSince(m.Ttft, (settled ? b.TtftServer ?? s0 : s0).Ttft) * 1000;
+            serverItl = MeanSince(m.Itl, s0.Itl) * 1000;
+            double ss = m.At - s0.At;
+            // Tokens of the requests that finished, as AIPerf counts them: a closed loop finishes in waves, and a running
+            // count (generation_tokens_total) would run ahead of AIPerf between waves. Servers without the histogram: the count.
+            if (ss >= 1 && m.GenerationLength is { } gl && s0.GenerationLength is { } gl0) serverTok = Math.Max(0, gl.Sum - gl0.Sum) / ss;
+            else if (ss >= 1 && m.GenerationTokens is double g && s0.GenerationTokens is double g0) serverTok = Math.Max(0, g - g0) / ss;
+            // Per finished request from vLLM's histogram; servers without it: counters, which run high while prompts are in flight.
+            serverPrompt = MeanSince(m.PromptLength, s0.PromptLength);
+            if (serverPrompt is null && m.PromptLength is null && m.PromptTokens is double p && s0.PromptTokens is double p0
+                && m.RequestSuccess is double r && s0.RequestSuccess is double r0 && r - r0 > 0)
+                serverPrompt = (p - p0) / (r - r0);
+        }
+        return new AiperfComparison(secs,
+            a.Ttft.MeanSince(clientTtftFrom), serverTtft,
+            a.Itl.MeanSince(c0.Itl), serverItl,
+            clientTok, serverTok,
+            a.InputTokens.MeanSince(c0.InputTokens), serverPrompt)
+        {
+            AgentsShared = Interlocked.Read(ref _ourTokens) > b.OurTokens || InFlight > 0,
+            ClientRequests = Math.Max(0, a.Ttft.Count - c0.Ttft.Count),
+            Rounds = Math.Max(0, a.Ttft.Count - c0.Ttft.Count) / a.RoundSize,
+            TtftSettled = settled || a.Simulated,
+            Aligned = b.Aligned,
+        };
+    }
 
     /// <summary>
     /// The last window that had observations, and when (hub seconds). The sparklines show gaps for quiet windows;
@@ -366,6 +581,7 @@ public sealed class ObservatoryHub
     void ClearSeries()
     {
         _metrics = null; _window = null; _external = ExternalLoad.None; _externalPolls = 0;
+        lock (_aiperfLock) { _aiperf = null; _aiperfBase = null; _serverHistory.Clear(); _gapHistory.Clear(); }
         LastTtftMean = null; LastTtftAt = null; LastTtftP50 = null; LastTtftP50Bucket = null;
         LastItlMean = null; LastItlAt = null; LastHitRate = null; LastHitAt = null;
         TokensPerSecond.Clear(); Running.Clear(); Waiting.Clear(); KvPercent.Clear(); TtftMeanMs.Clear(); PrefixHitPercent.Clear();
@@ -401,6 +617,13 @@ public sealed class ObservatoryHub
         var prev = _metrics;
         var window = MetricsWindow.Between(prev, snapshot);
         _metrics = snapshot;
+        // AIPerf was found before the server's first reading: the server's side starts now.
+        lock (_aiperfLock)
+        {
+            _serverHistory.Add(snapshot);
+            while (_serverHistory.Count > 0 && snapshot.At - _serverHistory[0].At > ServerHistorySeconds) _serverHistory.RemoveAt(0);
+            if (_aiperfBase is { Server: null } ab) _aiperfBase = ab with { Server = snapshot };
+        }
         _window = window;
         double at = snapshot.At;
         if (window?.TtftMean is double t)

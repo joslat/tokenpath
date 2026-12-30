@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia;
+using InferenceSizer.Core;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -22,6 +23,8 @@ public sealed class SetupView : ScrollViewer
         Content = _root;
         HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled;
         app.ReadyChanged += Build;
+        // Picking a card rebuilds the page, which replaces the picker: after the pick has finished, not inside it.
+        app.GpuChanged += () => Avalonia.Threading.Dispatcher.UIThread.Post(Build);
         Build();
     }
 
@@ -78,6 +81,49 @@ public sealed class SetupView : ScrollViewer
                 Ui.Card(list, 6)), g == "Keys" ? "TourSetupKeys" : $"TourSetupGroup_{groupNo}"));
             if (g != "Keys") groupNo++;
         }
+        _root.Children.Add(Ui.Tour(GpuCard(), "TourSetupGpu"));
+    }
+
+    /// <summary>The card the labs measure: where it came from, its numbers, and a picker for when Setup got it wrong.</summary>
+    Control GpuCard()
+    {
+        var g = _app.Gpu;
+        Control head = g == null
+            ? (Control)Ui.T("No GPU found yet. Run the checks, or pick your card below.", 15, Skin.Soft)
+            : Ui.V(2,
+                Ui.H(10, Ui.T(g.Name, 15, Skin.Ink, FontWeight.SemiBold, wrap: false), Ui.T(_app.GpuFrom?.Describe ?? "", 13.5, Skin.Dim, wrap: false)),
+                Ui.T(GpuText.Specs(g), 14.5, Skin.Soft),
+                g.Detected
+                    ? Ui.T("Its bus width and bandwidth aren't known: pick your card below if it's in the list, or type the bus width into Labs 2 and 5 and the bandwidth into Lab 2.", 13.5, Skin.Warn)
+                    : Ui.T(g.Notes.Length > 0 ? g.Notes : $"Source: {g.Source}.", 13.5, Skin.Dim));
+
+        const string auto = "The card Setup found";
+        var picked = GpuPick.Load();
+        // Data-center cards don't sit in a Windows PC: they're for Observe's simulator (one picked before stays listed).
+        var choices = _app.Gpus.All.Where(c => c.Kind != "datacenter" || c.Id == picked).ToList();
+        var items = new List<string> { auto };
+        items.AddRange(choices.Select(c => $"{c.Name} · {GpuText.Specs(c)}"));
+        var pick = new ComboBox { ItemsSource = items, MinWidth = 420, FontSize = 14, Name = "SetupGpuPick" };
+        int at = picked == null ? 0 : choices.FindIndex(c => c.Id == picked) + 1;
+        pick.SelectedIndex = Math.Max(0, at);
+        pick.SelectionChanged += (_, _) =>
+        {
+            int i = pick.SelectedIndex;
+            if (i < 0) return;
+            string? id = i == 0 ? null : choices[i - 1].Id;
+            if (id != GpuPick.Load()) _app.PickGpu(id);
+        };
+        var body = Ui.V(12, head);
+        if (_app.GpuWarning is { } warn) body.Children.Add(Ui.T(warn, 13.5, Skin.Warn));
+        body.Children.Add(Ui.V(4, Ui.T("The card in this PC", 13, Skin.Soft, FontWeight.SemiBold), pick,
+            Ui.T("Lab 2 takes the memory bus width and bandwidth from it, and Lab 5 the bus width, unless you've typed your own. " +
+                 "Both measure the card in this PC, so pick another only when Setup got yours wrong or couldn't find it " +
+                 "(nvidia-smi can't see it, say). A version the files don't describe, such as the GDDR6 RTX 4070, needs its values typed into the labs.", 12.5, Skin.Dim)));
+        if (_app.Gpus.Problems.Count > 0)
+            body.Children.Add(Ui.T("Card files that couldn't be read: " + string.Join("; ", _app.Gpus.Problems), 12.5, Skin.Warn));
+        return Ui.V(8,
+            Ui.H(10, Ui.T("Your GPU", 18, Skin.Ink, FontWeight.SemiBold, wrap: false), Ui.T("The card the labs measure.", 13, Skin.Dim)),
+            Ui.Card(body, 16));
     }
 
     Border Banner(ReadyReport r)
@@ -142,8 +188,11 @@ public sealed class SetupView : ScrollViewer
         var ic = Ui.T(icon, 17, look.Mark, FontWeight.Bold, wrap: false);
         ic.VerticalAlignment = VerticalAlignment.Top;
         grid.Children.Add(ic);
-        var body = Ui.V(2,
-            Ui.H(10, Ui.T(c.Title, 15, Skin.Ink, FontWeight.SemiBold, wrap: false), Ui.T(c.Summary, 14.5, c.Level == Level.Info ? Skin.Soft : look.Text)));
+        // A wrap panel, not a row: in a narrow window a long summary moves under the title instead of being cut off.
+        var title = Ui.T(c.Title, 15, Skin.Ink, FontWeight.SemiBold, wrap: false);
+        title.Margin = new Thickness(0, 0, 10, 0);
+        var head = new WrapPanel { Orientation = Orientation.Horizontal, Children = { title, Ui.T(c.Summary, 14.5, c.Level == Level.Info ? Skin.Soft : look.Text) } };
+        var body = Ui.V(2, head);
         if (c.Detail.Length > 0) body.Children.Add(Ui.T(c.Detail, 13.5, Skin.Soft));
         Grid.SetColumn(body, 1);
         grid.Children.Add(body);
