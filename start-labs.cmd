@@ -4,7 +4,7 @@ rem
 rem   start-labs                 opens Start here (Setup first while something blocks Lab 1)
 rem   start-labs calculator      opens the Calculator
 rem   start-labs observe         opens Observe (the Observatory)
-rem   start-labs lab5            opens a lab: lab1 ... lab11 (or setup)
+rem   start-labs lab5            opens a lab: lab1 ... lab12 (or setup)
 rem
 rem Double-click it in Explorer, or run it from a terminal in this folder (.\start-labs.cmd in PowerShell).
 setlocal

@@ -91,6 +91,9 @@ SELF_ANN = {
     "SRV=$!": "$! is the process id of the server just started in the background; keep it to stop the server later.",
     TRAP: "When the step ends, however it ends, stop the server and wait until it has exited, so its GPU memory is free again.",
     "EXIT": "Run the trap when the script exits.",
+    "trap": "Run a command when the script exits, even on failure: here it stops the server this step started.",
+    "kill": "Send a signal to a process. With -0 it sends none: it only checks that the server is still running.",
+    "sleep": "Wait before going on: here, between checks that the server is up.",
     "until": "Repeat the loop body until the condition (here: the health check) succeeds.",
     "-sf http://127.0.0.1:{{port}}/health": "vLLM answers /health with 200 once it's serving. -s is silent, -f turns any other answer into a failure.",
     "-0 $SRV": "kill -0 sends no signal, it only checks the process still exists. If the server died, show the end of its log and stop.",
@@ -108,7 +111,7 @@ def serve(model, max_len, extra=""):
             f"~/.venvs/vllm/bin/vllm serve {model} --port {{{{port}}}} --max-model-len {max_len} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log{extra} 2>&1 | tee -a {{{{run_dir}}}}/server.log")
 
 
-def self_serve(model, max_len, extra="", grep="Model loading took|KV cache size|Maximum concurrency"):
+def self_serve(model, max_len, extra="", grep="Model loading took|Available KV cache memory|GPU KV cache size|Maximum concurrency"):
     """Start a server in the background, wait for it, then the step's own commands; the trap stops it at the end."""
     return (UTIL + ENV +
             f"~/.venvs/vllm/bin/vllm serve {model} --port {{{{port}}}} --max-model-len {max_len} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log{extra} >> {{{{run_dir}}}}/server.log 2>&1 & SRV=$!\n"

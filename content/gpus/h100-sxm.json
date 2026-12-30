@@ -11,6 +11,7 @@
   "bandwidthGbs": 3350,
   "powerW": 700,
   "bf16Tflops": 989,
+  "fp8Tflops": 1979,
   "match": [
     "H100 80GB HBM3"
   ],

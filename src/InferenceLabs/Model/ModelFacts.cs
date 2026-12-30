@@ -58,6 +58,9 @@ public sealed class ModelFacts
         return new(byId);
     }
 
+    /// <summary>The weights in GB as a number, unrounded (3.44 for Qwen3-1.7B), for a model the file lists; else null.</summary>
+    public double? WeightsGb(string modelId) => _byId.TryGetValue(modelId, out var m) && m.WeightsGb > 0 ? m.WeightsGb : null;
+
     /// <summary>
     /// One fact about a model, as text: "3.4" for weights_gb. A model the file doesn't list gives what its id says: its
     /// last part for its name, the size in it for params ("Qwen3-14B-AWQ": 14B, but not a mixture of experts' active

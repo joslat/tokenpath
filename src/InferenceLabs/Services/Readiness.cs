@@ -117,7 +117,7 @@ public static class Readiness
             "AIPerf starts up to 0.75 × cores − 1 worker processes; plenty for these labs."));
         if (double.TryParse(Get(kv, "disk_gb"), out var disk))
             rows.Add(new("disk", W, "Free disk in your Ubuntu home", disk >= 60 ? Level.Good : disk >= 20 ? Level.Info : Level.Warn,
-                $"{disk:0} GB free", "Lab 1 needs little. vLLM takes about 11 GB here (Labs 2 to 5) and the models a few GB more. Lab 5's NIM image goes on C:, where Docker keeps its images, so it doesn't count here."));
+                $"{disk:0} GB free", "Lab 1 needs little. vLLM takes about 11 GB here (Labs 2 to 5 and 10 to 12) and the models a few GB more. Lab 5's NIM image goes on C:, where Docker keeps its images, so it doesn't count here."));
         rows.Add(Get(kv, "curl") == "1"
             ? new("curl", W, "curl", Level.Good, "installed", "The smoke test and the online checks use it.")
             : new("curl", W, "curl", Level.Bad, "not installed", "sudo apt install curl"));
@@ -414,11 +414,11 @@ public static class Readiness
         }.Where(x => x != null));
         if (cards.Match(r) is { } g)
             return new("gpu", L, T, Level.Good, summary,
-                $"Recognised as the {g.Name}: {GpuText.Specs(g)}. Lab 2 takes its bus width and bandwidth from here, and Lab 5 its bus width. " +
-                "Labs 2 to 5 serve small models with vLLM (Qwen3 0.6B to 4B), chosen to fit in 8 GB.");
+                $"Recognised as the {g.Name}: {GpuText.Specs(g)}. Labs 2, 11 and 12 take its bandwidth from here, and Labs 2 and 5 its bus width. " +
+                "Labs 2 to 5 and 10 to 12 serve small models with vLLM (Qwen3 0.6B to 4B), chosen to fit in 8 GB.");
         return new("gpu", L, T, Level.Warn, summary,
             "Not in Tokenpath's card list (content/gpus), so its bus width and bandwidth are unknown. Type the bus width into Labs 2 " +
-            "and 5 and the bandwidth into Lab 2 (each value's help says where to look). Adding your card's file is a welcome contribution.");
+            "and 5 and the bandwidth into Labs 2, 11 and 12 (each value's help says where to look). Adding your card's file is a welcome contribution.");
     }
 
     static string Get(Dictionary<string, string> d, string k) => d.TryGetValue(k, out var v) ? v : "";

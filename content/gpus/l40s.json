@@ -11,6 +11,7 @@
   "bandwidthGbs": 864,
   "powerW": 350,
   "bf16Tflops": 362,
+  "fp8Tflops": 733,
   "match": [
     "L40S"
   ],

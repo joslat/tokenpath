@@ -85,7 +85,7 @@ public class HandTests
         var vm = view.ViewModel;
         vm.SelectedPreset = Presets.All.First(p => p.Name == Presets.Rtx3070);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("1 server", vm.HandState.PalmBig);
+        Assert.Equal("1 PC", vm.HandState.PalmBig);                 // a desktop card: PCs, not 8-GPU servers
         Assert.Equal("1 copy × TP1 = 1 GPU", vm.HandState.PalmSmall);
         Shoot(w, "hand-rtx3070");
         vm.OpenStepCommand.Execute(StepId.Fit);
@@ -99,6 +99,94 @@ public class HandTests
         Assert.Equal("Does not fit", vm.HandState.PalmBig);
         vm.HomeCommand.Execute(null);
         Shoot(w, "hand-does-not-fit");
+    }
+
+    [AvaloniaFact]
+    public void Every_formula_can_be_recalled_in_order_for_every_preset()
+    {
+        var (w, view) = Open();
+        var vm = view.ViewModel;
+        foreach (var preset in Presets.All)
+        {
+            vm.SelectedPreset = preset;
+            Dispatcher.UIThread.RunJobs();
+            if (vm.HandState.PalmBig == "Does not fit") continue;
+            foreach (var id in Hand.Recall.Keys)
+            {
+                vm.Recall = false;
+                vm.OpenStepCommand.Execute(id);
+                vm.StartRecallCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                var st = Steps.Get(id);
+                var chips = st.Top(vm.Sizing).Concat(st.Bottom(vm.Sizing)).Where(p => !p.IsOperator).Select(p => p.Name).ToList();
+                // One group letter per piece: a desktop card's fit formula has a piece more (the desktop's share).
+                Assert.True(Hand.RecallFor(id, vm.Sizing).Groups.Length == chips.Count, $"{preset.Name}, {id}: {chips.Count} pieces");
+                foreach (var name in chips) Pick(vm, name);   // the formula's own order is always right
+                Assert.True(vm.RecallStage == 1, $"{preset.Name}, {id}: {vm.GuessFeedback}");
+            }
+        }
+        vm.Recall = false;
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_servers_result_is_labelled_PCs_on_a_desktop_card()
+    {
+        var (w, view) = Open();
+        var vm = view.ViewModel;
+        vm.OpenStepCommand.Execute(StepId.Servers);
+        vm.SelectedPreset = Presets.All.First(p => p.Name == Presets.Rtx3070);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("PCs (one per copy)", vm.ResultLabel);
+        vm.SelectedPreset = Presets.All.First(p => p.Name.StartsWith("Chatbot, 70B", StringComparison.Ordinal));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Servers (nodes)", vm.ResultLabel);
+        vm.OpenStepCommand.Execute(StepId.Weights);
+        Assert.Equal("Weights", vm.ResultLabel);
+        w.Close();
+    }
+
+    [AvaloniaFact]
+    public void Changing_the_scenario_mid_recall_starts_the_recall_again()
+    {
+        var (w, view) = Open();
+        var vm = view.ViewModel;
+        vm.SelectedPreset = Presets.All.First(p => p.Name == Presets.Rtx3070);
+        Dispatcher.UIThread.RunJobs();
+        vm.OpenStepCommand.Execute(StepId.Fit);
+        vm.StartRecallCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(8, vm.RecallPool.Count);            // six pieces on a desktop card, and two that don't belong
+        Pick(vm, "memory per copy");
+        Pick(vm, "usable share");
+        Pick(vm, "the desktop's share");
+        // A data-center card: the formula loses the desktop's share, and the recall starts again.
+        vm.SelectedPreset = Presets.All.First(p => p.Name.StartsWith("Chatbot, 70B", StringComparison.Ordinal));   // an H100
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(vm.IsRebuilding);
+        Assert.Equal(7, vm.RecallPool.Count);
+        Assert.DoesNotContain(vm.RecallPool, p => p.Name == "the desktop's share");
+        Assert.Equal(5, vm.Top.Concat(vm.Bottom).Count(p => p.IsSlot));
+
+        // Once the formula is placed (estimating), and once the step is done, a new scenario also starts from the pieces.
+        foreach (var finish in new[] { false, true })
+        {
+            var st = Steps.Get(StepId.Fit);
+            foreach (var name in st.Top(vm.Sizing).Concat(st.Bottom(vm.Sizing)).Where(p => !p.IsOperator).Select(p => p.Name).ToList()) Pick(vm, name);
+            Assert.Equal(1, vm.RecallStage);
+            if (finish) { vm.RevealCommand.Execute(null); Assert.Equal(2, vm.RecallStage); }
+            vm.SelectedPreset = Presets.All.First(p => p.Name.StartsWith(finish ? "Chatbot, 70B" : "Small helpdesk", StringComparison.Ordinal));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, vm.RecallStage);
+            Assert.True(vm.IsRebuilding);
+            Assert.False(vm.CanGuess);
+            Assert.False(vm.ShowInputs);
+            Assert.Equal("?", vm.Result);
+            Assert.Equal(7, vm.RecallPool.Count);
+            Assert.Equal(5, vm.Top.Concat(vm.Bottom).Count(p => p.IsSlot));
+        }
+        vm.Recall = false;
+        w.Close();
     }
 
     [AvaloniaFact]

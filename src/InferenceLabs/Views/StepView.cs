@@ -49,6 +49,12 @@ public sealed class StepView : Border
     // Watching the run live in AIPerf's own dashboard (opt-in: it adds a metrics block to the console every few seconds).
     CheckBox? _live;
     Button? _liveBtn;
+
+    /// <summary>Opens a step's link in the browser. Tests replace it to see what would open.</summary>
+    public static Action<string> OpenLink { get; set; } = url =>
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+    };
     string? _liveUrl;
     CancellationTokenSource? _liveCts;
     AiperfLive.MarkerReader? _liveReader;
@@ -119,6 +125,24 @@ public sealed class StepView : Border
         if (!string.IsNullOrWhiteSpace(step.Explain))
         {
             left.Children.Add(ctx.Rich(step.Explain, 15.5));
+        }
+        if (step.Links.Count > 0)
+        {
+            var links = new WrapPanel();
+            for (int i = 0; i < step.Links.Count; i++)
+            {
+                var link = step.Links[i];
+                string? Url() => link.Resolve(u => ctx.Expand(u, ""));
+                var btn = Ui.Btn(link.Label + "  ↗", () => { if (Url() is { } url) OpenLink(url); });
+                btn.Name = $"Link_{step.Id}_{i}";
+                btn.Margin = new Thickness(0, 0, 8, 6);
+                void Tip() { ToolTip.SetTip(btn, Url() ?? "Not an https address on the page's own site, or it names a parameter this lab doesn't have: this link stays closed."); btn.IsEnabled = Url() is not null; }
+                ToolTip.SetShowOnDisabled(btn, true);   // a closed link still says why
+                Tip();
+                ctx.ParamsChanged += Tip;
+                links.Children.Add(btn);
+            }
+            left.Children.Add(links);
         }
         if (!string.IsNullOrWhiteSpace(step.Watch))
             left.Children.Add(new Border
@@ -375,20 +399,44 @@ public sealed class StepView : Border
     {
         bool whole = Math.Abs(measured - Math.Round(measured)) < 1e-9 && Math.Abs(measured) < 1e7;
         var m = $"measured: {Ui.Fmt(measured, unit, whole ? 0 : -1)}";
-        var nums = Regex.Matches(predicted.Replace(",", ""), @"\d+(\.\d+)?").Select(x => double.Parse(x.Value, CultureInfo.InvariantCulture)).ToList();
-        if (nums.Count == 0) return (m, Skin.Ink);
-        if (nums.Count >= 2 && Regex.IsMatch(predicted, @"\d\s*(-|–|to)\s*\d"))
+        // Only ASCII digits are read, so text double.Parse can't read never matches. A comma before exactly three digits
+        // groups thousands ("1,000"); any other comma between digits is a decimal point ("3,5"). A minus counts at the
+        // start of a number ("-2", "−2", "–2"); between two numbers it makes a range ("2-4", "-5 to -1", "80%-90%").
+        var text = predicted.Replace('\u2212', '-');
+        text = Regex.Replace(text, @"(?<![0-9.,])[1-9][0-9]{0,2}(?:,[0-9]{3})+(?![0-9]|,[0-9])", g => g.Value.Replace(",", ""));   // not after a lone 0: "0,001" is a decimal
+        text = Regex.Replace(text, @"(?<=[0-9]),(?=[0-9])", ".");
+        text = Regex.Replace(text, @"(^|\s)–(?=[0-9.])", "$1-");
+        bool pct = unit == "%";
+        const string Num = @"-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)";
+        static string P(double x) => x.ToString("0.##", CultureInfo.InvariantCulture);
+        static double Clean(double x, int digits) => Math.Round(x, digits) + 0.0;   // + 0.0 turns -0 into 0
+        static string Signed(double x) { var r = Clean(x, 2); return (r > 0 ? "+" : "") + P(r); }
+        static string SignedPct(double fraction) { var r = Clean(fraction * 100, 0); return (r > 0 ? "+" : "") + r.ToString("0", CultureInfo.InvariantCulture) + "%"; }
+        static bool Read(string v, out double x) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out x) && double.IsFinite(x);
+        var range = Regex.Match(text, $@"(?<![0-9.])(?<a>{Num})(?:\s*(?:%|(?!to(?!\p{{L}}))[A-Za-zµμ/]+))?(?<pre>\s*)(?<sep>-|–|(?<!\p{{L}})to(?!\p{{L}}))(?<post>\s*)(?<b>{Num})");
+        if (range.Success && Read(range.Groups["a"].Value, out var a) && Read(range.Groups["b"].Value, out var b))
         {
-            double lo = Math.Min(nums[0], nums[1]), hi = Math.Max(nums[0], nums[1]);
+            // "-3 -5": after a negative first number, a minus with a space before it and none after is the second's sign.
+            if (a < 0 && b > 0 && range.Groups["sep"].Value == "-" && range.Groups["pre"].Length > 0 && range.Groups["post"].Length == 0) b = -b;
+            double lo = Math.Min(a, b), hi = Math.Max(a, b);
             if (measured >= lo && measured <= hi) return ($"{m} · inside your range ✓", Skin.GoodText);
-            var off = measured < lo ? (measured - lo) / lo : (measured - hi) / hi;
-            return ($"{m} · {(off > 0 ? "+" : "")}{off * 100:0}% outside your range", Skin.Amb);
+            double bound = measured < lo ? lo : hi, gap = measured - bound;
+            if (pct) return ($"{m} · {Signed(gap)} points outside your range", Skin.Amb);
+            if (bound == 0) return ($"{m} · {Signed(gap)}{(unit.Length > 0 ? " " + unit : "")} outside your range", Skin.Amb);
+            return ($"{m} · {SignedPct(gap / Math.Abs(bound))} outside your range", Skin.Amb);
         }
-        var p = nums[0];
+        var one = Regex.Match(text, $@"(?<![0-9.]){Num}");
+        if (!one.Success || !Read(one.Value, out var p)) return (m, Skin.Ink);
+        if (pct)
+        {
+            var pts = Clean(measured - p, 1);
+            var pb = Math.Abs(pts) <= Math.Max(2, .15 * Math.Abs(p)) ? Skin.GoodText : Math.Abs(pts) <= Math.Max(5, .5 * Math.Abs(p)) ? Skin.Amb : Skin.Serious;
+            return ($"{m} · {Signed(pts)} points vs your {P(p)}%", pb);
+        }
         if (p == 0) return (m, Skin.Ink);
-        var d = (measured - p) / p;
+        var d = (measured - p) / Math.Abs(p);
         var brush = Math.Abs(d) <= 0.15 ? Skin.GoodText : Math.Abs(d) <= 0.5 ? Skin.Amb : Skin.Serious;
-        return ($"{m} · {(d >= 0 ? "+" : "")}{d * 100:0}% vs your {Ui.Fmt(p)}", brush);
+        return ($"{m} · {SignedPct(d)} vs your {Ui.Fmt(p)}", brush);
     }
 
     // ---------------------------------------------------------------- keys step
@@ -431,8 +479,12 @@ public sealed class StepView : Border
             return busy.Kind == "service"
                 ? $"Stop step {_ctx.StepNumber(busy.Id)} first ({busy.Title.ToLowerInvariant()}): only one model fits in the GPU at a time."
                 : $"Step {_ctx.StepNumber(busy.Id)} is using the GPU. Wait for it to finish.";
+        // A server keeps running when you leave its lab: another lab's GPU step would start a second one on the same port.
+        if (_s.Group == "gpu" && _ctx.App.RunningGpuStep(_ctx) is var (other, held))
+            return $"{LabContext.Name(other.Lab.Id)}'s step {other.StepNumber(held.Id)} ({held.Title.ToLowerInvariant()}) is still running and holds the GPU: stop it there first.";
         if (_s.IsHosted)
         {
+            if (_ctx.App.KeysChecked && !_ctx.App.WslOk) return "The app couldn't reach Ubuntu to check your keys. Press Check again on Setup, which says what's wrong with WSL.";
             if (_ctx.App.KeysChecked && !_ctx.App.NvKey) return $"Set your NVIDIA key first (step {_ctx.StepNumber("keys")}).";
             int wait = _ctx.Budget.SecondsUntil(_s.Requests);
             if (wait > 0)
@@ -472,6 +524,8 @@ public sealed class StepView : Border
     {
         if (_s.Kind == "service" && IsRunning) { await StopAsync(); return; }
         if (IsRunning) return;
+        // Run what you see: an edit still open is saved first, as Done would.
+        Command?.CommitEdit();
         _fromElsewhere = fromElsewhere;
         var gate = Gate();
         _fromElsewhere = false;
@@ -630,6 +684,8 @@ public sealed class StepView : Border
     }
 
     public void StopBlocking() => _runner?.StopBlocking();
+    /// <summary>The runner of the current or last run, for stopping everything at once as the app closes.</summary>
+    public WslRunner? Runner => _runner;
 
     void RefreshAllGates()
     {
@@ -727,6 +783,7 @@ public sealed class StepView : Border
         var when = rec.StartedUtc.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.InvariantCulture);
         if (rec.ExitCode == 0) SetState(State.Done, when);
         else if (rec.Skipped) SetState(State.Skipped, when);
+        else if (rec.Stopped) SetState(State.Stopped, when);
         else SetState(State.Failed, when);
         if (_s.Aiperf && _ctx.Notebook.Latest(_s.Id) is RunRecord ok)
         {
@@ -745,7 +802,7 @@ public sealed class StepView : Border
         var dir = Paths.ResolveRunDir(rec.RunDir);
         var open = Ui.Btn("Open results folder", () =>
         {
-            try { Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true }); } catch { }
+            try { Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { dir }, UseShellExecute = false }); } catch { }
         });
         var head = new DockPanel();
         DockPanel.SetDock(open, Avalonia.Controls.Dock.Right);
@@ -792,7 +849,7 @@ public sealed class StepView : Border
         var when = rec.StartedUtc.ToLocalTime().ToString("d MMM HH:mm:ss", CultureInfo.InvariantCulture);
         var open = Ui.Btn("Open results folder", () =>
         {
-            try { Process.Start(new ProcessStartInfo("explorer.exe", r.Dir) { UseShellExecute = true }); } catch { }
+            try { Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { r.Dir }, UseShellExecute = false }); } catch { }
         });
         var head = new DockPanel();
         DockPanel.SetDock(open, Avalonia.Controls.Dock.Right);

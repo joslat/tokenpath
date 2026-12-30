@@ -42,7 +42,7 @@ public sealed record GpuProfile
 
     /// <summary>The card as the Calculator sees it, or null without BF16 TFLOPS (its formulas need them).</summary>
     public GpuSpec? ToGpuSpec() =>
-        Bf16Tflops > 0 && MemoryGb > 0 && BandwidthGbs > 0 ? new GpuSpec(ShortName(Name), MemoryGb, BandwidthGbs, Bf16Tflops, Fp8Tflops, Fp4Tflops) : null;
+        Bf16Tflops > 0 && MemoryGb > 0 && BandwidthGbs > 0 ? new GpuSpec(ShortName(Name), MemoryGb, BandwidthGbs, Bf16Tflops, Fp8Tflops, Fp4Tflops, Kind) : null;
     /// <summary>Where the numbers come from.</summary>
     public string Source { get; init; } = "";
     public string Notes { get; init; } = "";

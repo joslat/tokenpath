@@ -238,7 +238,7 @@ public class GuideTests
         Assert.StartsWith("Fit: Llama 3.1 70B in FP8 is 70 GB. With TP2 on H100, that leaves 74 GB for KV cache", vm.HandText());
         Assert.Contains("Fleet: A benchmark says one copy holds 4.5 req/s at the target. That is 12 copies, 24 GPUs, 3 servers, plus one for N+1.", vm.HandText());
         Assert.Contains("## On one hand", vm.Export());
-        Assert.Contains("**Fee.** At $3 per GPU-hour", vm.Export());
+        Assert.Contains("**Fee.** At $3.00 per GPU-hour", vm.Export());   // money in dollars and cents, as $0.10 for the 3070
     }
 
     [Fact]

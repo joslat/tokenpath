@@ -19,7 +19,7 @@ SERVE4_ANN = {**UTIL_ANN,
     "VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=1": "Count the CUDA graphs' memory inside the budget. vLLM 0.19.1 leaves it out by default; with a draft model on an 8 GB card that overshoots, Windows starts paging GPU memory, and every request stalls.",
     "--max-model-len {{max_len}}": "Longest request: a question plus a 256-token answer fits easily.",
     "--max-num-seqs 16": "At most 16 requests at once, the most this lab sends. Fewer slots, less memory.",
-    "--max-cudagraph-capture-size 64": "Capture CUDA graphs for batches up to 64 tokens instead of 512. Speculation multiplies the tokens per step, so the default graphs don't fit beside a draft head in 8 GB.",
+    "--max-cudagraph-capture-size 64": "Capture CUDA graphs for batches up to 64 tokens. vLLM's default is 16 sequences × (1 + draft tokens) × 2, so 128 with 3 draft tokens on the speculative servers, and their graphs don't fit beside a draft head in 8 GB. The base server, whose default would be 32, gets the same cap of 64; the speculative servers round their sizes to multiples of 1 + the draft tokens (4 with 3).",
 }
 SPEC_ANN = {
     EAGLE.strip(): "Turn on EAGLE-3: a one-layer draft head ({{draft}}) reads the target's hidden states and proposes {{k}} tokens; the target checks them all in one forward pass.",
@@ -72,7 +72,7 @@ SPEC_BENCH_ANN = {**BENCH_ANN,
     "--warmup-request-count 4": "Four unmeasured first.",
     "awk": "A small text-processing language.",
     "-f": "awk -f: run the program in a file instead of one on the command line.",
-    "content/lab4/accept.awk": "This lab's program (open it: 15 lines). It subtracts the counters before from those after, and prints what was drafted and accepted, overall and by position.",
+    "content/lab4/accept.awk": "This lab's program (open it: 23 lines). It subtracts the counters before from those after, and prints what was drafted and accepted, overall and by position.",
     "{{run_dir}}/accept.txt": "Save the result with the run; the report reads it from there.",
     "tee": "Show the lines and save them.",
 }
@@ -148,7 +148,7 @@ lab = {
                     "kind": "service",
                     "group": "gpu",
                     "readyPattern": "Application startup complete",
-                    "explain": "Lab 2's start-up, with smaller limits so a draft head fits later. Predict ITL at one user: your own Lab 2 report has it for this model (about 10.9 ms on the RTX 3070 this lab was built on).",
+                    "explain": "Lab 2's start-up, with smaller limits so a draft head fits later. Predict ITL at one user: your own Lab 2 report has it for this model (about 10 ms on the RTX 3070 this lab was built on).",
                     "watch": "Weights about 3.2 GiB, the KV cache, then 'Application startup complete'.",
                     "command": serve4(),
                     "annotations": SERVE4_ANN,
@@ -248,7 +248,7 @@ lab = {
         },
     ],
     "predictions": [
-        {"id": "itl_b1", "step": "bench-base", "label": "ITL at 1 user, no speculation (ms)", "metric": "sweep:at:1:inter_token_latency.p50", "unit": "ms", "hint": "Your Lab 2 report has it (about 10.9 ms when this lab was built)"},
+        {"id": "itl_b1", "step": "bench-base", "label": "ITL at 1 user, no speculation (ms)", "metric": "sweep:at:1:inter_token_latency.p50", "unit": "ms", "hint": "Your Lab 2 report has it (about 10 ms when this lab was built)"},
         {"id": "acc", "step": "bench-eagle", "label": "Drafted tokens accepted, EAGLE-3 (%)", "metric": "file:accept.txt:\\(([\\d.]+)%\\)", "unit": "%", "hint": "each later draft token needs all before it right"},
         {"id": "itl_e1", "step": "bench-eagle", "label": "ITL at 1 user, EAGLE-3 (ms)", "metric": "sweep:at:1:inter_token_latency.p50", "unit": "ms", "hint": "baseline ÷ tokens per step, plus the drafting"},
         {"id": "acc_syn", "step": "synth-eagle", "label": "Accepted on synthetic prompts (%)", "metric": "file:accept.txt:\\(([\\d.]+)%\\)", "unit": "%", "hint": "higher or lower than real questions?"},
@@ -315,7 +315,7 @@ lab = {
     "cannotConclude": [
         "What EAGLE-3 does for an 8B or 70B model on a data-centre GPU: there a step costs far more than the drafting, so the same acceptance buys much more speed.",
         "Acceptance on your customer's traffic: it depends on the text, and 16 questions are a small sample.",
-        "Tree drafts and other methods: this vLLM drafts one chain of {{k}} tokens; tree drafting and built-in heads such as MTP check several alternatives per step.",
+        "Tree drafts and other methods: this lab drafts one chain of {{k}} tokens. Tree drafting (vLLM has an experimental speculative_token_tree) checks several alternatives per step; MTP is a built-in head that drafts a chain.",
     ],
 }
 

@@ -6,7 +6,8 @@ namespace InferenceLabs.Observatory.Replay;
 /// <summary>
 /// What a recorded run did, read from its session file, for comparing two runs: the server's numbers over time
 /// (tokens per second, running, waiting, KV cache) and each call's time to first token and inter-token latency, all
-/// timed from the moment the agents started. Times count only while agents ran: gaps between batches are left out.
+/// timed from the moment the agents first started. <see cref="Seconds"/> and the mean rate count only the time while
+/// agents ran; the time lines span the whole recording, gaps between batches included (Record stops 2 s after a run).
 /// </summary>
 public sealed record RunProfile
 {

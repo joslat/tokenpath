@@ -54,9 +54,9 @@ public sealed class AssistNarrator
         double prefillNow = values("prefill_now"), why = values("wait_reason");
         bool known = !double.IsNaN(why);
         bool prefilling = !double.IsNaN(prefillNow) ? prefillNow > 0 : prefill > Math.Max(200, 2 * tokps);
-        string cost = fixedMs > 0
-            ? $"all the weights ({N(floor, "0.00")} ms at {N(bandwidth, "#,0")} GB/s) plus about {N(fixedMs, "0.0")} ms of fixed cost per step"
-            : $"all the weights ({N(floor, "0.00")} ms at {N(bandwidth, "#,0")} GB/s)";
+        // A model Observe can't size has no floor (V reads it as 0): say what a step reads, without a number.
+        string weights = floor > 0 ? $"all the weights ({N(floor, "0.00")} ms at {N(bandwidth, "#,0")} GB/s)" : "all the weights";
+        string cost = fixedMs > 0 ? $"{weights} plus about {N(fixedMs, "0.0")} ms of fixed cost per step" : weights;
         string N(double x, string f = "0") => x.ToString(f, Inv);
         string Req(double n) => n == 1 ? "1 request" : N(n) + " requests";
         if (preemptedJustNow)

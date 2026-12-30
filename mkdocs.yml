@@ -2,7 +2,7 @@
 # .github/workflows/docs.yml publishes it to GitHub Pages when started by hand.
 site_name: Tokenpath
 site_description: Learn LLM inference by measuring it, on your own GPU where one GPU can show it.
-site_url: https://joslat.github.io/tokenpath/
+site_url: https://azuresamurai.blog/tokenpath/
 repo_url: https://github.com/joslat/tokenpath
 repo_name: joslat/tokenpath
 edit_uri: edit/main/docs/

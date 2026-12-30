@@ -11,6 +11,8 @@
   "bandwidthGbs": 8000,
   "powerW": 1000,
   "bf16Tflops": 2250,
+  "fp8Tflops": 4500,
+  "fp4Tflops": 9000,
   "match": [
     "B200"
   ],

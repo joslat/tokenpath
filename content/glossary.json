@@ -26,7 +26,7 @@
     },
     "enforce-eager": {
       "title": "--enforce-eager",
-      "text": "vLLM flag that turns off torch.compile and CUDA graphs: every op launches separately. Useful for debugging, and for measuring how much per-token overhead graphs remove."
+      "text": "vLLM flag that turns off torch.compile and CUDA graphs: every op launches separately. Useful for debugging, and for measuring how much per-token overhead graphs and torch.compile remove together."
     },
     "AWQ": {
       "title": "AWQ: activation-aware weight quantisation",
@@ -142,7 +142,7 @@
     },
     "RTT": {
       "title": "RTT: round-trip time",
-      "text": "How long a packet takes to reach the server and come back. A TCP handshake costs one RTT, TLS one more. From Spain to a US endpoint expect roughly 90–160 ms; to a European edge, much less."
+      "text": "How long a packet takes to reach the server and come back. A TCP handshake costs one RTT, TLS one more. Across an ocean expect roughly 90–160 ms; to an edge on your own continent, much less."
     },
     "network floor": {
       "title": "Network floor",
@@ -388,6 +388,30 @@
       "title": "Continuous batching",
       "text": "The engine runs one step for every sequence in the batch at once, and adds or removes sequences between steps instead of waiting for a whole batch to finish. A new request joins as soon as there's room in the KV cache, so short answers don't wait for long ones."
     },
+    "quantization": {
+      "title": "Quantization",
+      "text": "Storing a model's weights (and sometimes its activations or KV cache) in fewer bits than the 16 it was trained in: 8-bit floats (FP8), 8- or 4-bit integers. Each group of numbers keeps a scale, so the small values map back to roughly the originals. Fewer bytes per step means faster decode at low batch and more room for KV cache; the cost is a small loss in accuracy, which you measure, not assume."
+    },
+    "W4A16": {
+      "title": "W4A16",
+      "text": "4-bit weights, 16-bit activations: the weights are stored as 4-bit integers in groups (often 64 or 128) with a 16-bit scale and zero point per group, and unpacked to 16 bits inside the matrix kernel. GPTQ and AWQ checkpoints are W4A16. It saves bytes, not arithmetic."
+    },
+    "perplexity": {
+      "title": "Perplexity",
+      "text": "How surprised a model is by a text: e raised to the mean negative log-probability of each actual next token. A perplexity of 10 means the model was, on average, as unsure as if it picked from 10 equally likely tokens. Lower is better. Comparable only on the same text, between models that share a tokenizer. For a quantized copy against its original, a rise is damage; between two different models, it says which reads that text better, not which is better at a task."
+    },
+    "Marlin": {
+      "title": "Marlin",
+      "text": "Mixed-precision matrix kernels (from IST Austria, built into vLLM) for Ampere and newer GPUs: they stream 4- or 8-bit weights from memory and unpack them to 16 bits in registers, just before the tensor cores multiply. Near the speed limit that the smaller bytes allow, at batch sizes up to about 16–32."
+    },
+    "--quantization": {
+      "title": "--quantization",
+      "text": "vLLM: how to read or make quantized weights. A quantized checkpoint names its own method in its config (AWQ, GPTQ, compressed-tensors), and vLLM reads it without this flag. Given fp8 with a BF16 checkpoint, vLLM converts each layer's weights to 8-bit floats while it loads them, one scale per weight matrix: no new download, and the embedding and output layer stay in 16 bits. Check the quality as well as the speed: on an RTX 3070 with vLLM 0.19.1 it loaded and ran, and wrote nonsense."
+    },
+    "--kv-cache-dtype": {
+      "title": "--kv-cache-dtype",
+      "text": "vLLM: the number format of the KV cache. auto keeps the model's (BF16); fp8 (E4M3) or fp8_e5m2 store each key and value in one byte, so twice the tokens fit, at a small cost in accuracy. Needs attention kernels with FP8 support: native on Ada, Hopper and Blackwell."
+    },
     "structured output": {
       "title": "Structured output",
       "text": "Asking the server for an answer in a fixed shape, usually a JSON schema (OpenAI's response_format). The server enforces it with constrained decoding, so the answer always parses, as long as it's allowed to finish. vLLM, SGLang, TensorRT-LLM and NIM all offer it; agents use it for tool calls."
@@ -436,7 +460,7 @@
     "--model": "Model name sent in every request (the \"model\" field). It must be a model the server actually serves.",
     "-m": "Short for --model.",
     "--url": "Base URL of the server. AIPerf appends /v1/chat/completions for --endpoint-type chat.",
-    "-u": "Short for --url.",
+    "-u": "A one-letter flag whose meaning depends on the command: in docker run, the user the container runs as; in sort, unique (one of each line).",
     "--endpoint-type": "Which API shape to speak. chat = OpenAI /v1/chat/completions with a list of messages.",
     "--streaming": "Ask the server to stream tokens (SSE). Without it there is no TTFT or ITL, only total latency.",
     "--api-key": "Sent as 'Authorization: Bearer …'. Bash fills in $NVIDIA_API_KEY from ~/.inferencelabs.env at run time; AIPerf redacts it in all its output and files.",
@@ -466,7 +490,7 @@
     "-c": "python3 -c: run the Python code given as a string.",
     "--python": "uv: which Python to use for the venv, or which venv's Python to install packages into.",
     "--version": "Print the program's version and exit: the quickest proof it's installed and on the PATH.",
-    "--port": "TCP port the mock server listens on (only on 127.0.0.1 inside WSL).",
+    "--port": "The TCP port a server listens on, or the one a client connects to.",
     "--base-ms": "Mock physics: fixed overhead per request in ms (think: API gateway, scheduling, tokenisation).",
     "--prefill-tok-per-s": "Mock physics: prefill speed. 20,000 tokens/s means 0.05 ms per prompt token. Prefills run one at a time, like a single GPU.",
     "--itl-ms": "Mock physics: decode time per token at batch 1.",

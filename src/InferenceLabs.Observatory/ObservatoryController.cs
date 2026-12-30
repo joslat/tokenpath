@@ -40,6 +40,11 @@ public sealed record ObservatoryOptions
     /// finds later counts. Null, or a null answer: the RTX 3070's 448 GB/s. Live assumes the server runs on this PC.
     /// </summary>
     public Func<double?>? LiveBandwidth { get; init; }
+    /// <summary>
+    /// The weights a model loads, in bytes, from the host's list of models; null for one it doesn't know. Live and
+    /// replays size the model they actually serve with it: without it, only the simulator's model is sized.
+    /// </summary>
+    public Func<string, double?>? WeightsFor { get; init; }
     public DemoAgentOptions Agent { get; init; } = new();
     /// <summary>Null = follow Windows' "Show animations" setting.</summary>
     public bool? ReducedMotion { get; init; }
@@ -358,6 +363,14 @@ public sealed class ObservatoryController : IDisposable
         }
     }
 
+    /// <summary>The weights of the model a server serves, or NaN: then narration says nothing about the decode floor.</summary>
+    double WeightsNow(string model)
+    {
+        if (model.Length == 0 || string.Equals(model, Options.Simulation.Model, StringComparison.OrdinalIgnoreCase)) return Options.Simulation.WeightsBytes;
+        try { return Options.WeightsFor?.Invoke(model) is > 0 and double b ? b : double.NaN; }
+        catch (Exception) { return double.NaN; }
+    }
+
     double LiveBandwidthNow()
     {
         try { return Options.LiveBandwidth?.Invoke() is > 0 and double b ? b : 448e9; }
@@ -377,6 +390,7 @@ public sealed class ObservatoryController : IDisposable
         bool nim = Options.ServerIsNim ?? probe.IsNim;
         bool container = Options.ServerInContainer ?? nim;
         string model = Options.Model ?? probe.Model ?? "";
+        Hub.WeightsBytes = WeightsNow(model);
         Hub.Server = new ServerInfo
         {
             Mode = ObservatoryMode.Live,
@@ -391,6 +405,7 @@ public sealed class ObservatoryController : IDisposable
         };
         // No sample from another mode survives: until nvidia-smi answers, the card says it is starting.
         Hub.SetGpu(null);
+        if (Hub.Aiperf is { Simulated: true }) Hub.OnAiperf(null);   // the simulator's client isn't AIPerf on this server
         Hub.DriverVersion = null;
         Hub.GpuStatus = Options.UseNvidiaSmi ? "nvidia-smi starting…" : "GPU numbers off (nvidia-smi not used)";
         _poller = new MetricsPoller(Hub, _live, model, Options.MetricsInterval);
@@ -405,6 +420,7 @@ public sealed class ObservatoryController : IDisposable
         _sim = new SimulatedBackend(spec, () => Hub.Now);
         _backend = _sim;
         Hub.ServingBandwidth = spec.BandwidthBytesPerSecond;
+        Hub.WeightsBytes = spec.WeightsBytes;
         Hub.FixedStepSeconds = spec.FixedStepSeconds;
         Hub.Clock.Speed = _simSpeed;           // slow time, if it was chosen
         Hub.Server = new ServerInfo
@@ -435,6 +451,8 @@ public sealed class ObservatoryController : IDisposable
         if (_sim is { } sim)
             _simGpu ??= new Timer(_ =>
             {
+                // A tick already under way as the simulator stops must not write its card into Live.
+                if (!ReferenceEquals(_sim, sim)) return;
                 double now = Hub.Now;
                 Hub.SetGpu(sim.SampleGpu(now));
                 // The AIPerf-like client reports like AIPerf; it says so (simulated AIPerf).
@@ -665,6 +683,7 @@ public sealed class ObservatoryController : IDisposable
                 _scenario = null;
                 // Sessions recorded before the header carried it were all made on the RTX 3070.
                 Hub.ServingBandwidth = session.Header.BandwidthGbs is > 0 and double gbs ? gbs * 1e9 : 448e9;
+                Hub.WeightsBytes = WeightsNow(session.Header.Model);
                 Hub.FixedStepSeconds = 0.00105;
                 var player = new SessionPlayer(Hub, session, speed);
                 player.AfterApply = NarrateTick;

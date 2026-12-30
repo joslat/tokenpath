@@ -337,7 +337,7 @@
                     <Border Background="{Binding ResultBrush}" CornerRadius="8" Padding="16,7" Margin="0,3,6,3" VerticalAlignment="Center">
                       <StackPanel>
                         <TextBlock x:Name="ResultText" Text="{Binding Result}" Foreground="White" FontSize="25" FontWeight="Bold" HorizontalAlignment="Center"/>
-                        <TextBlock Text="{Binding Step.ResultName}" Foreground="White" FontSize="13" HorizontalAlignment="Center"/>
+                        <TextBlock Text="{Binding ResultLabel}" Foreground="White" FontSize="13" HorizontalAlignment="Center"/>
                       </StackPanel>
                     </Border>
                     <TextBlock Text="=" FontSize="22" FontWeight="Bold" VerticalAlignment="Center" Margin="4,0" IsVisible="{Binding Top.Length}"/>

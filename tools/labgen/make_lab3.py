@@ -69,7 +69,7 @@ lab = {
         {"id": "users", "label": "Users at once", "default": "4", "help": "Concurrency: requests in flight at the same time."},
         {"id": "requests", "label": "Requests per run", "default": "40", "help": "Measured requests per run, after the warm-up."},
         {"id": "pool", "label": "Different prefixes (step 4)", "default": "16",
-         "help": "Step 4 picks each request's prefix at random from this many. Pick about three times what fits in the KV cache (step 2's start-up log gives its size), or every prefix stays cached and step 4 shows nothing. On an 8 GB card, 16 × 4,000 = 64,000 prefix tokens is enough; a bigger card's plan raises it."},
+         "help": "Step 4 picks each request's prefix at random from this many. Pick about twice what fits in the KV cache (step 2's start-up log gives its size), or every prefix stays cached and step 4 shows nothing. On an 8 GB card, 16 × 4,000 = 64,000 prefix tokens is enough; a bigger card's plan raises it."},
     ],
     "sections": [
         {
@@ -131,7 +131,7 @@ lab = {
                     "kind": "local",
                     "target": "serve-cache",
                     "aiperf": True,
-                    "explain": "The same load, but each request picks one of {{pool}} different prefixes at random, like many different agents on one server. {{pool}} × {{prefix}} tokens is more than the KV cache holds, so vLLM has to evict prefixes (the least recently used first) to make room. Predict the hit rate: if about N prefixes fit, a random pick finds its prefix roughly N ÷ {{pool}} of the time. Expect less than that: the counter counts every prompt token, and each request's {{new}} new tokens are never cached, so even a perfect hit is {{prefix}} ÷ ({{prefix}} + {{new}}); the first use of each prefix is a miss; and the requests in flight hold their own new and output tokens (their prefixes stay shared, so a new request can still hit them).",
+                    "explain": "The same load, but each request picks one of {{pool}} different prefixes at random, like many different agents on one server. {{pool}} × {{prefix}} tokens is more than the KV cache holds, so vLLM has to evict prefixes (the least recently used first) to make room. Predict the hit rate: if about N prefixes fit, a random pick finds its prefix roughly N ÷ {{pool}} of the time. Expect less than that: the counter counts every prompt token, and each request's {{new}} new tokens are never cached, so even a perfect hit is {{prefix}} ÷ ({{prefix}} + {{new}}); the first use of each prefix is a miss; and the requests in flight hold their own new and output tokens (their prefixes stay shared, so a new request can still hit them). In the test runs the rate came out at about half the estimate, more than these reasons explain: treat it as a ceiling, not a forecast.",
                     "watch": "TTFT p50 rising towards step 6's, and a much lower cache share in the last line.",
                     "after": "One server's cache is a working set: it helps only while the prefixes in use fit. Across several servers, sending each request to whichever has a free slot (round-robin) spreads every prefix everywhere and makes this worse; sending it to the server that already holds its prefix is what KV-aware routing does. Lab 7 simulates exactly that.",
                     "command": prefix_bench("{{pool}}"),
@@ -187,7 +187,7 @@ lab = {
         {"id": "ttft_cache", "step": "shared-cache", "label": "TTFT p50 with the cache (ms)", "metric": "time_to_first_token.p50", "unit": "ms",
          "hint": "prefill of 400 tokens, 4 at a time"},
         {"id": "hit_many", "step": "many", "label": "Prompt tokens from the cache, {{pool}} prefixes (%)", "metric": "file:hits.txt:\\(([\\d.]+)%\\)", "unit": "%",
-         "hint": "KV cache ÷ prefix size = prefixes that fit; ÷ {{pool}}, × 91% (the new tokens never hit), and a little lower for first-use misses"},
+         "hint": "KV cache ÷ prefix size = prefixes that fit; ÷ {{pool}}, × 91% (the new tokens never hit) is the ceiling. In this 48-request run expect about half of it: the test runs measured 27% with about 9 prefixes fitting, 20% with about 6"},
         {"id": "ttft_nocache", "step": "shared-nocache", "label": "TTFT p50 without the cache (ms)", "metric": "time_to_first_token.p50", "unit": "ms",
          "hint": "prefill of 4,400 tokens, 4 at a time"},
     ],

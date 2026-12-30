@@ -111,12 +111,16 @@ public class StepPicture : Control
 
     void DrawFit(Sizing s)
     {
-        double top = 36, bottom = _h - 32, h = bottom - top, w = R - L, reserve = .1 * h, weights = Fraction(s.WeightsGb / s.CopyMemoryGb) * h, free = h - reserve - weights;
+        // The same reserve as the formula: 10% for the runtime, and on a desktop card the share Windows and vLLM keep.
+        double kept = 1 - Sizing.UsableMemory + (s.Desktop ? Sizing.DesktopReserveGb * s.W.Tp / s.CopyMemoryGb : 0);
+        double top = 36, bottom = _h - 32, h = bottom - top, w = R - L, reserve = Fraction(kept) * h;
+        // Weights that don't fit beside the reserve fill the rest and say by how much they're over, so the reserve stays visible.
+        double over = s.WeightsGb - s.UsableGb, weights = Math.Min(Fraction(s.WeightsGb / s.CopyMemoryGb) * h, h - reserve), free = Math.Max(0, h - reserve - weights);
         Box(L, top, w, h, Paper);
         Box(L, top, w, reserve, Brush.Parse("#C6D3B4"));
-        Text(L + 8, top + reserve / 2 - 9, "10% kept for the runtime");
+        Text(L + 8, top + reserve / 2 - 9, s.Desktop ? $"10% for the runtime, {N(Sizing.DesktopReserveGb * s.W.Tp)} GB for the desktop" : "10% kept for the runtime");
         Box(L, bottom - weights, w, weights, Memory);
-        if (weights > 22) Text(L + 10, bottom - weights / 2 - 9, $"Weights {N(s.WeightsGb)} GB", Paper);
+        if (weights > 22) Text(L + 10, bottom - weights / 2 - 9, over > 0 ? $"Weights {N(s.WeightsGb)} GB: {N(over)} GB more than fits" : $"Weights {N(s.WeightsGb)} GB", Paper);
         if (s.RequestsThatFit > 0 && free > 4)
         {
             int unit = Scale(s.RequestsThatFit, Math.Max(12, w * free / 130)), n = Math.Max(1, s.RequestsThatFit / unit);
@@ -190,7 +194,7 @@ public class StepPicture : Control
         Line(L, b, R, b, InkPen);
         Line(X(mean) + bw / 2, 40, X(mean) + bw / 2, b, InkDash);
         Text(X(mean) + bw / 2, 18, "average " + N(mean), null, .5);
-        if (!HideAnswer) { Line(X(s.Peak) + bw, 58, X(s.Peak) + bw, b, new Pen(Hot, 2)); Text(X(s.Peak) + bw, b + 4, "size here: " + s.Peak, Hot, .5); }
+        if (!HideAnswer) { Line(X(s.Peak) + bw, 58, X(s.Peak) + bw, b, new Pen(Hot, 2)); Text(X(s.Peak) + bw, b + 4, "size here: " + N(s.Peak, 0), Hot, .5); }
         Text(L, b + 23, HideAnswer ? "Requests arriving in one second" : "Requests arriving in one second. Red: the busiest 5%", Soft);
     }
 
@@ -202,7 +206,7 @@ public class StepPicture : Control
         Box(L, top, w, h, Paper, InkPen);
         using (_c.PushOpacity(.45)) Box(L, top, w * s.W.TtftTarget / s.StaySeconds, h, Brush.Parse("#F0C050"));
         for (var i = 0; i < n; i++) _c.DrawEllipse(Count, null, new Point(L + (i / rows + .5) * cw, b - (i % rows + .5) * ch), r, r);
-        Text(L, 13, $"Height: {s.Peak} arrive per second");
+        Text(L, 13, $"Height: {N(s.Peak, 0)} arrive per second");
         Text(R, 13, HideAnswer ? "The area is the answer" : unit == 1 ? "Each dot: one request" : $"Each dot: {unit} requests", Count, 1);
         Text(L, b + 6, $"Width: each one stays {N(s.StaySeconds, 1)} s");
         Text(L, b + 26, "Yellow strip: waiting for the first token", Time);
@@ -219,14 +223,15 @@ public class StepPicture : Control
             Box(x, y + h * (1 - f), cw, h * f, Speed, null, 4);
             Box(x, y, cw, h, null, InkPen, 4);
         }
-        Text(L, 13, $"Pour {s.Peak} req/s into buckets of {N(s.W.CopyLoad)}");
+        Text(L, 13, $"Pour {N(s.Peak, 0)} req/s into buckets of {N(s.W.CopyLoad)}");
         Text(L, _h - 27, HideAnswer ? "Count the buckets" : s.Copies > n ? $"{N(s.Copies, 0)} copies ({n} shown)" : Fmt.Count(s.Copies, "copy", "copies"));
     }
 
     void DrawServers(Sizing s)
     {
-        int n = Math.Min(s.Servers, 12), cols = n > 8 ? 4 : n > 3 ? (n + 1) / 2 : n, rows = (n + cols - 1) / cols, per = 8 / s.W.Tp;
-        double gap = 12, w = Math.Min(330, (R - L - gap * (cols - 1)) / cols), h = Math.Min(150, (_h - 72 - gap * rows) / rows), g = (w - 12) / 8;
+        // A desktop card: one PC per copy, with its own card or cards, not an 8-GPU server.
+        int slots = s.ServerGpus, n = Math.Min(s.Servers, 12), cols = n > 8 ? 4 : n > 3 ? (n + 1) / 2 : n, rows = (n + cols - 1) / cols, per = slots / s.W.Tp;
+        double gap = 12, w = Math.Min(330, (R - L - gap * (cols - 1)) / cols), h = Math.Min(150, (_h - 72 - gap * rows) / rows), g = (w - 12) / slots;
         for (var i = 0; i < n; i++)
         {
             double x = L + i % cols * (w + gap), y = 38 + i / cols * (h + gap);
@@ -238,8 +243,10 @@ public class StepPicture : Control
                 for (var q = 1; q < s.W.Tp; q++) Line(x + 6 + (c * s.W.Tp + q) * g, y + 12, x + 6 + (c * s.W.Tp + q) * g, y + h - 12, new Pen(on ? Paper : Soft, 1));
             }
         }
-        Text(L, 12, $"One box: a server with 8 GPUs. One solid block: a copy on {Fmt.Count(s.W.Tp, "GPU", "GPUs")}");
-        Text(L, _h - 27, HideAnswer ? "Count the boxes" : s.Servers > n ? $"{N(s.Servers, 0)} servers ({n} shown)" : Fmt.Count(s.Servers, "server", "servers"));
+        string one = s.Desktop ? "PC" : "server", many = s.Desktop ? "PCs" : "servers";
+        Text(L, 12, s.Desktop ? $"One box: a PC with {Fmt.Count(slots, "GPU", "GPUs")}. One solid block: a copy on {Fmt.Count(s.W.Tp, "GPU", "GPUs")}"
+            : $"One box: a server with 8 GPUs. One solid block: a copy on {Fmt.Count(s.W.Tp, "GPU", "GPUs")}");
+        Text(L, _h - 27, HideAnswer ? "Count the boxes" : s.Servers > n ? $"{N(s.Servers, 0)} {many} ({n} shown)" : Fmt.Count(s.Servers, one, many));
     }
 
     void DrawCost(Sizing s)

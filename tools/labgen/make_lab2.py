@@ -58,13 +58,16 @@ def self_serve(model, max_len, extra=""):
             "  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n"
             "  sleep 2\n"
             "done\n"
-            "grep -E 'Model loading took|KV cache size|Maximum concurrency|Graph capturing finished|enforce' {{run_dir}}/server.log | cut -c1-160 || true\n")
+            "grep -E 'Model loading took|GPU KV cache size|Maximum concurrency|Graph capturing finished|Enforce eager set|Using awq_marlin kernel|Using [A-Za-z0-9]*Marlin[A-Za-z0-9]*Kernel' {{run_dir}}/server.log | cut -c1-160 || true\n")
 
 
 SELF_ANN = {
     "SRV=$!": "$! is the process id of the server just started in the background; keep it to stop the server later.",
     TRAP: "When the step ends, however it ends, stop the server and wait until it has exited, so its GPU memory is free again.",
     "EXIT": "Run the trap when the script exits.",
+    "trap": "Run a command when the script exits, even on failure: here it stops the server this step started.",
+    "kill": "Send a signal to a process. With -0 it sends none: it only checks that the server is still running.",
+    "sleep": "Wait before going on: here, between checks that the server is up.",
     "until": "Repeat the loop body until the condition (here: the health check) succeeds.",
     "-sf http://127.0.0.1:{{port}}/health": "vLLM answers /health with 200 once it's serving. -s is silent, -f turns any other answer into a failure.",
     "-0 $SRV": "kill -0 sends no signal, it only checks the process still exists. If the server died, show the end of its log and stop.",
@@ -285,7 +288,7 @@ lab = {
         },
         {
             "title": "Many users: the throughput–latency curve",
-            "intro": "Batching is why serving is affordable. One pass over the weights now produces a token for every request in the batch, so total [[throughput]] climbs almost in proportion to users while ITL rises slowly. That lasts until something runs out: compute, or KV cache. When the KV cache is full, new requests wait for a free slot, and [[TTFT]] climbs steeply. The same small-model server keeps running.",
+            "intro": "Batching is why serving is affordable. One pass over the weights now produces a token for every request in the batch, so total [[throughput]] climbs steeply with users while ITL rises much more slowly: each step reads the weights once whatever the batch, and only the KV reads, the maths and a little per-request bookkeeping grow with it. That lasts until something runs out: compute, or KV cache. When the KV cache is full, new requests wait for a free slot, and [[TTFT]] climbs steeply. The same small-model server keeps running.",
             "steps": [
                 {
                     "id": "sweep",
@@ -350,13 +353,13 @@ lab = {
                 },
                 {
                     "id": "eager",
-                    "title": "Optional: the small model without CUDA graphs",
+                    "title": "Optional: the small model without CUDA graphs or torch.compile",
                     "kind": "local",
                     "group": "gpu",
                     "optional": True,
                     "aiperf": True,
-                    "explain": "[[enforce-eager]] turns off CUDA graphs: every decode step launches its few hundred kernels one by one from Python. The weights and the floor don't change, only the overhead. This step starts its own server, measures, and stops it, so stop any running server first.",
-                    "watch": "ITL p50 against step 5's. The difference is what CUDA graphs save on every token.",
+                    "explain": "[[enforce-eager]] turns off CUDA graphs and torch.compile together: every decode step launches its few hundred kernels one by one from Python, and the fusions torch.compile would make give way to vLLM's own hand-written kernels. The weights and the floor don't change, only the overhead. This step starts its own server, measures, and stops it, so stop any running server first.",
+                    "watch": "ITL p50 against step 5's. The difference is what CUDA graphs and torch.compile save together on every token: this step doesn't tell them apart. The log says so: 'Enforce eager set, disabling torch.compile and CUDAGraphs'.",
                     "after": "Small models are overhead-bound: the GPU waits on the CPU. That's why serving engines spend so much effort on graphs, fused kernels and asynchronous scheduling.",
                     "command": self_serve("{{model_small}}", "{{max_len}}", " --enforce-eager") + bench_c1("{{model_small}}"),
                     "annotations": {**UTIL_SELF, **SELF_ANN,
@@ -373,7 +376,7 @@ lab = {
                     "aiperf": True,
                     "explain": "{{model_q4.params}} parameters in {{model_q4.bits}} bits (the default is an [[AWQ]] build): {{model_q4.weights_gb}} GB of weights, against the bigger model's {{model_big.params}} parameters in {{model_big.weights_gb}} GB. If bytes, not parameters, set the floor, its ITL should land on your line at {{model_q4.weights_gb}} GB. The first run downloads it. Like step 9, this step starts and stops its own server.",
                     "watch": "Weights (GiB) in the log, then ITL p50. Above your line means the 4-bit kernels cost extra: they must unpack the weights before multiplying.",
-                    "after": "In the test run on an RTX 3070, bytes, not parameters, set most of the decode time: the 4-bit 4B in 2.5 GiB ran faster than the 1.7B in 3.2 GiB. It still landed above the line (about 10 ms against 8.7 ms), because unpacking 4-bit weights costs work and the 4B has 36 layers to the 1.7B's 28, each with its own launches. That's the case for quantisation at low batch, with its fine print.",
+                    "after": "In the test run on an RTX 3070, bytes, not parameters, set most of the decode time: the 4-bit 4B in 2.5 GiB ran faster than the 1.7B in 3.2 GiB, 8.9 ms against 10.0. It still landed above the line, 8.9 ms where the line said 8.0, because unpacking 4-bit weights costs work and the 4B has 36 layers to the 1.7B's 28, each with its own launches. That's the case for quantisation at low batch, with its fine print.",
                     "command": ("HF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model_q4}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model_q4}} --quiet\n"
                                 + self_serve("{{model_q4}}", "{{max_len_big}}") + bench_c1("{{model_q4}}")),
                     "annotations": {**UTIL_SELF, **SELF_ANN,
@@ -406,7 +409,7 @@ lab = {
          "hint": "{{model_big.kv_kib}} KiB per token, in what's left after {{model_big.weights_gib}} GiB of weights"},
         {"id": "itl_big", "step": "floor-big", "label": "ITL p50 (ms)", "metric": "inter_token_latency.p50", "unit": "ms",
          "hint": "{{model_big.weights_gb}} GB ÷ {{bandwidth}} GB/s = {{model_big.floor_ms}} ms, plus step 5's overhead"},
-        {"id": "itl_eager", "step": "eager", "label": "ITL p50 without CUDA graphs (ms)", "metric": "inter_token_latency.p50", "unit": "ms",
+        {"id": "itl_eager", "step": "eager", "label": "ITL p50 without CUDA graphs or torch.compile (ms)", "metric": "inter_token_latency.p50", "unit": "ms",
          "hint": "same floor, more overhead"},
         {"id": "itl_q4", "step": "q4", "label": "ITL p50, {{model_q4.name}} (ms)", "metric": "inter_token_latency.p50", "unit": "ms",
          "hint": "≈ {{model_q4.weights_gb}} GB on your line"},

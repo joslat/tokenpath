@@ -21,6 +21,8 @@ public enum StepId { Weights, Kv, Fit, Prefill, Decode, Drafting, Peak, InFlight
 public record Step(StepId Id, string Short, string Question, string AskCustomer, string Idea)
 {
     public required string ResultName { get; init; }
+    /// <summary>The result's label for this scenario, when it depends on it (PCs on a desktop card); else <see cref="ResultName"/>.</summary>
+    public Func<Sizing, string>? ResultNameFor { get; init; }
     public Unit ResultUnit { get; init; }
     public required Func<Sizing, Answer> Result { get; init; }
     public required Func<Sizing, Part[]> Top { get; init; }
@@ -66,7 +68,7 @@ public static class Steps
             InYourHead = _ => "Billions × bytes = GB. The nine zeros cancel, so 70B in FP8 is simply 70 GB.",
             UnitCheck = "numbers × bytes per number = bytes",
             Trap = "A mixture of experts saves compute, not memory. All experts sit in memory.",
-            Verdict = s => ($"That is {N(s.WeightsGb / s.W.Gpu.MemoryGb, 1)} × the memory of one {s.W.Gpu.Name} ({N(s.W.Gpu.MemoryGb)} GB), before a single user arrives.", false),
+            Verdict = s => ($"That is {N(s.WeightsGb / s.W.Gpu.MemoryGb, 1)} × the memory of one {s.W.Gpu.Name}{(s.W.Gpu.Name.Contains("GB") ? "" : $" ({N(s.W.Gpu.MemoryGb)} GB)")}, before a single user arrives.", false),
             Say = s => $"{Model(s)} in {s.W.Weights.Name} is {N(s.WeightsGb)} GB of weights.",
         },
         new(StepId.Kv, "KV per token", "What does one token leave behind?", "Is an FP8 KV cache acceptable for quality?",
@@ -81,8 +83,9 @@ public static class Steps
                 "×", new(N(s.W.Kv.Bytes), "bytes per number", Unit.Memory, "Precision of the cache, set separately from the weights.")],
             InYourHead = s => $"1 GB holds about {N(1e9 / s.KvBytesPerToken, 0)} tokens of this model. Remember 320 KiB for 70B in BF16, and halve it for FP8.",
             UnitCheck = "numbers × bytes = bytes, for each token",
-            Trap = "Using the 64 query heads instead of the 8 KV heads makes the cache 8 times too big. DeepSeek's MLA needs a different formula.",
-            Verdict = s => ($"One request of {N(s.TokensPerRequest, 0)} tokens carries {N(s.RequestGb)} GB of notes.", false),
+            Trap = "Using the 64 query heads instead of the 8 KV heads makes the cache 8 times too big. With more GPUs per copy than KV heads, each GPU still keeps a whole head, so heads are stored twice or more. DeepSeek's MLA needs a different formula.",
+            Verdict = s => ($"One request of {N(s.TokensPerRequest, 0)} tokens carries {Gb(s.RequestGb)} GB of notes"
+                + (s.KvHeadCopies > 1 ? $": with TP{s.W.Tp} and {s.W.Model.KvHeads} KV heads, each head is stored on {N(s.KvHeadCopies)} GPUs, so a copy holds {N(s.KvHeadCopies)} × the formula." : "."), false),
             Say = s => $"Each token costs {Bytes(s.KvBytesPerToken)} of KV cache in {s.W.Kv.Name}.",
         },
         new(StepId.Fit, "Requests that fit", "How many requests fit in one copy?", "How long are prompts and answers, on average and at worst?",
@@ -90,15 +93,19 @@ public static class Steps
         {
             ResultName = "Requests that fit", ResultUnit = Unit.Count, Inputs = ["gpu", "tp", "input", "output"],
             Result = s => new(s.RequestsThatFit, "requests", N(s.RequestsThatFit, 0)),
-            Top = s => ["(", new(N(s.CopyMemoryGb) + " GB", "memory per copy", Unit.Memory, $"GPU memory × GPUs per copy: {N(s.W.Gpu.MemoryGb)} × {s.W.Tp}."),
-                "×", new("0.9", "usable share", Unit.Constant, "About 10% is kept for the runtime: CUDA, buffers, fragmentation."), ")",
+            Top = s => [.. (Part[])["(", new(N(s.CopyMemoryGb) + " GB", "memory per copy", Unit.Memory, $"GPU memory × GPUs per copy: {N(s.W.Gpu.MemoryGb)} × {s.W.Tp}. Spec sheets mean GiB here (80 GB is 85.9 billion bytes); the sizing counts it as GB, and the usable share is rough enough to cover the difference."),
+                "×", new(N(Sizing.UsableMemory), "usable share", Unit.Constant, "About 10% is kept for the runtime: CUDA, buffers, fragmentation."), ")"],
+                .. s.Desktop ? (Part[])["−", new(N(Sizing.DesktopReserveGb * s.W.Tp) + " GB", "the desktop's share", Unit.Memory,
+                    "A desktop card also draws the screen: Windows keeps 1.5 to 2.5 GB of it, and vLLM's activations and CUDA graphs take about 1 GB more. On an 8 GB RTX 3070, Lab 5's server had 2.7 GiB of KV cache beside 1.1 GiB of Qwen3 0.6B.")] : [],
                 "−", new(N(s.WeightsGb) + " GB", "weights", Unit.Memory, "Total parameters × bytes per number.")],
-            Bottom = s => [new(Bytes(s.KvBytesPerToken), "KV per token", Unit.Memory, "From the KV formula."),
+            Bottom = s => [new(Bytes(s.KvBytesPerTokenInCopy), "KV per token", Unit.Memory, s.KvHeadCopies > 1
+                    ? $"From the KV formula, × {N(s.KvHeadCopies)}: with TP{s.W.Tp} and {s.W.Model.KvHeads} KV heads, vLLM stores each head on {N(s.KvHeadCopies)} GPUs, so every GPU holds at least one."
+                    : "From the KV formula."),
                 "×", new(N(s.TokensPerRequest, 0), "tokens per request", Unit.Count, "Input plus output tokens.")],
-            InYourHead = s => $"{N(s.CopyMemoryGb * .9)} − {N(s.WeightsGb)} = {N(s.FreeGb)} GB free. One request takes {N(s.RequestGb)} GB. Divide.",
+            InYourHead = s => $"{N(s.CopyMemoryGb * Sizing.UsableMemory)}{(s.Desktop ? $" − {N(Sizing.DesktopReserveGb * s.W.Tp)}" : "")} − {N(s.WeightsGb)} = {N(s.FreeGb)} GB free. One request takes {Gb(s.RequestGb)} GB. Divide.",
             UnitCheck = "GB ÷ GB per request = requests",
             Trap = "A model that only just fits has no room for users.",
-            Verdict = s => s.FreeGb <= 0 ? ($"It does not load: the weights need {N(s.WeightsGb)} GB and only {N(s.CopyMemoryGb * .9)} GB is usable. Raise TP, use fewer bits or pick a bigger GPU.", true)
+            Verdict = s => s.FreeGb <= 0 ? ($"It does not load: the weights need {N(s.WeightsGb)} GB and only {N(s.UsableGb)} GB is usable. Raise TP, use fewer bits or pick a bigger GPU.", true)
                 : s.RequestsThatFit < 1 ? ("It loads, but not even one request of this length fits beside it.", true)
                 : s.InFlightPerCopy > s.RequestsThatFit ? ($"At peak each copy must hold {N(s.InFlightPerCopy, 0)} requests, but only {N(s.RequestsThatFit, 0)} fit. Use FP8 KV, a bigger GPU or more copies.", true)
                 : ($"At peak each copy holds about {N(s.InFlightPerCopy, 0)} requests, so memory is not the limit.", false),
@@ -113,7 +120,7 @@ public static class Steps
             Top = s => [new("2", "FLOPs per weight", Unit.Constant, "Each weight does one multiply and one add for every token."),
                 "×", new(N(s.W.Model.ActiveB) + "B", "active parameters", Unit.Count, "Weights used per token. In a mixture of experts only the chosen experts work."),
                 "×", new(N(s.W.InputTokens, 0), "input tokens", Unit.Count, "The whole prompt is read in one go.")],
-            Bottom = s => [new(N(s.ComputeTflops * s.W.Tp / 1000) + " PFLOP/s", "compute per copy", Unit.Speed, $"Dense {s.ComputeFormat} rate of one {s.W.Gpu.Name} ({N(s.ComputeTflops)} TFLOPS) × {s.W.Tp}."),
+            Bottom = s => [new(s.ComputeTflops * s.W.Tp >= 1000 ? N(s.ComputeTflops * s.W.Tp / 1000) + " PFLOP/s" : N(s.ComputeTflops * s.W.Tp) + " TFLOP/s", "compute per copy", Unit.Speed, $"Dense {s.ComputeFormat} rate of one {s.W.Gpu.Name} ({N(s.ComputeTflops)} TFLOPS) × {s.W.Tp}."),
                 "×", new("0.5", "real-world share", Unit.Constant, "Real prefill reaches roughly half of the spec-sheet peak.")],
             InYourHead = _ => "70B needs 0.14 PFLOP per 1,000 input tokens, and one H100 really does about 1 PFLOP/s in FP8. So about 0.14 s per 1,000 tokens, divided by TP.",
             UnitCheck = "FLOP ÷ FLOP per second = seconds",
@@ -132,12 +139,15 @@ public static class Steps
             Top = s => [new(N(s.ReadGb) + " GB", "weights read", Unit.Memory, "Active parameters × bytes. Every new token needs one pass through all of them.")],
             Bottom = s => [new(N(s.W.Gpu.BandwidthGbs, 0) + " GB/s", "bandwidth per GPU", Unit.Speed, "How fast the GPU reads its own memory."),
                 "×", new(N(s.W.Tp), "GPUs per copy (TP)", Unit.Count, "Each GPU reads only its own share, all at the same time.")],
-            InYourHead = s => $"Turn it over for speed: {N(s.W.Gpu.BandwidthGbs * s.W.Tp, 0)} ÷ {N(s.ReadGb)} = at most {N(1000 / s.DecodeFloorMs, 0)} tokens/s for one user.",
+            InYourHead = s => $"Turn it over for speed: {N(s.W.Gpu.BandwidthGbs * s.W.Tp, 0)} ÷ {N(s.ReadGb)} = at most {N(1000 / s.DecodeFloorMs)} tokens/s for one user.",
             UnitCheck = "GB ÷ GB per second = seconds",
-            Trap = "It is a floor, not a forecast. Expect 60 to 80% of the bandwidth, plus KV reads and communication between GPUs.",
+            Trap = "It is a floor, not a forecast. Expect 60 to 80% of the bandwidth, plus KV reads and communication between GPUs. For a mixture of experts it holds for one user only: a full batch picks most of the experts, and reads them all.",
             Verdict = s => s.DecodeFloorMs > s.W.ItlTargetMs ? ("Impossible, even with one user. Use fewer bits, more GPUs per copy or faster memory.", true)
-                : ($"The floor is {N(s.DecodeFloorMs / s.W.ItlTargetMs * 100, 0)}% of the ITL target. At peak, each step also reads {N(s.KvReadGb)} GB of KV cache "
-                   + $"({N(s.InFlightPerCopy, 0)} requests in flight per copy), so expect about {N(s.OperatingItlMs)} ms, against the {N(s.W.ItlTargetMs)} ms target"
+                : ($"The floor is {N(s.DecodeFloorMs / s.W.ItlTargetMs * 100, 0)}% of the ITL target. "
+                   + (s.W.Model.IsMoe
+                       ? $"At peak, the {N(s.InFlightPerCopy, 0)} requests in flight per copy pick {N(s.ExpertShareAtPeak * 100, 0)}% of the experts between them, so a step reads {N(s.OperatingReadGb)} GB of weights, not {N(s.ReadGb)}, plus {Gb(s.KvReadGb)} GB of KV cache"
+                       : $"At peak, each step also reads {Gb(s.KvReadGb)} GB of KV cache ({N(s.InFlightPerCopy, 0)} requests in flight per copy)")
+                   + $", so expect about {N(s.OperatingItlMs)} ms, against the {N(s.W.ItlTargetMs)} ms target"
                    + (s.OperatingItlMs > s.W.ItlTargetMs ? ". That misses it: use an FP8 KV cache, more GPUs per copy or fewer requests per copy." : ". The rest pays for compute and overhead."),
                    s.OperatingItlMs > s.W.ItlTargetMs),
             Say = s => $"Decode is bandwidth-bound: the floor is {N(s.DecodeFloorMs)} ms per token against a {N(s.W.ItlTargetMs)} ms ITL target{(s.DecodeFloorMs > s.W.ItlTargetMs ? ", so this setup cannot work" : "")}.",
@@ -161,26 +171,26 @@ public static class Steps
             "Requests arrive like customers in a shop: an average of 10 a second sometimes means 6 and sometimes 15. Size for the busy seconds.")
         {
             ResultName = "Peak load (p95)", ResultUnit = Unit.Speed, Inputs = ["load"],
-            Result = s => new(s.Peak, "req/s", s.Peak + " req/s"),
+            Result = s => new(s.Peak, "req/s", N(s.Peak, 0) + " req/s"),
             Top = s => [new(N(s.W.AverageLoad) + "/s", "average load", Unit.Speed, "Average requests per second in the busy hour."),
                 "+", new("1.65", "p95 factor", Unit.Constant, "95% of a bell curve lies below the average plus 1.65 typical swings. Use 2.33 for p99."),
                 "×", new(N(Math.Sqrt(s.W.AverageLoad)), "√ average load", Unit.Speed, "The typical swing of random (Poisson) arrivals.")],
-            InYourHead = s => $"√{N(s.W.AverageLoad)} ≈ {N(Math.Sqrt(s.W.AverageLoad), 1)}, times 1.65 ≈ {N(1.65 * Math.Sqrt(s.W.AverageLoad), 1)}. Add it: {N(s.PeakShortcut, 1)}. The app uses the exact Poisson value, {s.Peak}.",
+            InYourHead = s => $"√{N(s.W.AverageLoad)} ≈ {N(Math.Sqrt(s.W.AverageLoad), 1)}, times 1.65 ≈ {N(1.65 * Math.Sqrt(s.W.AverageLoad), 1)}. Add it: {N(s.PeakShortcut, 1)}. The app uses the exact Poisson value, {N(s.Peak, 0)}.",
             UnitCheck = "requests per second + swing = requests per second",
             Trap = "Adding a flat 20% to every service. Small services swing more in proportion.",
             Verdict = s => ($"You need {N((s.Peak / s.W.AverageLoad - 1) * 100, 0)}% more than the average.", false),
-            Say = s => $"{N(s.W.AverageLoad)} requests a second on average means sizing for {s.Peak} at p95.",
+            Say = s => $"{PerSecond(s.W.AverageLoad, "request", "requests")} on average means sizing for {N(s.Peak, 0)} at p95.",
         },
         new(StepId.InFlight, "In flight", "How many requests are inside at once?", "Do users stream the answer, or wait for all of it?",
             "A restaurant. Guests arriving per minute × minutes each one stays = seats taken. This is Little's law.")
         {
             ResultName = "Requests in flight", ResultUnit = Unit.Count, Inputs = ["load", "ttft", "itl", "output"],
             Result = s => new(s.InFlight, "requests", N(s.InFlight, 0)),
-            Top = s => [new(s.Peak + "/s", "peak load", Unit.Speed, "The p95 load."), "× (",
+            Top = s => [new(N(s.Peak, 0) + "/s", "peak load", Unit.Speed, "The p95 load."), "× (",
                 new(N(s.W.TtftTarget) + " s", "TTFT", Unit.Time, "Time to first token: the wait before text starts."),
                 "+", new(N(s.W.ItlTargetMs) + " ms", "ITL", Unit.Time, "Inter-token latency: the gap between two tokens."),
                 "×", new(N(s.W.OutputTokens - 1, 0), "output tokens − 1", Unit.Count, "The first token is already covered by TTFT."), ")"],
-            InYourHead = s => $"Skip the TTFT first: {N(s.W.OutputTokens, 0)} × {N(s.W.ItlTargetMs)} ms ≈ {N(s.W.OutputTokens * s.W.ItlTargetMs / 1000)} s. Then {s.Peak} × about {N(s.StaySeconds, 1)}.",
+            InYourHead = s => $"Skip the TTFT first: {N(s.W.OutputTokens, 0)} × {N(s.W.ItlTargetMs)} ms ≈ {N(s.W.OutputTokens * s.W.ItlTargetMs / 1000)} s. Then {N(s.Peak, 0)} × about {N(s.StaySeconds, 1)}.",
             UnitCheck = "requests per second × seconds = requests",
             Trap = "Requests per second is not concurrent users. With long answers, concurrency is far larger.",
             Verdict = s => ($"Each request stays about {N(s.StaySeconds, 1)} s. This is what the KV cache and the batch must hold.", false),
@@ -191,36 +201,40 @@ public static class Steps
         {
             ResultName = "Copies (instances)", ResultUnit = Unit.Count, Inputs = ["copyload", "load"],
             Result = s => new(s.Copies, "copies", N(s.Copies, 0)),
-            Top = s => [new(s.Peak + "/s", "peak load", Unit.Speed, "The p95 load.")],
+            Top = s => [new(N(s.Peak, 0) + "/s", "peak load", Unit.Speed, "The p95 load.")],
             Bottom = s => [new(N(s.W.CopyLoad) + "/s", "one copy holds", Unit.Speed, "Benchmark one copy (for example with AIPerf) at the highest load that still meets TTFT and ITL.")],
-            InYourHead = s => $"{s.Peak} ÷ {N(s.W.CopyLoad)} = {N(s.Peak / s.W.CopyLoad, 1)}, round up to {s.Copies}.",
+            InYourHead = s => $"{N(s.Peak, 0)} ÷ {N(s.W.CopyLoad)} = {N(s.Peak / s.W.CopyLoad, 1)}, round up to {N(s.Copies, 0)}.",
             UnitCheck = "requests per second ÷ requests per second per copy = copies",
             Trap = "Always ask: per copy or per server? And never quote the benchmark as if it were a spec.",
             Verdict = s => s.InFlightPerCopy > s.RequestsThatFit ? ($"Memory check fails: {N(s.InFlightPerCopy, 0)} in flight per copy, but only {N(s.RequestsThatFit, 0)} fit.", true)
                 : ($"Memory check passes: {N(s.InFlightPerCopy, 0)} in flight per copy, and {N(s.RequestsThatFit, 0)} fit.", false),
-            Say = s => $"A benchmark says one copy holds {N(s.W.CopyLoad)} requests a second within the targets, so I need {Count(s.Copies, "copy", "copies")}.",
+            Say = s => $"A benchmark says one copy holds {PerSecond(s.W.CopyLoad, "request", "requests")} within the targets, so I need {Count(s.Copies, "copy", "copies")}.",
         },
         new(StepId.Servers, "Servers", "How many servers is that?", "Do you want one spare server (N+1)? How fast will traffic grow?",
-            "A server (node) has 8 GPUs. TP is GPUs per copy, so 8 ÷ TP copies fit on each server.")
+            "A server (node) has 8 GPUs. TP is GPUs per copy, so 8 ÷ TP copies fit on each server. A desktop card counts PCs instead: one copy per PC.")
         {
-            ResultName = "Servers (nodes)", ResultUnit = Unit.Count, Inputs = ["tp", "copyload"],
-            Result = s => new(s.Servers, "servers", N(s.Servers, 0)),
+            ResultName = "Servers (nodes)", ResultNameFor = s => s.Desktop ? "PCs (one per copy)" : "Servers (nodes)", ResultUnit = Unit.Count, Inputs = ["tp", "copyload"],
+            Result = s => new(s.Servers, s.Desktop ? "PCs" : "servers", N(s.Servers, 0)),
             Top = s => [new(N(s.Copies, 0), "copies", Unit.Count, "Complete running models."),
                 "×", new(N(s.W.Tp), "GPUs per copy (TP)", Unit.Count, "TP2 means each copy is split over 2 GPUs. It does not mean 2 servers or 2 copies.")],
-            Bottom = _ => [new("8", "GPUs per server", Unit.Constant, "An HGX or DGX server holds 8 GPUs.")],
-            InYourHead = s => $"8 ÷ TP{s.W.Tp} = {Count(8 / s.W.Tp, "copy", "copies")} per server. {s.Copies} ÷ {8 / s.W.Tp}, round up.",
-            UnitCheck = "GPUs ÷ GPUs per server = servers",
+            Bottom = s => [s.Desktop ? new(N(s.ServerGpus), "GPUs per PC", Unit.Constant, "A desktop card: one PC per copy, with its own card or cards.")
+                : new("8", "GPUs per server", Unit.Constant, "An HGX or DGX server holds 8 GPUs.")],
+            InYourHead = s => s.Desktop ? $"One PC per copy: {Count(s.Copies, "copy", "copies")}, {Count(s.Servers, "PC", "PCs")}."
+                : $"8 ÷ TP{s.W.Tp} = {Count(8 / s.W.Tp, "copy", "copies")} per server. {N(s.Copies, 0)} ÷ {8 / s.W.Tp}, round up.",
+            UnitCheck = "GPUs ÷ GPUs per server (or PC) = servers (or PCs)",
             Trap = "Mixing up instance, node and TP. Instance = one copy. Node = one server. TP = GPUs per copy.",
-            Verdict = s => (s.Servers * 8 / s.W.Tp - s.Copies) is > 0 and var spare ? ($"{Count(spare, "more copy fits", "more copies fit")} in the empty slots: that is your headroom.", false)
+            Verdict = s => s.Desktop ? ($"A desktop card: count PCs, not 8-GPU servers. {Count(s.Servers, "PC", "PCs")} at peak; one failure and you miss the target, so keep a spare.", false)
+                : (s.Servers * 8 / s.W.Tp - s.Copies) is > 0 and var spare ? ($"{Count(spare, "more copy fits", "more copies fit")} in the empty slots: that is your headroom.", false)
                 : ("Every slot is full. One failure at peak and you miss the target, so offer N+1.", false),
-            Say = s => $"At TP{s.W.Tp} that is {Count(s.Gpus, "GPU", "GPUs")}, so {Count(s.Servers, "server", "servers")}, plus one for N+1.",
+            Say = s => s.Desktop ? $"At TP{s.W.Tp} that is {Count(s.Gpus, "GPU", "GPUs")} in {Count(s.Servers, "PC", "PCs")}, plus a spare for N+1."
+                : $"At TP{s.W.Tp} that is {Count(s.Gpus, "GPU", "GPUs")}, so {Count(s.Servers, "server", "servers")}, plus one for N+1.",
         },
         new(StepId.Cost, "Cost per million", "What do a million tokens cost?", "Cloud or on-premises? Does traffic follow office hours?",
             "A taxi by the hour. You pay whether it carries someone or not, so idle time makes every ride dearer.")
         {
             ResultName = "Per 1M output tokens", ResultUnit = Unit.Money, Inputs = ["price", "busy", "copyload", "output", "tp"],
             Result = s => new(s.CostPerMillion, "$", Money(s.CostPerMillion)),
-            Top = s => [new("$" + N(s.W.PricePerGpuHour), "price per GPU-hour", Unit.Money, "What one GPU costs for one hour, busy or not.")],
+            Top = s => [new(Money(s.W.PricePerGpuHour), "price per GPU-hour", Unit.Money, "What one GPU costs for one hour, busy or not.")],
             Bottom = s => [new(N(s.TokensPerSecondPerGpu, 0), "tokens/s per GPU", Unit.Speed, $"Requests/s per copy × output tokens ÷ GPUs per copy: {N(s.W.CopyLoad)} × {N(s.W.OutputTokens, 0)} ÷ {s.W.Tp}."),
                 "×", new("3,600", "seconds per hour", Unit.Constant, "Turns tokens per second into tokens per hour."),
                 "×", new(N(s.W.BusyPercent) + "%", "busy share", Unit.Constant, "Utilisation: the part of the hour with real traffic."), "÷ 1M"],
@@ -229,7 +243,7 @@ public static class Steps
             Trap = "Quoting the cost at 100% busy, or using the maximum speed instead of the speed at the latency target.",
             Verdict = s => (s.W.InputTokens >= 10 * s.W.OutputTokens ? $"Most of this work is reading: {N(s.W.InputTokens / s.W.OutputTokens, 0)} input tokens for each output token. Prefix caching is the lever."
                 : s.W.BusyPercent < 100 ? $"Always busy, it would be {Money(s.CostPerMillion * s.W.BusyPercent / 100)}." : "No real service is busy 100% of the day.", false),
-            Say = s => $"At ${N(s.W.PricePerGpuHour)} per GPU-hour and {N(s.W.BusyPercent)}% busy, that is about {Money(s.CostPerMillion)} per million output tokens. The first lever is {(s.W.InputTokens >= 10 * s.W.OutputTokens ? "prefix caching" : "utilisation")}.",
+            Say = s => $"At {Money(s.W.PricePerGpuHour)} per GPU-hour and {N(s.W.BusyPercent)}% busy, that is about {Money(s.CostPerMillion)} per million output tokens. The first lever is {(s.W.InputTokens >= 10 * s.W.OutputTokens ? "prefix caching" : "utilisation")}.",
         },
     ];
 

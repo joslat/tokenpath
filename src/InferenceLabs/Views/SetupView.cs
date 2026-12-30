@@ -94,7 +94,7 @@ public sealed class SetupView : ScrollViewer
                 Ui.H(10, Ui.T(g.Name, 15, Skin.Ink, FontWeight.SemiBold, wrap: false), Ui.T(_app.GpuFrom?.Describe ?? "", 13.5, Skin.Dim, wrap: false)),
                 Ui.T(GpuText.Specs(g), 14.5, Skin.Soft),
                 g.Detected
-                    ? Ui.T("Its bus width and bandwidth aren't known: pick your card below if it's in the list, or type the bus width into Labs 2 and 5 and the bandwidth into Lab 2.", 13.5, Skin.Warn)
+                    ? Ui.T("Its bus width and bandwidth aren't known: pick your card below if it's in the list, or type the bus width into Labs 2 and 5 and the bandwidth into Labs 2, 11 and 12.", 13.5, Skin.Warn)
                     : Ui.T(g.Notes.Length > 0 ? g.Notes : $"Source: {g.Source}.", 13.5, Skin.Dim));
 
         const string auto = "The card Setup found";
@@ -116,8 +116,8 @@ public sealed class SetupView : ScrollViewer
         var body = Ui.V(12, head);
         if (_app.GpuWarning is { } warn) body.Children.Add(Ui.T(warn, 13.5, Skin.Warn));
         body.Children.Add(Ui.V(4, Ui.T("The card in this PC", 13, Skin.Soft, FontWeight.SemiBold), pick,
-            Ui.T("Lab 2 takes the memory bus width and bandwidth from it, and Lab 5 the bus width, unless you've typed your own. " +
-                 "Both measure the card in this PC, so pick another only when Setup got yours wrong or couldn't find it " +
+            Ui.T("Labs 2, 11 and 12 take the memory bandwidth from it, and Labs 2 and 5 the bus width, unless you've typed your own. " +
+                 "These labs measure the card in this PC, so pick another only when Setup got yours wrong or couldn't find it " +
                  "(nvidia-smi can't see it, say). A version the files don't describe, such as the GDDR6 RTX 4070, needs its values typed into the labs.", 12.5, Skin.Dim)));
         if (_app.Gpus.Problems.Count > 0)
             body.Children.Add(Ui.T("Card files that couldn't be read: " + string.Join("; ", _app.Gpus.Problems), 12.5, Skin.Warn));

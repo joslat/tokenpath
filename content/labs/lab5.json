@@ -729,7 +729,7 @@
               "pattern": "Address already in use|port is already allocated",
               "kind": "error",
               "title": "Port {{port}} taken",
-              "text": "Stop the other server (a vLLM step from Labs 2 to 4?), then start again."
+              "text": "Stop the other server (a vLLM step from Labs 2 to 4 or 10 to 12?), then start again."
             }
           ]
         },
@@ -928,7 +928,7 @@
           "title": "One request, not streamed",
           "kind": "local",
           "explain": "NIM and vLLM speak the OpenAI API, so any framework that talks to OpenAI talks to this. First one plain request: the answer arrives all at once, with its token counts.",
-          "watch": "A JSON answer with a few words.",
+          "watch": "A JSON answer. Qwen3 starts by thinking (<think>…), so the 32 tokens may end mid-thought with finish_reason \"length\": that's fine, the server answered.",
           "command": "curl -sS http://127.0.0.1:{{port}}/v1/chat/completions -H 'Content-Type: application/json' -d '{\"model\":\"{{model}}\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":32}'",
           "annotations": {
             "curl": "Send an HTTP request.",
@@ -958,7 +958,7 @@
           "kind": "local",
           "explain": "The same API, now streaming: the server sends each piece of text as soon as it exists. A short script in the repo times every piece, so you can see the two phases apart. Predict first: how long until the first token, and how long between the others?",
           "watch": "The first piece's time (TTFT), then the steady gap between pieces (ITL).",
-          "after": "Between the request and the first token, the server tokenises the prompt, waits for a slot, runs the prefill over all prompt tokens at once, and one decode step: that's TTFT. Every token after it is one decode step: that's ITL. Compare the ITL with station 1's floor: the gap is reads below peak bandwidth plus fixed costs per step; Lab 2's two-model line separates the two. A longer prompt makes TTFT longer and barely changes ITL. Open content/lab5/stream.py to read its 60 lines.",
+          "after": "Between the request and the first token, the server tokenises the prompt, waits for a slot, runs the prefill over all prompt tokens at once, and one decode step: that's TTFT. Every token after it is one decode step: that's ITL. Compare the ITL with station 1's floor: the gap is reads below peak bandwidth plus fixed costs per step; Lab 2's two-model line separates the two. A longer prompt makes TTFT longer and barely changes ITL. Open content/lab5/stream.py to read its 67 lines.",
           "command": "python3 content/lab5/stream.py http://127.0.0.1:{{port}} {{model}}",
           "annotations": {
             "content/lab5/stream.py": "A short script in the repo: one streamed request, timed piece by piece. Open it to read it.",
@@ -1057,7 +1057,7 @@
             "--gpu-telemetry pynvml": "Read your GPU's utilisation, memory, power and energy through NVIDIA's driver library while the run goes. AIPerf saves them beside the results, and its dashboard charts them (per-GPU throughput, tokens per joule).",
             "--ui simple": "Plain progress lines instead of a full-screen dashboard, so the output reads well here.",
             "--artifact-dir {{run_dir}}": "Write AIPerf's results into this run's folder, where the report finds them.",
-            "curl": "Check a server is there before a 4-minute benchmark.",
+            "curl": "Check a server is there before a 5-minute benchmark.",
             "-sf http://127.0.0.1:{{port}}/health": "NIM and vLLM both answer /health once they serve. -s silent, -f fail on anything but success.",
             ">": "Discard the answer:",
             "/dev/null": "only the exit status matters.",
@@ -1097,8 +1097,8 @@
         "title": "In-flight batching and goodput",
         "text": "Continuous batching adds new requests to the running batch at every step. One weight read now serves many users, so throughput rises almost for free, until compute or KV memory runs out."
       },
-      "see": "concurrency 1:  TTFT 28 ms   ITL 4.4 ms    226 tokens/s\nconcurrency 16: TTFT 60 ms   ITL 6.9 ms  2,240 tokens/s\nconcurrency 64: TTFT 900 ms  ITL 14 ms   4,300 tokens/s",
-      "highlight": "A sample shape, not your numbers. As concurrency doubles, throughput climbs while ITL rises slowly, until a knee where TTFT or ITL jumps past its target and goodput falls.",
+      "see": "concurrency 1:  TTFT 33 ms     ITL 4.5 ms    213 tokens/s\nconcurrency 16: TTFT 188 ms    ITL 8.4 ms  1,739 tokens/s\nconcurrency 32: TTFT 210 ms    ITL 13.8 ms 2,161 tokens/s\nconcurrency 64: TTFT 1,935 ms  ITL 16.0 ms 2,159 tokens/s",
+      "highlight": "The test run on an RTX 3070, not your numbers. As concurrency doubles, throughput climbs while ITL rises slowly, until a knee where TTFT or ITL jumps past its target and goodput falls.",
       "fix": "No server: start one in station 6. If requests time out at the top level, lower the highest level in the Users per run parameter.",
       "quiz": {
         "q": "Why does throughput rise almost for free as you add users, and what ends that?",

@@ -45,6 +45,11 @@ public class AssistTests
         Assert.Contains("2.68 ms at 448 GB/s", decode);
         Assert.Contains("1.1 ms of fixed cost", decode);
         a.Reset();
+        // A model Observe can't size (NaN floor): what a step reads, with no number made up for it.
+        string unsized = a.Describe(V(("running", 4), ("tokps", 900), ("itl_ms", 9.9), ("floor_ms", double.NaN), ("bandwidth_gbs", 448), ("fixed_ms", 1.05)), 1, 45);
+        Assert.Contains("all the weights plus about 1.1 ms of fixed cost", unsized);
+        Assert.DoesNotContain("0.00 ms", unsized);
+        a.Reset();
         Assert.Contains("3 agents are running a tool", a.Describe(V(("lanes_tool", 3), ("agents", 4)), 1, 50));
         a.Reset();
         Assert.StartsWith("The run is over", a.Describe(V(("agents", 4), ("lanes_done", 4)), 1, 60));

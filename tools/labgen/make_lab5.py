@@ -260,7 +260,7 @@ lab = {
                         {"pattern": "(?i)selected profile[^\\n]*?([\\w-]+)$", "kind": "insight", "title": "Profile chosen", "text": "NIM picked a profile that fits: {1}."},
                         {"pattern": "(?i)no compatible profile|not enough|insufficient|requires at least", "kind": "insight", "title": "NIM refused this card", "text": "As predicted for a GeForce with 8 GB. Go on to the vLLM steps below."},
                         {"pattern": "Application startup complete|Uvicorn running", "kind": "success", "title": "The NIM is serving", "text": "OpenAI API on port {{port}}. Skip the two vLLM steps and use this server from station 7 on."},
-                        {"pattern": "Address already in use|port is already allocated", "kind": "error", "title": "Port {{port}} taken", "text": "Stop the other server (a vLLM step from Labs 2 to 4?), then start again."},
+                        {"pattern": "Address already in use|port is already allocated", "kind": "error", "title": "Port {{port}} taken", "text": "Stop the other server (a vLLM step from Labs 2 to 4 or 10 to 12?), then start again."},
                     ],
                 },
             ],
@@ -300,7 +300,7 @@ lab = {
                     "title": "Smoke test",
                     "kind": "local",
                     "explain": "One request, by hand, before any benchmark.",
-                    "watch": "A JSON answer with a few words.",
+                    "watch": "A JSON answer. Qwen3 starts by thinking (<think>…), so the 32 tokens may end mid-thought with finish_reason \"length\": that's fine, the server answered.",
                     "command": ("curl -sS http://127.0.0.1:{{port}}/v1/chat/completions -H 'Content-Type: application/json' "
                                 "-d '{\"model\":\"{{model}}\",\"messages\":[{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":32}'"),
                     "annotations": {
@@ -352,7 +352,7 @@ lab = {
                     "command": "curl -sf http://127.0.0.1:{{port}}/health > /dev/null || { echo 'No server on port {{port}}: start a server in station 6 first.'; exit 1; }\n" + bench(M, "--isl 512 --osl 256 --extra-inputs ignore_eos:true --concurrency {{levels}} --benchmark-duration 20 --benchmark-grace-period 60 "
                                         "--warmup-request-count 32 --warmup-concurrency 16 --goodput \"time_to_first_token:{{ttft_slo}} inter_token_latency:{{itl_slo}}\""),
                     "annotations": {**BENCH_ANN,
-                        "curl": "Check a server is there before a 4-minute benchmark.",
+                        "curl": "Check a server is there before a 5-minute benchmark.",
                         "-sf http://127.0.0.1:{{port}}/health": "NIM and vLLM both answer /health once they serve. -s silent, -f fail on anything but success.",
                         ">": "Discard the answer:",
                         "/dev/null": "only the exit status matters.",

@@ -185,6 +185,8 @@ public partial class CalculatorViewModel : ObservableObject
     [ObservableProperty] string _guessFeedback = "";
     [ObservableProperty] string _guessUnit = "";
     readonly HashSet<StepId> _solved = [];
+    /// <summary>The open step's result label for the current scenario.</summary>
+    public string ResultLabel => Step is { } st ? st.ResultNameFor?.Invoke(Sizing) ?? st.ResultName : "";
     public bool Hidden => Step is { } s && (RecallActive ? RecallStage < 2 : GuessFirst && !_solved.Contains(s.Id));
     /// <summary>The estimate box: guess first, or the second half of recall.</summary>
     public bool CanGuess => Hidden && (RecallActive ? RecallStage == 1 : GuessFirst);
@@ -260,7 +262,7 @@ public partial class CalculatorViewModel : ObservableObject
         _placed.Clear();
         RecallPool.Clear();
         if (!RecallActive) return;
-        var card = Hand.Recall[Step!.Id];
+        var card = Hand.RecallFor(Step!.Id, Sizing);
         var names = Chips(Step, Sizing).Select(p => p.Name).Concat(card.Distractors.Select(d => d.Name)).ToArray();
         Random.Shared.Shuffle(names);
         foreach (var n in names) RecallPool.Add(new PoolPiece(n));
@@ -275,7 +277,7 @@ public partial class CalculatorViewModel : ObservableObject
     {
         if (piece is null || !IsRebuilding || !piece.Enabled) return;
         var st = Step!;
-        var card = Hand.Recall[st.Id];
+        var card = Hand.RecallFor(st.Id, Sizing);
         var chips = Chips(st, Sizing);
         var at = Array.FindIndex(chips, p => p.Name == piece.Name);
         if (at < 0)
@@ -428,7 +430,9 @@ public partial class CalculatorViewModel : ObservableObject
 
     partial void OnSelectedPresetChanged(Preset? value)
     {
-        if (value?.Create(_catalog) is { } w) { _solved.Clear(); ClearGuess(); Change(w); if (RecallActive) NewRecall(); }
+        // A recall starts again on the new scenario: its formula can have other pieces (a desktop card has one more).
+        // NewRecall resets the stage; Recalculate then refreshes what that stage shows (the pool, the slots, the guess box).
+        if (value?.Create(_catalog) is { } w) { _solved.Clear(); ClearGuess(); _placed.Clear(); Change(w); if (RecallActive) { NewRecall(); Recalculate(); } }
         else if (value is not null) Warning = $"\"{value.Name}\" needs a model or GPU that is not in catalog.json.";
         // Clear the box so that the same preset (or another surprise) can be picked again.
         if (value is not null) Avalonia.Threading.Dispatcher.UIThread.Post(() => SelectedPreset = null);
@@ -452,7 +456,7 @@ public partial class CalculatorViewModel : ObservableObject
         Scenario = $"{s.W.Model.Name}, {s.W.Weights.Name}, TP{s.W.Tp} on {s.W.Gpu.Name}";
         HandState = BuildHand(s);
         HandSay = [.. Hand.Say(s).Select(x => new FingerSentence(x.Finger, x.Text))];
-        foreach (var p in new[] { nameof(RememberedCount), nameof(ShowMeasured), nameof(MeasuredInUse), nameof(MeasuredText), nameof(MeasuredCostText), nameof(ShowMeasuredCost), nameof(RecallActive), nameof(IsRebuilding), nameof(ShowInputs), nameof(GuessArea) })
+        foreach (var p in new[] { nameof(ResultLabel), nameof(RememberedCount), nameof(ShowMeasured), nameof(MeasuredInUse), nameof(MeasuredText), nameof(MeasuredCostText), nameof(ShowMeasuredCost), nameof(RecallActive), nameof(IsRebuilding), nameof(ShowInputs), nameof(GuessArea) })
             OnPropertyChanged(p);
         if (Task is null) { OnPropertyChanged(nameof(Hidden)); OnPropertyChanged(nameof(CanGuess)); return; }
 
@@ -511,7 +515,7 @@ public partial class CalculatorViewModel : ObservableObject
         {
             if (p.IsOperator) return new PartViewModel(p);
             var i = k++;
-            return i < _placed.Count ? new PartViewModel(chips.First(c => c.Name == _placed[i]))
+            return i < _placed.Count && chips.FirstOrDefault(c => c.Name == _placed[i]) is { } placed ? new PartViewModel(placed)
                 : new PartViewModel(new Part("?", "slot"), Slot: true, CurrentSlot: i == _placed.Count);
         })];
         var top = Row(st.Top(s));
@@ -524,7 +528,7 @@ public partial class CalculatorViewModel : ObservableObject
             [.. f.Steps.Select(id => new HandSegment(id, Hand.Label(id), Hand.Value(id, s), _progress.GetValueOrDefault(id)))])).ToArray();
         var fits = s.RequestsThatFit > 0;
         return new HandState(fingers,
-            fits ? Fmt.Count(s.Servers, "server", "servers") : "Does not fit",
+            fits ? (s.Desktop ? Fmt.Count(s.Servers, "PC", "PCs") : Fmt.Count(s.Servers, "server", "servers")) : "Does not fit",
             fits ? $"{Fmt.Count(s.Copies, "copy", "copies")} × TP{s.W.Tp} = {Fmt.Count(s.Gpus, "GPU", "GPUs")}" : "Not enough memory per copy",
             $"{RememberedCount} of {Hand.Count} remembered");
     }

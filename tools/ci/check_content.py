@@ -4,7 +4,7 @@
 
 1. Every lab generator reproduces the committed content/labs/labN.json exactly (edit the generator, not the JSON).
 2. chipcheck: every chip of every command has an explanation, and no AIPerf command renames its exports.
-3. guidecheck: the guide pages and docs links.
+3. guidecheck: every pointer, need and question in content/guide.json names a step or value that exists, and every [[term]] link a glossary entry.
 4. Community results: every file in community/results is valid and community/README.md's table is up to date.
 
 Exits 1 on any problem, printing what failed.

@@ -24,10 +24,19 @@ public record Workload
     public double GuessCostPercent { get; init; } = 5;
 }
 
-/// <summary>All sizing results for one workload. Memory is in GB (10^9 bytes).</summary>
+/// <summary>
+/// All sizing results for one workload. Memory is in GB (10^9 bytes). A card's memory is counted as its spec sheet's
+/// number of GB, though that is really GiB (80 GB is 85.9 × 10^9 bytes): the usable share is rough enough to cover it.
+/// </summary>
 public class Sizing
 {
     public const double UsableMemory = 0.9, PrefillEfficiency = 0.5, P95Factor = 1.65;
+    /// <summary>
+    /// GB per card a desktop PC keeps beyond the usable share: Windows draws the screen with the same card (1.5 to 2.5 GB,
+    /// Lab 5's headroom), and vLLM's activations and CUDA graphs take about 1 GB more. With it, an 8 GB RTX 3070 running
+    /// Qwen3 0.6B has 3.0 GB for KV cache, where Lab 5's server reported 2.7 GiB (2.9 GB).
+    /// </summary>
+    public const double DesktopReserveGb = 3;
     public const int GpusPerServer = 8;
 
     public Workload W { get; }
@@ -37,10 +46,20 @@ public class Sizing
     public double KvBytesPerToken { get; }
     public double TokensPerRequest { get; }
     public double CopyMemoryGb { get; }
+    /// <summary>What a copy can use for weights and KV cache: the usable share, less the desktop's reserve on a consumer card.</summary>
+    public double UsableGb { get; }
+    public bool Desktop => W.Gpu.Desktop;
+    /// <summary>
+    /// How many GPUs hold each KV head. vLLM splits the KV heads over the GPUs of a copy, but each GPU keeps at least one:
+    /// with TP8 and 4 KV heads, every head is stored twice, so the copy's cache per token doubles.
+    /// </summary>
+    public double KvHeadCopies => Math.Max(1, (double)W.Tp / W.Model.KvHeads);
+    /// <summary>KV cache per token across one copy, heads stored more than once included.</summary>
+    public double KvBytesPerTokenInCopy => KvBytesPerToken * KvHeadCopies;
     public double FreeGb { get; }
     public double TokensThatFit { get; }
     public int RequestsThatFit { get; }
-    public double RequestGb => KvBytesPerToken * TokensPerRequest / 1e9;
+    public double RequestGb => KvBytesPerTokenInCopy * TokensPerRequest / 1e9;
 
     // Fast
     public double ComputeTflops { get; }
@@ -61,9 +80,21 @@ public class Sizing
     /// KV cache read by one decode step of one copy at peak: every sequence in flight is read, on average
     /// halfway through its answer. In GB.
     /// </summary>
-    public double KvReadGb => InFlightPerCopy * (W.InputTokens + W.OutputTokens / 2) * KvBytesPerToken / 1e9;
-    /// <summary>Time per token at the operating batch: the weights plus the KV cache of everyone in flight, over the bandwidth. In ms.</summary>
-    public double OperatingItlMs => (ReadGb + KvReadGb) / (W.Gpu.BandwidthGbs * W.Tp) * 1000;
+    public double KvReadGb => InFlightPerCopy * (W.InputTokens + W.OutputTokens / 2) * KvBytesPerTokenInCopy / 1e9;
+    /// <summary>
+    /// For a mixture of experts: the share of the experts one decode step touches at peak. Each of the b tokens in the
+    /// batch picks k of E experts, so a given expert is skipped by all of them with chance (1 − k/E)^b. 1 for a dense model.
+    /// </summary>
+    public double ExpertShareAtPeak => W.Model.IsMoe ? 1 - Math.Pow(1 - (double)W.Model.ExpertsPerToken / W.Model.Experts, Math.Max(1, InFlightPerCopy)) : 1;
+    /// <summary>
+    /// Weights one decode step reads at peak: the active parameters for a dense model; for a mixture of experts, the shared
+    /// layers plus every expert some token in the batch picked. Equal to <see cref="ReadGb"/> with one user.
+    /// </summary>
+    public double OperatingReadGb => W.Model.IsMoe
+        ? (W.Model.TotalB - W.Model.ExpertB + W.Model.ExpertB * ExpertShareAtPeak) * W.Weights.Bytes
+        : ReadGb;
+    /// <summary>Time per token at the operating batch: the weights a step reads plus the KV cache of everyone in flight, over the bandwidth. In ms.</summary>
+    public double OperatingItlMs => (OperatingReadGb + KvReadGb) / (W.Gpu.BandwidthGbs * W.Tp) * 1000;
     public double DraftStepCost { get; }
     public double DraftSpeedUp { get; }
 
@@ -77,6 +108,8 @@ public class Sizing
     public int Copies { get; }
     public double InFlightPerCopy => InFlight / Copies;
     public int Gpus { get; }
+    /// <summary>GPUs one machine holds: an 8-GPU server, or for a desktop card one PC per copy.</summary>
+    public int ServerGpus => Desktop ? W.Tp : GpusPerServer;
     public int Servers { get; }
     public double TokensPerSecondPerGpu { get; }
     public double MillionTokensPerGpuHour { get; }
@@ -91,8 +124,9 @@ public class Sizing
         KvBytesPerToken = 2.0 * m.Layers * m.KvHeads * m.HeadDim * w.Kv.Bytes;
         TokensPerRequest = w.InputTokens + w.OutputTokens;
         CopyMemoryGb = g.MemoryGb * w.Tp;
-        FreeGb = CopyMemoryGb * UsableMemory - WeightsGb;
-        TokensThatFit = Math.Max(0, FreeGb * 1e9 / KvBytesPerToken);
+        UsableGb = CopyMemoryGb * UsableMemory - (g.Desktop ? DesktopReserveGb * w.Tp : 0);
+        FreeGb = UsableGb - WeightsGb;
+        TokensThatFit = Math.Max(0, FreeGb * 1e9 / KvBytesPerTokenInCopy);
         RequestsThatFit = (int)Math.Floor(TokensThatFit / TokensPerRequest);
 
         // A format without native tensor cores is computed in the next one up.
@@ -116,7 +150,7 @@ public class Sizing
 
         Copies = Math.Max(1, RoundUp(Peak / w.CopyLoad));
         Gpus = Copies * w.Tp;
-        Servers = RoundUp(Gpus / (double)GpusPerServer);
+        Servers = RoundUp(Gpus / (double)ServerGpus);
         TokensPerSecondPerGpu = w.CopyLoad * w.OutputTokens / w.Tp;
         MillionTokensPerGpuHour = TokensPerSecondPerGpu * 3600 * w.BusyPercent / 100 / 1e6;
         CostPerMillion = w.PricePerGpuHour / MillionTokensPerGpuHour;

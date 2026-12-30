@@ -27,7 +27,7 @@ public class CardCatalogTests
     public void A_card_file_becomes_a_calculator_GPU_only_with_BF16_TFLOPS()
     {
         var full = new GpuProfile { Id = "x", Name = "NVIDIA GeForce RTX 3070", MemoryGb = 8, BusBits = 256, BandwidthGbs = 448, Bf16Tflops = 40.6 };
-        Assert.Equal(new GpuSpec("RTX 3070", 8, 448, 40.6, 0, 0), full.ToGpuSpec());
+        Assert.Equal(new GpuSpec("RTX 3070", 8, 448, 40.6, 0, 0, "consumer"), full.ToGpuSpec());   // a card file's kind comes along
         Assert.Null((full with { Bf16Tflops = 0 }).ToGpuSpec());
     }
 

@@ -15,7 +15,7 @@
     <td align="center"><a href="tour/observe/"><img src="tour/img/hero-observe.png" height="200" alt="Observe: the serving stack, layer by layer"></a></td>
   </tr>
   <tr>
-    <td align="center"><b>Eleven labs</b><br>predict · measure · explain</td>
+    <td align="center"><b>Twelve labs</b><br>predict · measure · explain</td>
     <td align="center"><b>Calculator</b><br>traffic in, GPUs out</td>
     <td align="center"><b>Observe</b><br>watch the server work</td>
   </tr>
@@ -29,8 +29,8 @@
 
 [Quickstart](quickstart.md) · [Tour of the app](tour/README.md) · [Full setup guide](getting-started.md) · [Roadmap](roadmap.md)
 
-Labs 2–5 run on one consumer NVIDIA GPU with 8 GB or more; Lab 1 uses NVIDIA's free hosted endpoint; Labs 6–9 need
-no GPU.
+Labs 2–5 and 10–12 run on one consumer NVIDIA GPU with 8 GB or more; Lab 1 uses NVIDIA's free hosted endpoint; Labs 6–9
+need no GPU.
 
 !!! note "Independent project"
     Tokenpath is an independent learning project. It is not affiliated with, sponsored or endorsed by NVIDIA. NVIDIA,

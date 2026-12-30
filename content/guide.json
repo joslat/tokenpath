@@ -78,13 +78,14 @@
     {
       "id": "engine",
       "title": "The engine on your GPU",
-      "summary": "Serve small models with vLLM on your own GPU and measure the decode floor, batching, prefix caching, speculative decoding, structured output and long prompts.",
+      "summary": "Serve small models with vLLM on your own GPU and measure the decode floor, batching, prefix caching, speculative decoding, structured output, long prompts and quantization.",
       "labs": [
         "lab2",
         "lab3",
         "lab4",
         "lab10",
-        "lab11"
+        "lab11",
+        "lab12"
       ]
     },
     {
@@ -111,7 +112,7 @@
     {
       "page": "observe",
       "title": "Observe: watch the server live",
-      "text": "Open it while a vLLM or NIM server from Labs 2 to 5 runs on port 8000, and press Live; it's most worth it during the sweeps of Labs 2 and 5 and the prefix runs of Lab 3. It shows requests going down the stack and tokens coming back up: the waiting queue, the running batch, the KV cache filling and the prefix cache being reused, read from the server's /metrics and nvidia-smi. While a lab's benchmark runs, only watch: don't press Run agents, because Observe's agents would add their own load to your numbers. With no server it runs a model of one, marked SIMULATED."
+      "text": "Open it while a vLLM or NIM server from Labs 2 to 5 or 10 to 12 runs on port 8000, and press Live; it's most worth it during the sweeps of Labs 2 and 5 and the prefix runs of Lab 3. It shows requests going down the stack and tokens coming back up: the waiting queue, the running batch, the KV cache filling and the prefix cache being reused, read from the server's /metrics and nvidia-smi. While a lab's benchmark runs, only watch: don't press Run agents, because Observe's agents would add their own load to your numbers. With no server it runs a model of one, marked SIMULATED."
     },
     {
       "page": "calculator",
@@ -307,7 +308,7 @@
         {
           "id": "r2",
           "question": "With 16 different prefixes the hit rate fell. Why, and why was it lower than the prefixes that fit divided by 16?",
-          "answer": "16 × 4,000 = 64,000 prefix tokens is more than the KV cache holds (the server's log gives its size: a handful of prefixes on an 8 GB card), so vLLM evicts the least recently used blocks and a random pick often finds its prefix gone; with random picks, the share of requests that find their prefix settles near the prefixes that fit ÷ 16. Your number lands lower for three reasons. The counter counts every prompt token, and each request's 400 new tokens are never in the cache, so even a perfect hit is 4,000 ÷ 4,400 ≈ 91%. The run is short, 48 requests with the warm-up, and the first use of each prefix is a miss: that costs a few points, not a third, because while the cache is still filling, every prefix used so far fits. And the requests in flight hold their own new and output tokens, which leaves a little less room (their prefixes stay shared, so a new request can still hit them). The cache is a working set: it only helps while the prefixes in use fit.",
+          "answer": "16 × 4,000 = 64,000 prefix tokens is more than the KV cache holds (the server's log gives its size: a handful of prefixes on an 8 GB card), so vLLM evicts the least recently used blocks and a random pick often finds its prefix gone; with random picks, the share of requests that find their prefix settles near the prefixes that fit ÷ 16. Your number lands lower for three reasons. The counter counts every prompt token, and each request's 400 new tokens are never in the cache, so even a perfect hit is 4,000 ÷ 4,400 ≈ 91%. The run is short, 48 requests with the warm-up, and the first use of each prefix is a miss. And the requests in flight hold their own new and output tokens, which leaves a little less room (their prefixes stay shared, so a new request can still hit them). In the test runs the rate came out at about half of prefixes that fit ÷ 16 × 91%, more than these three reasons explain, so the estimate is a ceiling, not a forecast. The cache is a working set: it only helps while the prefixes in use fit.",
           "value": "hitN",
           "unit": "%"
         },
@@ -795,6 +796,86 @@
           "answer": "The long prompt's prefill is taking whole steps that their decode tokens wait for. Chunked prefill splits it: a smaller step budget (--max-num-batched-tokens) shortens the worst pause (1,765 ms with no chunking, 328 ms with 2,048-token chunks and 92 ms with 512 here). It doesn't shrink the total wait, and the long prompt's own first token comes later, so pick the chunk from the ITL target. To remove the interference entirely, separate prefill and decode onto different GPUs: disaggregated serving, which Lab 6 compares on paper.",
           "value": "gapc",
           "unit": "ms"
+        }
+      ]
+    },
+    "lab12": {
+      "minutes": 45,
+      "realness": "measured",
+      "where": "your GPU, vLLM",
+      "layers": [
+        "client",
+        "engine",
+        "gpu"
+      ],
+      "teaches": "quantization · bytes per token · FP8 made at load · a bigger model in 4 bits · perplexity and top-token agreement",
+      "outcome": "You'll be able to predict what [[quantization]] buys from the bytes it removes (and why the embedding and output layer keep it from halving), show that a bigger model in 4 bits can decode faster than a smaller one in 16, and catch a quantized model that runs but is broken, with [[perplexity]] and top-token agreement instead of assuming it works.",
+      "needs": [
+        {
+          "kind": "step",
+          "lab": "lab2",
+          "step": "vllm",
+          "label": "vLLM installed (Lab 2, step 2)",
+          "why": "The three servers run the vLLM that Lab 2 installed in ~/.venvs/vllm."
+        },
+        {
+          "kind": "step",
+          "lab": "lab2",
+          "step": "weights",
+          "label": "Qwen3-1.7B downloaded (Lab 2, step 3)",
+          "why": "The BF16 model, and the one vLLM converts to FP8 as it loads it. Lab 12 downloads nothing on its main path."
+        },
+        {
+          "kind": "step",
+          "lab": "lab2",
+          "step": "q4",
+          "label": "Qwen3-4B-AWQ downloaded (Lab 2, optional step 10)",
+          "why": "The 4-bit model of step 4. Lab 2's optional step downloads it (2.7 GB)."
+        },
+        {
+          "kind": "setup",
+          "check": "aiperf",
+          "label": "AIPerf installed (Lab 1, step 3)",
+          "why": "AIPerf times one user and eight, for each precision.",
+          "lab": "lab1",
+          "step": "venv"
+        },
+        {
+          "kind": "setup",
+          "check": "gpu",
+          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
+          "why": "The models run on your GPU, and the bytes they read set the speed."
+        }
+      ],
+      "pointers": [
+        {
+          "step": "w4",
+          "when": "after",
+          "to": "calculator",
+          "text": "The Calculator's Weights step does the same arithmetic for a customer's model: billions of parameters × bytes per number. Try one model in BF16, FP8 and NVFP4 (about 0.56 bytes: 4 bits plus scales), then compare its Decode step's floor with the ones you measured here."
+        }
+      ],
+      "recall": [
+        {
+          "id": "r1",
+          "question": "The FP8 model vLLM made at load took 1.3 GiB less memory, room for thousands more tokens of KV cache. What told you whether to trust it, and what besides the quality check gives a broken one away?",
+          "answer": "Only the quality check: memory and speed only say the weights got smaller, and a benchmark times tokens without reading them. On the RTX 3070 it wrote nonsense: a perplexity in the millions, the top token never matching BF16's, no answer right. Besides the quality check, the token count: AIPerf counted about 273 tokens in each 256-token answer, because nonsense splits into tokens differently.",
+          "value": "ok8",
+          "unit": "of 20 right"
+        },
+        {
+          "id": "r2",
+          "question": "The 4-bit 4B beat the BF16 1.7B by more at one user than at eight. Why does its lead shrink with users?",
+          "answer": "At one user each decode step reads all the weights for one token, so fewer bytes per token win. At eight users one read serves eight tokens. On this card a decode step still mostly reads weights, so each of the 4B's tokens still came faster (11.1 ms against 12.6 in the test run). What ate the lead was prefill: reading a prompt is arithmetic, the 4B does about 2.6 times the 1.7B's per prompt token (3.63 against 1.41 billion parameters in the layers), so its first token took 257 ms against 114, and each new request's prefill holds up the batch's decode steps too.",
+          "value": "tgain4",
+          "unit": "%"
+        },
+        {
+          "id": "r3",
+          "question": "How would you tell a customer whether 4-bit weights are safe for their model, from what you measured here?",
+          "answer": "Measure, don't assume: compare against the BF16 original on the same inputs, and on their own task. Perplexity and top-token agreement catch a broken quantization (a perplexity many times higher, agreement near zero), as the FP8 made at load showed. They can't rank close models: here the 4-bit 4B had a higher perplexity than the BF16 1.7B and still answered more questions right. So run their evaluation set against the BF16 original, and prefer FP8 where the GPU computes in FP8 (RTX 40, Hopper, Blackwell), because it's both faster and closer to BF16.",
+          "value": "pc4",
+          "unit": "%"
         }
       ]
     }

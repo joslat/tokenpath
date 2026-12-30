@@ -124,11 +124,12 @@
           "kind": "setup",
           "explain": "A [[venv]] keeps AIPerf's ~150 dependencies away from Ubuntu's own Python. It lives in your Linux home (a fast disk). Results go to this repo's runs folder, so you can open them from Windows. From now on the app activates this venv before every step.",
           "watch": "uv downloads a Python 3.12 if it needs to, resolves the dependency tree, then installs. Expect a minute; pip would take several.",
-          "command": "uv venv ~/.venvs/inferencelabs --python 3.12\nuv pip install --python ~/.venvs/inferencelabs/bin/python aiperf\n~/.venvs/inferencelabs/bin/aiperf --version",
+          "command": "uv venv ~/.venvs/inferencelabs --python 3.12 --allow-existing\nuv pip install --python ~/.venvs/inferencelabs/bin/python aiperf\n~/.venvs/inferencelabs/bin/aiperf --version",
           "annotations": {
             "~/.venvs/inferencelabs": "The venv folder in your Linux home. The app sources its bin/activate before every step.",
             "aiperf": "The package to install: NVIDIA AIPerf from PyPI.",
             "--python 3.12": "Same Python as Ubuntu's; uv reuses it rather than downloading one.",
+            "--allow-existing": "Run this step again (after a network blip, say) and uv keeps the venv already there instead of stopping with \"A virtual environment already exists\".",
             "~/.venvs/inferencelabs/bin/aiperf": "The aiperf just installed, called by its full path: the venv isn't activated inside this step."
           },
           "bubbles": [
@@ -496,7 +497,7 @@
       "label": "Network RTT (ms)",
       "metric": "network_rtt.avg",
       "unit": "ms",
-      "hint": "Spain to the endpoint's edge"
+      "hint": "your location to the endpoint's nearest edge"
     },
     {
       "id": "base_ttft",

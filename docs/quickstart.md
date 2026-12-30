@@ -8,7 +8,8 @@ Every detail, and what to do when something goes wrong: [getting-started.md](get
 | What | How | It worked if… |
 |---|---|---|
 | NVIDIA driver | A current Windows driver from nvidia.com (nothing to install inside Linux) | |
-| WSL + Ubuntu 24.04 | `wsl --install -d Ubuntu-24.04` in a Windows terminal. Restart if asked, then open Ubuntu once and create your Linux user | `wsl -d Ubuntu-24.04 --exec nvidia-smi` shows your GPU (not found? update the driver, then `wsl --update`) |
+| WSL + Ubuntu 24.04 | `wsl --install -d Ubuntu-24.04` in a Windows terminal. Restart if asked, then open Ubuntu once and create your Linux user | `wsl -d Ubuntu-24.04 -- nvidia-smi` shows your GPU (not found? update the driver, then `wsl --update`) |
+| Git | `winget install Git.Git` in a Windows terminal, or [git-scm.com](https://git-scm.com/download/win) | `git --version` prints a version |
 | .NET 10 SDK | [dotnet.microsoft.com/download](https://dotnet.microsoft.com/download) | `dotnet --list-sdks` shows a `10.` line |
 | Docker Desktop *(Labs 5 and 9 only)* | Install [Docker Desktop](https://www.docker.com/products/docker-desktop/), then turn on WSL integration for Ubuntu-24.04 | `docker version` in Ubuntu shows a Server section |
 
@@ -24,7 +25,7 @@ Start menu → **Edit environment variables for your account** → **New**. Neve
 ## 3 · Get the code and start
 
 ```powershell
-git clone <this repository> tokenpath
+git clone https://github.com/joslat/tokenpath.git
 cd tokenpath
 .\start-labs.cmd
 ```
@@ -42,6 +43,7 @@ It builds the app, then opens it. The first build takes about a minute. Press **
 1. **Verdict:** whether you're ready. **Check again** runs the local checks; **Run all checks, online too** also tests your keys.
 2. **A group of checks:** each row says what it found and how to fix it.
 3. **Your keys:** shown by length and prefix only, never the value.
+4. **Your GPU:** the card Setup found. If it's wrong, or Setup couldn't see it, pick yours here: the labs take its bandwidth and bus width from it.
 
 Fix anything red. On a new PC the verdict stays amber, **Ready to start Lab 1: its steps 2–3 install uv and AIPerf**. That's expected: press **Start Lab 1 →**.
 

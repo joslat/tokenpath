@@ -9,14 +9,14 @@ Is your PC ready? Every check runs for real: in Windows, inside Ubuntu and onlin
    - **Run all checks, online too** also tests your keys against the endpoints.
 2. **A group of checks:** each row says what it found, and how to fix it when it isn't green.
 3. **Your keys:** length and prefix only. Values never appear.
-4. **Your GPU:** the card in this PC, as Setup found it, or picked by hand when Setup got it wrong. Lab 2 takes its
-   memory bus width and bandwidth from it, and Lab 5 its bus width. A card that isn't in `content/gpus/` shows as
+4. **Your GPU:** the card in this PC, as Setup found it, or picked by hand when Setup got it wrong. Labs 2, 11 and 12 take
+   its memory bandwidth from it, and Labs 2 and 5 its bus width. A card that isn't in `content/gpus/` shows as
    unknown: type its values into the labs, or add its file.
 
 | Row | Means |
 |---|---|
 | ✓ green | fine |
-| ⚠ amber | works, but worth a look (here: Ubuntu's slow start, with the fix) |
+| ⚠ amber | works, but worth a look (Ubuntu's slow start, for one, comes with its fix) |
 | ⓘ blue | for information |
 | ✕ red | blocks a lab |
 

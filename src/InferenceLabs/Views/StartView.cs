@@ -199,7 +199,19 @@ public sealed class StartView : ScrollViewer
         var summary = Ui.T(s.Summary, 14.5, Skin.Soft);
         summary.Margin = new Thickness(48, 0, 0, 0);
         var cards = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(48, 4, 0, 0) };
-        foreach (var l in labs) cards.Children.Add(Ui.Tour(LabCard(l, l.Id == _nextId), $"TourLabCard_{l.Id}"));
+        foreach (var l in labs)
+        {
+            Control card = LabCard(l, l.Id == _nextId);
+            // The next lab's card also answers to a fixed name, so a tour or a docs shot can point at it whichever lab it is.
+            if (l.Id == _nextId)
+            {
+                // The wrapper takes the card's margin, so both names frame the same box.
+                var margin = card.Margin;
+                card.Margin = default;
+                card = new Border { Margin = margin, Child = Ui.Tour(card, "TourLabCard_next") };
+            }
+            cards.Children.Add(Ui.Tour(card, $"TourLabCard_{l.Id}"));
+        }
         return Ui.Tour(Ui.V(8, head, summary, cards), $"TourStage_{s.Id}");
     }
 

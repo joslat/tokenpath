@@ -97,7 +97,8 @@ public sealed class Narrator
         _values["ttft_ms"] = hub.LastClientTtft is double ttft ? ttft * 1000 : double.NaN;
         _values["tool_ms"] = hub.ToolPause.TotalMilliseconds;
         _values["bandwidth_gbs"] = hub.ServingBandwidth > 0 ? hub.ServingBandwidth / 1e9 : double.NaN;
-        _values["floor_ms"] = hub.ServingBandwidth > 0 ? hub.WeightsBytes / hub.ServingBandwidth * 1000 : double.NaN;
+        _values["weights_gb"] = hub.WeightsBytes > 0 ? hub.WeightsBytes / 1e9 : double.NaN;
+        _values["floor_ms"] = hub.ServingBandwidth > 0 && hub.WeightsBytes > 0 ? hub.WeightsBytes / hub.ServingBandwidth * 1000 : double.NaN;
         _values["fixed_ms"] = hub.FixedStepSeconds * 1000;
         _values["wait_reason"] = hub.SimWaitReason ?? double.NaN;
         _values["simulated"] = hub.Server.Source == ObservatoryMode.Simulated ? 1 : 0;

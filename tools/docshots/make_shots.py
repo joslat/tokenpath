@@ -161,7 +161,8 @@ def render(shot, root, runs, out_png, out_layout):
     args = [str(EXE), "--root", str(root), "--runs", str(runs), "--lab", shot["page"],
             "--width", str(shot.get("width", 1500)), "--height", str(shot.get("height", 1000)),
             "--snapshot", str(out_png), "--layout", str(out_layout)]
-    for key in ("tab", "scroll", "ready", "replay", "pin", "observe", "calc", "tour"):
+    # "checks": "local" runs Setup's local checks first, so its rows and its card are today's, not a saved file's.
+    for key in ("tab", "scroll", "ready", "replay", "pin", "observe", "calc", "tour", "checks"):
         if shot.get(key) not in (None, ""):
             args += [f"--{key}", str(shot[key])]
     r = subprocess.run(args, capture_output=True, text=True, timeout=600)

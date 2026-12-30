@@ -14,7 +14,7 @@
     <td align="center"><a href="docs/tour/observe.md"><img src="docs/tour/img/hero-observe.png" height="220" alt="Observe: the serving stack, layer by layer"></a></td>
   </tr>
   <tr>
-    <td align="center"><b><a href="docs/tour/labs.md">Eleven labs</a></b><br>predict · measure · explain</td>
+    <td align="center"><b><a href="docs/tour/labs.md">Twelve labs</a></b><br>predict · measure · explain</td>
     <td align="center"><b><a href="docs/tour/calculator.md">Calculator</a></b><br>traffic in, GPUs out</td>
     <td align="center"><b><a href="docs/tour/observe.md">Observe</a></b><br>watch the server work</td>
   </tr>
@@ -27,7 +27,7 @@
 
 [**Quickstart**](docs/quickstart.md) · [**Tour of the app**](docs/tour/README.md) · [Full setup guide](docs/getting-started.md) · [Roadmap](docs/roadmap.md)
 
-Labs 2–5 run on one consumer NVIDIA GPU with 8 GB; Lab 1 uses NVIDIA's free hosted endpoint; Labs 6–9 need no GPU. No rented GPUs.
+Labs 2–5 and 10–12 run on one consumer NVIDIA GPU with 8 GB; Lab 1 uses NVIDIA's free hosted endpoint; Labs 6–9 need no GPU. No rented GPUs.
 
 > Tokenpath is an independent learning project. It is not affiliated with, sponsored or endorsed by NVIDIA. NVIDIA, NIM, Dynamo, TensorRT-LLM and AIPerf are trademarks of NVIDIA Corporation. The labs use these tools only as any developer can: free downloads, open-source code and the free tier of build.nvidia.com.
 
@@ -36,7 +36,7 @@ Labs 2–5 run on one consumer NVIDIA GPU with 8 GB; Lab 1 uses NVIDIA's free ho
 | Thread | What you learn | Where |
 |---|---|---|
 | **How inference works** | Prefill and decode. Why decode is bound by memory bandwidth. The KV cache, continuous batching, and TTFT, ITL and throughput. Where the throughput–latency curve bends (the knee). | Labs 1, 2, 5 · Observe |
-| **Performance techniques** | Prefix caching. Speculative decoding (EAGLE-3 and n-gram). 4-bit weights. Structured output: what a JSON schema costs per token and per schema. Long prompts: KV cache per token, attention's share of prefill, and chunked prefill. Tensor parallelism vs replicas. Disaggregated prefill and decode. KV-aware routing. | Labs 2–4, 6–8, 10, 11 |
+| **Performance techniques** | Prefix caching. Speculative decoding (EAGLE-3 and n-gram). Quantization: FP8 and 4-bit weights, and their quality cost. Structured output: what a JSON schema costs per token and per schema. Long prompts: KV cache per token, attention's share of prefill, and chunked prefill. Tensor parallelism vs replicas. Disaggregated prefill and decode. KV-aware routing. | Labs 2–4, 6–8, 10–12 |
 | **Sizing and cost** | Turning a customer's traffic into GPUs, replicas, servers and cost per million tokens, from numbers you measured yourself | Calculator · Lab 5 |
 | **NVIDIA's serving stack** | AIPerf for benchmarking. build.nvidia.com's hosted endpoints. NIM containers and their profiles. The GPU's path through the Windows driver, WSL 2 and the container toolkit. AIConfigurator for planning. Dynamo's KV-aware router and its mocker. The GPU and NIM Operators on Kubernetes. | Labs 1, 5–9 · Observe |
 
@@ -52,7 +52,7 @@ The techniques carry over to any serving engine. NVIDIA's stack is the toolbox a
 - **Learn while it runs.** Each step runs in WSL with its output live on screen. Bubbles appear as the output arrives, pointing at the lines that matter.
 - **Explain it back.** Before a lab's report opens, three questions ask you to explain what you just measured, in your own words. Then you see what a good answer covers, beside your answer and your number. Nothing is graded: it's a self-check, and you can skip it.
 - **Explain it after.** Each report ends with a one-sentence summary filled with your numbers, and what the run can't tell you (GPU type, capacity or cost, say).
-- **Honest about what's real.** Labs 1 to 5 measure a real server: NVIDIA's hosted one in Lab 1, your own GPU in Labs 2 to 5. Labs 6 to 8 are predictions and simulations, and their reports say so wherever a number appears.
+- **Honest about what's real.** Labs 1 to 5 and 10 to 12 measure a real server: NVIDIA's hosted one in Lab 1, your own GPU in the others. Labs 6 to 8 are predictions and simulations, and their reports say so wherever a number appears.
 
 ## Who it's for
 
@@ -72,7 +72,7 @@ The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more
 | **Calculator** | A customer's traffic turned into GPUs, servers and cost per million tokens, one formula at a time | [tour](docs/tour/calculator.md) |
 | **Observe** | An agent beside the server it calls: live from a vLLM or NIM server's `/metrics`, or simulated on your card or a data-center one (L40S to B200), with scripted scenarios such as KV cache pressure. Record a run and replay it slowly, with narration | [tour](docs/tour/observe.md) |
 
-**Eleven labs**, each with steps, predictions and a visual report:
+**Twelve labs**, each with steps, predictions and a visual report:
 
 | Lab | What you learn | Runs on |
 |---|---|---|
@@ -87,6 +87,7 @@ The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more
 | 9. The cloud-native way: Kubernetes, CPU only | The objects a GPU cluster would use, and NVIDIA's GPU and NIM Operators, on a local kind cluster | CPU, Docker |
 | 10. Structured output: what a schema costs | JSON with and without a grammar: validity greedy and sampled, ITL per token, a new schema's compile, the first request; xgrammar, llguidance and Outlines | Your GPU, vLLM |
 | 11. Long context: what a long prompt costs | KV cache per token from the config, TTFT against prompt length and attention's share, ITL with a long context, chunked prefill on, off and smaller | Your GPU, vLLM |
+| 12. Quantization: fewer bytes per token | Qwen3-1.7B in BF16 and in FP8, and Qwen3-4B in 4 bits, from models Lab 2 downloads: bytes per token, ITL at one user and eight, and a quality check against BF16. Optional: the same 1.7B in 8 and 4 bits, a download you choose | Your GPU, vLLM |
 
 ## What you need
 
@@ -94,8 +95,9 @@ The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more
 
 - Windows 10 or 11 with WSL 2 and Ubuntu 24.04
 - An NVIDIA GPU with 8 GB or more and a current Windows driver. **The labs are tested on an RTX 3070 (8 GB)** with driver 560.94; NIM in Lab 5 needs driver 580 or later and says so before downloading anything.
-  - **On another card:** the labs need its **memory bus width** (Labs 2 and 5) and **memory bandwidth** (Lab 2), which nvidia-smi doesn't report. Setup recognises the card, and Lab 2 takes both values from it and Lab 5 the bus width: 25 GeForce cards from the RTX 3060 to the 5090 are described in `content/gpus/`. For a card that isn't there, type the bus width into Labs 2 and 5 and the bandwidth into Lab 2; the help next to each says where to look. If Setup can't see your card, or found the wrong one, pick yours under *Your GPU* on the Setup page. With no card found, the values are the 3070's: 256 bits and 448 GB/s.
+  - **On another card:** the labs need its **memory bus width** (Labs 2 and 5) and **memory bandwidth** (Labs 2, 11 and 12), which nvidia-smi doesn't report. Setup recognises the card, and the labs take both values from it: 25 GeForce cards from the RTX 3060 to the 5090 are described in `content/gpus/`. For a card that isn't there, type the bus width into Labs 2 and 5 and the bandwidth into Labs 2, 11 and 12; the help next to each says where to look. If Setup can't see your card, or found the wrong one, pick yours under *Your GPU* on the Setup page. With no card found, the values are the 3070's: 256 bits and 448 GB/s.
 - The [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- Git, to get the code (`winget install Git.Git`)
 - Docker Desktop with WSL integration, for Labs 5 and 9
 - A free API key from [build.nvidia.com](https://build.nvidia.com) (Lab 1, and NIM images in Lab 5)
 - A Hugging Face read token (model downloads and tokenizers)
@@ -121,12 +123,12 @@ Double-click `start-labs.cmd`, or run it from a terminal in the repo folder. It 
 start-labs                 :: Start here (Setup first while something blocks Lab 1)
 start-labs calculator      :: the Calculator
 start-labs observe         :: Observe
-start-labs lab5            :: any lab, lab1 to lab11
+start-labs lab5            :: any lab, lab1 to lab12
 ```
 
 In PowerShell, type `.\start-labs.cmd`. `dotnet run --project src/InferenceLabs` works too.
 
-Start here shows the route and the lab to do next. Lab 1 needs only the hosted endpoint; Labs 2 to 5 need your GPU. Close games and video before a GPU lab, because vLLM gets only the GPU memory Windows leaves free.
+Start here shows the route and the lab to do next. Lab 1 needs only the hosted endpoint; Labs 2 to 5 and 10 to 12 need your GPU. Close games and video before a GPU lab, because vLLM gets only the GPU memory Windows leaves free.
 
 Your runs and notebooks go to `runs/`, which git ignores: they're measurements from your machine.
 
@@ -174,8 +176,10 @@ dotnet test inference-labs.slnx
 This runs three sets of tests, and none of them needs a GPU:
 - the app's own: the learning route against the labs, progress, needs and the explain-it-back gate;
 - the Calculator's formula and guide tests;
-- the screenshot tool's scrub: `python -m unittest tools/docshots/test_make_shots.py`;
 - the Observe page's parser, simulator, agent and rendering tests. To check Observe against a real server, start one (Lab 5's vLLM step, for example) and set `OBSERVE_LIVE=http://127.0.0.1:8000` before `dotnet test`. Its frames are saved to `OBSERVE_SHOTS`, or your temp folder.
+
+The screenshot tool's scrub (what keeps names and paths out of the docs' images) is tested apart, with Python:
+`python -m unittest tools/docshots/test_make_shots.py`.
 
 CI (`.github/workflows/ci.yml`) runs the same tests and the content checks on Windows, for pull requests into `main` or by hand. [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
 
