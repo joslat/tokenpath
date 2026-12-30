@@ -35,6 +35,8 @@ A real run: 16 agents against vLLM on an RTX 3070, recorded with **● Record** 
 - **¼× ½× 1×:** how fast it plays. **Pause** holds the frame.
 - **Narrate:** cards explain what just happened, next to the part it happened in. The important ones hold the replay until you press **Continue ▸**.
 - Your own recordings go to `runs/observe/sessions/`. The app ships with this one, so the replay works without a GPU.
+- **● GIF**, during a replay, records the scene as an animated GIF in `runs/observe/sessions/gifs/`, for a README, a
+  post or a slide. It stops by itself at the replay's end. Turn Narrate off to play straight through.
 
 ## AIPerf beside the server
 

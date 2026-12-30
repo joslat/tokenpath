@@ -284,7 +284,10 @@ The order follows demand and testers: whoever has the card and runs the labs mak
 ## 13. Observe extras
 
 - Two recordings side by side, such as one user against sixteen, or prefix caching off and on.
-- A replay exported as a GIF or video, for sharing.
+- **A replay exported as a GIF (built):** **● GIF**, during a replay, records the scene (not the toolbar) at 8 frames
+  a second, up to 90 s, 1,200 px wide. Each frame is encoded as it comes: one palette with the app's colours, only
+  the rectangle that changed, and unchanged pixels inside it transparent, so a clip is a few hundred KB. A video
+  export is still to do.
 - A router with two replicas, drawn as two engines, for Lab 7's KV-aware routing.
 
 ## 14. Accessibility and polish

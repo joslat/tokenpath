@@ -65,6 +65,53 @@ public class ReplayViewTests
     }
 
     [Fact]
+    public async Task A_replay_is_recorded_as_a_GIF_that_stops_at_its_end()
+    {
+        string sessions = ReplayTests.TempFolder();
+        string? gifPath = null;
+        await ViewTests.Session.Value.Dispatch(async () =>
+        {
+            var view = new ObservatoryView(ReplayTests.Sim(sessions, content: NarrationTests.ContentFolder()));
+            var w = new Window { Width = 1300, Height = 850, Content = view };
+            w.Show();
+            for (int i = 0; i < 400 && !view.Hub.Server.Connected; i++) await ViewTests.Pump(w, 0.05);
+            var gif = ButtonNamed(view, "● GIF");
+            Assert.False(gif.IsVisible);                                // only for a replay
+
+            // Record one agent's run, then replay it with narration off at 2×.
+            ButtonNamed(view, "● Record").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+            view.RunAgents(1);
+            for (int i = 0; i < 800 && view.IsRecording; i++) await ViewTests.Pump(w, 0.05);
+            string saved = Assert.Single(Directory.GetFiles(sessions, "*.jsonl"));
+            await view.StartReplayAsync(saved, 2);
+            view.Narrate = false;                                       // no card holds the replay
+            await ViewTests.Pump(w, 0.2);
+            Assert.True(gif.IsVisible);
+
+            await view.ToggleGifAsync();
+            Assert.True(view.GifRecording?.Running);
+            gifPath = view.GifRecording!.Path;
+            for (int i = 0; i < 800 && view.GifRecording is not null; i++) await ViewTests.Pump(w, 0.05);
+            Assert.Null(view.GifRecording);                             // stopped by itself at the replay's end
+            for (int i = 0; i < 100 && !File.Exists(gifPath); i++) await ViewTests.Pump(w, 0.05);
+            Assert.Contains("GIF saved to", string.Join(" ", view.GetLogicalDescendants().OfType<TextBlock>().Select(t => t.Text)));
+            w.Close();
+            view.Dispose();
+            return true;
+        }, TestContext.Current.CancellationToken);
+
+        Assert.NotNull(gifPath);
+        Assert.StartsWith(Path.Combine(sessions, "gifs"), gifPath);
+        var d = GifWriterTests.Decode(File.ReadAllBytes(gifPath!));
+        Assert.Equal(1200, d.Width);                               // the scene, scaled to 1,200 wide
+        Assert.InRange(d.Height, 500, 784);                         // without the toolbar
+        if (Environment.GetEnvironmentVariable("TOKENPATH_SHOTS") is { Length: > 0 } shots) File.Copy(gifPath!, Path.Combine(shots, "observe-replay.gif"), true);
+        Assert.True(d.Loops);
+        Assert.True(d.Frames.Count >= 4, $"only {d.Frames.Count} frames");
+        Assert.All(d.Frames, f => Assert.InRange(f.Delay, 2, 300));
+    }
+
+    [Fact]
     public async Task RecordWithTheButtonThenReplayFromThePage()
     {
         string png = Path.Combine(ShotRig.ShotFolder, "8-replay-in-window.png");
