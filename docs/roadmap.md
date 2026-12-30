@@ -50,9 +50,19 @@ Effort: **S** is hours to a day, **M** a few days, **L** a week or more.
   `fp4Tflops`), unless its catalog already has a GPU with the same memory and bandwidth. A card is added in one place
   for the labs, Observe and the Calculator.
 
-**Still to do:** much of the text still quotes the 8 GB models (Lab 2's idea says so), the bigger tiers are estimated
-from the 3070's measured KV cache, not measured, and most GeForce card files don't give their TFLOPS yet, so the
-Calculator and Observe can't use them.
+- **Every card file gives its power and tensor rates (built):** power (TGP) and dense BF16, FP8 and FP4 rates with
+  FP32 accumulate, from NVIDIA's Ampere, Ada and Blackwell whitepapers for the 15 cards they list. For the other 9
+  (the RTX 3060s, the 3080 12 GB, the 4060s, the SUPER cards and the 5060 Tis) NVIDIA publishes no tensor rate, so
+  BF16 is 2 × the card's FP32 rate, the rule every whitepaper card follows, and each file's `source` says so. Every
+  GeForce card is now in the Calculator, and Observe can simulate the card Setup found.
+
+- **Lab text follows the model (built):** Lab 2 quotes the model in its parameters, `{{model_big.weights_gb}}` and
+  the like, from `content/models.json` and the Calculator's catalog. Choosing the Qwen3-8B on a 24 GB card changes its
+  text to the 8B's 16.4 GB, 144 KiB of KV per token and 16.3 ms floor at 1,008 GB/s. A model the file doesn't list
+  shows `?` for its sizes.
+
+**Still to do:** the other labs still quote their default model's sizes in text (Labs 3, 5, 10 and 11, which a card's
+plan doesn't change), and the bigger tiers are estimated from the 3070's measured KV cache, not measured.
 
 **The design:** cards become data, and the parts that behave differently become small, swappable strategies.
 
@@ -184,7 +194,8 @@ on with nvidia-smi's number, so vLLM's own error explains what is wrong.
 ## 6. Observe: simulated GPUs, scenarios and assist mode
 
 - **Simulated GPUs (built):** **on RTX 3070 ▾**, next to Simulated, picks the card the simulator models: the 3070
-  as the labs measured it, an L40S, A100, H100, H200 or B200 from `content/gpus/`, or one imaginary card.
+  as the labs measured it, your own card when Setup found another GeForce card, an L40S, A100, H100, H200 or B200
+  from `content/gpus/`, or one imaginary card.
   - Only the card changes: its bandwidth, memory and power; a KV cache sized as vLLM's default 90% of memory would
     leave; prefill scaled by BF16 throughput; vLLM's default scheduler limits for the card (1,024 sequences and an
     8,192-token budget per step from 70 GiB, except the A100; 256 and 2,048 otherwise). The model and the fixed cost

@@ -60,7 +60,7 @@ The techniques carry over to any serving engine. NVIDIA's stack is the toolbox a
 - Anyone moving into inference or performance engineering.
 - Students who want to see the numbers behind the papers.
 
-The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more works too: Setup recognises 25 GeForce cards and fills in their numbers; Observe can also simulate five data-center cards. See [What you need](#what-you-need).
+The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more works too: Setup recognises 25 GeForce cards and fills in their numbers; Observe can simulate yours, and five data-center cards. See [What you need](#what-you-need).
 
 ## What's inside
 

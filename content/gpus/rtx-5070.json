@@ -9,8 +9,12 @@
   "busBits": 192,
   "memoryGbps": 28,
   "bandwidthGbs": 672,
+  "powerW": 250,
+  "bf16Tflops": 61.7,
+  "fp8Tflops": 123.5,
+  "fp4Tflops": 493.9,
   "match": [
     "RTX 5070"
   ],
-  "source": "NVIDIA's published specifications for the card"
+  "source": "NVIDIA's published specifications for the card; power and dense BF16, FP8 and FP4 tensor rates (FP32 accumulate) from NVIDIA's RTX Blackwell GPU architecture whitepaper, Table 6"
 }

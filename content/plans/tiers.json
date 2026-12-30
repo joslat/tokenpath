@@ -34,7 +34,7 @@
           "ideas": [
             {
               "title": "A third model size: Qwen3-4B in BF16",
-              "text": "8.0 GB of weights, 2.4 times the 1.7B's: a point further out for the ITL fit, which separates the fixed cost from the bandwidth term better. It fits with room for its KV cache on this card. The steps' text quotes the 1.7B: predict from this model's weights (2 bytes per parameter), and its KV cache takes 144 KiB per token (36 layers), not 112. The report reads the real sizes from vLLM's log.",
+              "text": "8.0 GB of weights, 2.4 times the 1.7B's: a point further out for the ITL fit, which separates the fixed cost from the bandwidth term better. It fits with room for its KV cache on this card. The report reads the real sizes from vLLM's log.",
               "values": { "model_big": "Qwen/Qwen3-4B" }
             }
           ]
@@ -61,12 +61,12 @@
           "ideas": [
             {
               "title": "An 8B in BF16: Qwen3-8B",
-              "text": "16.4 GB of weights, almost five times the 1.7B's: the model size the original lab used on a rented card, measured on yours. It fits with a few GB left for its KV cache. The steps' text quotes the 1.7B: predict from this model's weights (2 bytes per parameter), and its KV cache takes 144 KiB per token (36 layers), not 112. The report reads the real sizes from vLLM's log.",
+              "text": "16.4 GB of weights, almost five times the 1.7B's: the model size the original lab used on a rented card, measured on yours. It fits with a few GB left for its KV cache. The report reads the real sizes from vLLM's log.",
               "values": { "model_big": "Qwen/Qwen3-8B" }
             },
             {
               "title": "A third model size: Qwen3-4B in BF16",
-              "text": "8.0 GB of weights, 2.4 times the 1.7B's: a point further out for the ITL fit. The steps' text quotes the 1.7B: predict from this model's weights (2 bytes per parameter), and its KV cache takes 144 KiB per token (36 layers), not 112.",
+              "text": "8.0 GB of weights, 2.4 times the 1.7B's: a point further out for the ITL fit.",
               "values": { "model_big": "Qwen/Qwen3-4B" }
             }
           ]
@@ -93,7 +93,7 @@
           "ideas": [
             {
               "title": "An 8B in BF16: Qwen3-8B",
-              "text": "16.4 GB of weights, almost five times the 1.7B's: the model size the original lab used on a rented card, measured on yours. The steps' text quotes the 1.7B: predict from this model's weights (2 bytes per parameter), and its KV cache takes 144 KiB per token (36 layers), not 112. The report reads the real sizes from vLLM's log.",
+              "text": "16.4 GB of weights, almost five times the 1.7B's: the model size the original lab used on a rented card, measured on yours. The report reads the real sizes from vLLM's log.",
               "values": { "model_big": "Qwen/Qwen3-8B" }
             }
           ]

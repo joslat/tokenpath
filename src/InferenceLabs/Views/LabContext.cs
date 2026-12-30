@@ -19,6 +19,16 @@ public sealed class AppState
 
     /// <summary>The described cards, from content/gpus.</summary>
     public GpuRegistry Gpus { get; } = GpuRegistry.Load(Path.Combine(Paths.Content, "gpus"));
+    /// <summary>Facts about the labs' models, for text such as {{model_big.weights_gb}}. A broken file shows "?" in the
+    /// labs (the tests read it strictly).</summary>
+    public ModelFacts Models { get; } = LoadModels();
+
+    static ModelFacts LoadModels()
+    {
+        try { return ModelFacts.Load(Paths.Content); }
+        catch (Exception ex) when (ex is IOException or InvalidDataException or System.Text.Json.JsonException or KeyNotFoundException or InvalidOperationException)
+        { return ModelFacts.Empty; }
+    }
     /// <summary>Where the card comes from, highest priority first: picked by hand, then found by Setup.</summary>
     public IReadOnlyList<IGpuProbe> GpuProbes { get; }
     /// <summary>The card in this PC, as the labs use it, or null when none is known yet.</summary>
@@ -312,7 +322,7 @@ public sealed class LabContext
     }
 
     public string Expand(string text, string runDir) =>
-        Regex.Replace(text, @"\{\{(\w+)\}\}", m =>
+        Regex.Replace(Facts(text), @"\{\{(\w+)\}\}", m =>
         {
             var id = m.Groups[1].Value;
             if (id == "run_dir") return runDir;
@@ -330,7 +340,7 @@ public sealed class LabContext
 
     /// <summary>Explanations may name parameters ({{prefix}}); they show the current values, with thousands separators.</summary>
     public string Prose(string text) =>
-        Regex.Replace(text ?? "", @"\{\{(\w+)\}\}", m =>
+        Regex.Replace(Facts(text ?? ""), @"\{\{(\w+)\}\}", m =>
         {
             var id = m.Groups[1].Value;
             if (!ParamDefs.ContainsKey(id)) return m.Value;
@@ -339,6 +349,21 @@ public sealed class LabContext
             return long.TryParse(v, out var n) && n >= 10000 ? n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture)
                  : long.TryParse(v, out var n4) && n4 >= 1000 ? n4.ToString("N0", System.Globalization.CultureInfo.InvariantCulture) : v;
         });
+
+    static readonly Regex FactRef = new(@"\{\{(\w+)\.(\w+)\}\}", RegexOptions.Compiled);
+
+    /// <summary>{{model_big.weights_gb}}: a fact about the model a parameter names (see <see cref="ModelFacts"/>).
+    /// floor_ms divides by the lab's bandwidth parameter, or the card's when the lab has none.</summary>
+    public string Facts(string text) =>
+        !text.Contains("{{", StringComparison.Ordinal) ? text : FactRef.Replace(text, m =>
+            ParamDefs.ContainsKey(m.Groups[1].Value) && ModelFacts.Names.Contains(m.Groups[2].Value)
+                ? App.Models.Fact(Param(m.Groups[1].Value).Trim(), m.Groups[2].Value, Bandwidth())
+                : m.Value);
+
+    double? Bandwidth() =>
+        ParamDefs.ContainsKey("bandwidth")
+            ? double.TryParse(Param("bandwidth"), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var b) && b > 0 ? b : null
+            : App.Gpu is { BandwidthGbs: > 0 } g ? g.BandwidthGbs : null;
 
     public string PlaceholderRunDir(string stepId) => $"runs/{Lab.Id}/{stepId}/<time>";
 

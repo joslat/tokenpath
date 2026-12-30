@@ -21,19 +21,19 @@
       "id": "model_small",
       "label": "Small model",
       "default": "Qwen/Qwen3-0.6B",
-      "help": "0.6B parameters, about 1.2 GB in BF16. Public on Hugging Face. Small enough to leave most of your budget for KV cache, so the sweep runs on it."
+      "help": "{{model_small.params}} parameters, {{model_small.weights_gb}} GB of weights. Public on Hugging Face. Small enough to leave most of your budget for KV cache, so the sweep runs on it."
     },
     {
       "id": "model_big",
       "label": "Bigger model",
       "default": "Qwen/Qwen3-1.7B",
-      "help": "1.7B parameters, about 3.4 GB in BF16: almost three times the bytes per token. It fits only because the lab keeps its context short."
+      "help": "{{model_big.params}} parameters, {{model_big.weights_gb}} GB of weights against the {{model_small.name}}'s {{model_small.weights_gb}}: more bytes to read per token. On an 8 GB card the 1.7B fits only because the lab keeps its context short. The text quotes the model you set here; for one content/models.json doesn't list, it shows ? where it would quote a size."
     },
     {
       "id": "model_q4",
       "label": "4-bit model (optional step)",
       "default": "Qwen/Qwen3-4B-AWQ",
-      "help": "4B parameters stored in 4 bits (AWQ), about 2.6 GB: more parameters than the 1.7B, fewer bytes."
+      "help": "{{model_q4.params}} parameters stored in {{model_q4.bits}} bits (AWQ), {{model_q4.weights_gb}} GB of weights, against the bigger model's {{model_big.params}} parameters in {{model_big.weights_gb}} GB."
     },
     {
       "id": "port",
@@ -57,7 +57,7 @@
       "id": "max_len_big",
       "label": "Max model length, bigger model",
       "default": "1024",
-      "help": "Kept short so the 1.7B's KV cache can hold at least one full request in what's left after its weights. The one-user run needs 384 tokens."
+      "help": "Kept short so the {{model_big.name}}'s KV cache can hold at least one full request in what's left after its weights. The one-user run needs 384 tokens."
     },
     {
       "id": "bus_bits",
@@ -140,7 +140,7 @@
               "pattern": "vLLM can have about (-?\\d+) MiB",
               "kind": "info",
               "title": "Budget: about {1} MiB",
-              "text": "Weights + working memory + KV cache must fit in this. The 1.7B needs about 3.5 GiB of it for weights alone."
+              "text": "Weights + working memory + KV cache must fit in this. The {{model_big.name}}'s weights alone take {{model_big.weights_gib}} GiB of it."
             }
           ]
         },
@@ -197,7 +197,7 @@
           "title": "Download the weights and weigh them",
           "kind": "setup",
           "explain": "Downloads both models into the Hugging Face cache in your Linux home, then adds up their [[safetensors]] files. Predict it first: parameters × 2 bytes in [[BF16]]. For Qwen3 the files hold more than the GPU will read: they store the output matrix separately, but it is the same tensor as the input embedding (tied weights), so vLLM loads it once. Step 4's 'Model loading took' line is the number the floor uses.",
-          "watch": "The two sizes at the end. 0.6B × 2 bytes = 1.2 GB, 1.7B × 2 = 3.4 GB, roughly.",
+          "watch": "The two sizes at the end: about {{model_small.weights_gb}} GB and {{model_big.weights_gb}} GB, the parameters ({{model_small.params}} and {{model_big.params}}) × 2 bytes.",
           "command": "export HF_HUB_DISABLE_TELEMETRY=1\nHF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model_small}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model_small}} --quiet\nHF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model_big}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model_big}} --quiet\nfor m in {{model_small}} {{model_big}}; do\n  d=~/.cache/huggingface/hub/models--${m/\\//--}\n  b=$(du -cbL \"$d\"/snapshots/*/*.safetensors | tail -1 | cut -f1)\n  awk -v m=$m -v b=$b 'BEGIN { printf \"%s: %.2f GB of weights (%.2f GiB)\\n\", m, b / 1e9, b / 2^30 }'\ndone",
           "annotations": {
             "HF_HUB_DISABLE_TELEMETRY=1": "Hugging Face's client sends no telemetry.",
@@ -236,7 +236,7 @@
           "kind": "service",
           "group": "gpu",
           "readyPattern": "Application startup complete",
-          "explain": "The first lines size the budget: free memory minus your headroom, as a fraction of the card ([[gpu-memory-utilization]]). Then vLLM loads the weights, runs a dummy batch to measure its working memory ([[profiling run]]), compiles the model and records [[CUDA graphs]], and gives everything left to the [[KV cache]]. Qwen3-0.6B stores 2 (K and V) × 28 layers × 8 heads × 128 numbers × 2 bytes = 112 KiB per token. Predict how many tokens fit. The first start takes a minute or two; later starts reuse the compile cache.",
+          "explain": "The first lines size the budget: free memory minus your headroom, as a fraction of the card ([[gpu-memory-utilization]]). Then vLLM loads the weights, runs a dummy batch to measure its working memory ([[profiling run]]), compiles the model and records [[CUDA graphs]], and gives everything left to the [[KV cache]]. The {{model_small.name}} stores 2 (K and V) × {{model_small.layers}} layers × {{model_small.kv_heads}} heads × {{model_small.head_dim}} numbers × 2 bytes = {{model_small.kv_kib}} KiB per token. Predict how many tokens fit. The first start takes a minute or two; later starts reuse the compile cache.",
           "watch": "Bubbles for each number as vLLM prints it: budget, weights, KV memory, KV tokens, maximum concurrency, then 'Application startup complete'.",
           "after": "Leave it running for steps 5 and 6. The log is saved with the run; the report reads the KV numbers from it.",
           "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null || true)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model_small}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log 2>&1 | tee -a {{run_dir}}/server.log",
@@ -308,7 +308,7 @@
               "pattern": "GPU KV cache size: ([\\d,]+) tokens",
               "kind": "success",
               "title": "KV cache: {1} tokens",
-              "text": "Compare with your prediction. At 112 KiB per token this is the total context that fits across all requests at once."
+              "text": "Compare with your prediction. This is the total context that fits across all requests at once, at this model's KV bytes per token."
             },
             {
               "pattern": "Maximum concurrency for ([\\d,]+) tokens per request: ([\\d.]+)x",
@@ -441,7 +441,7 @@
     },
     {
       "title": "A bigger model: where does the floor move?",
-      "intro": "Change one thing: the model. The 1.7B has almost three times the bytes, so the floor should be almost three times higher, while the overhead should stay about the same. Two points give a line: its slope is how fast your GPU really reads (effective bandwidth), its intercept is the overhead per token. **Stop the small model's server first** (step 4): only one model fits in your GPU at a time.",
+      "intro": "Change one thing: the model. The {{model_big.name}} has {{model_big.weights_gb}} GB of weights to the {{model_small.name}}'s {{model_small.weights_gb}}, so if bytes set the floor, it rises by the same factor, while the overhead should stay about the same. Two points give a line: its slope is how fast your GPU really reads (effective bandwidth), its intercept is the overhead per token. **Stop the small model's server first** (step 4): only one model fits in your GPU at a time.",
       "steps": [
         {
           "id": "serve-big",
@@ -449,7 +449,7 @@
           "kind": "service",
           "group": "gpu",
           "readyPattern": "Application startup complete",
-          "explain": "Same command, bigger model, shorter maximum length. The 1.7B also stores 112 KiB of KV per token (28 layers, 8 KV heads, 128 dimensions), but its weights take about 3.2 GiB of your budget, so far fewer tokens fit. Predict the KV cache size again.",
+          "explain": "Same command, bigger model, shorter maximum length. The {{model_big.name}} stores {{model_big.kv_kib}} KiB of KV per token ({{model_big.layers}} layers, {{model_big.kv_heads}} KV heads, {{model_big.head_dim}} dimensions), and its weights take about {{model_big.weights_gib}} GiB of your budget, so fewer tokens fit. Predict the KV cache size again.",
           "watch": "Weights (GiB) and KV cache tokens. If vLLM says the KV cache can't hold one request, lower 'Max model length, bigger model' and start again.",
           "after": "Leave it running for step 8.",
           "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null || true)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model_big}} --port {{port}} --max-model-len {{max_len_big}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log 2>&1 | tee -a {{run_dir}}/server.log",
@@ -484,7 +484,7 @@
             "--gpu-memory-utilization $UTIL": "The fraction of the whole card's memory vLLM may use, for everything. vLLM refuses to start if that much isn't free.",
             "{{run_dir}}/server.log": "The server's log, saved with this run: the report reads the weights and KV-cache numbers back from it.",
             "--disable-uvicorn-access-log": "Don't log every HTTP request. AIPerf polls /metrics every second during a benchmark, and each poll would add a line, burying the useful ones.",
-            "--max-model-len {{max_len_big}}": "Short on purpose: vLLM must fit at least one request of this length in the KV cache, and there's little room left after 3.2 GiB of weights."
+            "--max-model-len {{max_len_big}}": "Short on purpose: vLLM must fit at least one request of this length in the KV cache, in what's left after {{model_big.weights_gib}} GiB of weights."
           },
           "bubbles": [
             {
@@ -521,7 +521,7 @@
               "pattern": "GPU KV cache size: ([\\d,]+) tokens",
               "kind": "success",
               "title": "KV cache: {1} tokens",
-              "text": "Compare with your prediction. At 112 KiB per token this is the total context that fits across all requests at once."
+              "text": "Compare with your prediction. This is the total context that fits across all requests at once, at this model's KV bytes per token."
             },
             {
               "pattern": "Maximum concurrency for ([\\d,]+) tokens per request: ([\\d.]+)x",
@@ -662,7 +662,7 @@
               "pattern": "GPU KV cache size: ([\\d,]+) tokens",
               "kind": "success",
               "title": "KV cache: {1} tokens",
-              "text": "Compare with your prediction. At 112 KiB per token this is the total context that fits across all requests at once."
+              "text": "Compare with your prediction. This is the total context that fits across all requests at once, at this model's KV bytes per token."
             },
             {
               "pattern": "Maximum concurrency for ([\\d,]+) tokens per request: ([\\d.]+)x",
@@ -710,14 +710,14 @@
         },
         {
           "id": "q4",
-          "title": "Optional: a 4-bit 4B model",
+          "title": "Optional: a 4-bit model",
           "kind": "local",
           "group": "gpu",
           "optional": true,
           "aiperf": true,
-          "explain": "4B parameters in 4 bits ([[AWQ]]): more parameters than the 1.7B but fewer bytes, about 2.6 GB. If bytes set the floor, its ITL should land on your line between the two BF16 models. The first run downloads it. Like step 9, this step starts and stops its own server.",
+          "explain": "{{model_q4.params}} parameters in {{model_q4.bits}} bits ([[AWQ]]): {{model_q4.weights_gb}} GB of weights, against the bigger model's {{model_big.params}} parameters in {{model_big.weights_gb}} GB. If bytes, not parameters, set the floor, its ITL should land on your line at {{model_q4.weights_gb}} GB. The first run downloads it. Like step 9, this step starts and stops its own server.",
           "watch": "Weights (GiB) in the log, then ITL p50. Above your line means the 4-bit kernels cost extra: they must unpack the weights before multiplying.",
-          "after": "Bytes, not parameters, set most of the decode time: 4B parameters in 2.5 GiB ran faster than 1.7B in 3.2 GiB. It still lands above the line (about 10 ms against 8.7 ms in the test run), because unpacking 4-bit weights costs work and the 4B has 36 layers to the 1.7B's 28, each with its own launches. That's the case for quantisation at low batch, with its fine print.",
+          "after": "In the test run on an RTX 3070, bytes, not parameters, set most of the decode time: the 4-bit 4B in 2.5 GiB ran faster than the 1.7B in 3.2 GiB. It still landed above the line (about 10 ms against 8.7 ms), because unpacking 4-bit weights costs work and the 4B has 36 layers to the 1.7B's 28, each with its own launches. That's the case for quantisation at low batch, with its fine print.",
           "command": "HF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model_q4}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model_q4}} --quiet\nFREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null || true)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model_q4}} --port {{port}} --max-model-len {{max_len_big}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|KV cache size|Maximum concurrency|Graph capturing finished|enforce' {{run_dir}}/server.log | cut -c1-160 || true\nHF_HUB_OFFLINE=1 aiperf profile --model {{model_q4}} --url http://127.0.0.1:{{port}} --endpoint-type chat --streaming --tokenizer {{model_q4}} --isl 128 --osl 256 --extra-inputs ignore_eos:true --concurrency 1 --request-count 16 --warmup-request-count 2 --gpu-telemetry pynvml --ui simple --artifact-dir {{run_dir}}",
           "annotations": {
             "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. It comes out lower than nvidia-smi's, partly because asking opens a CUDA context (about 150 MiB, as vLLM's check does too), and in WSL by a few hundred MiB more, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
@@ -785,7 +785,7 @@
               "pattern": "GPU KV cache size: ([\\d,]+) tokens",
               "kind": "success",
               "title": "KV cache: {1} tokens",
-              "text": "Compare with your prediction. At 112 KiB per token this is the total context that fits across all requests at once."
+              "text": "Compare with your prediction. This is the total context that fits across all requests at once, at this model's KV bytes per token."
             },
             {
               "pattern": "Maximum concurrency for ([\\d,]+) tokens per request: ([\\d.]+)x",
@@ -847,7 +847,7 @@
       "label": "KV cache (tokens)",
       "metric": "log:kv_tokens",
       "unit": "tok",
-      "hint": "(budget − 1.1 GiB weights − ~0.6 GiB working memory) ÷ 112 KiB"
+      "hint": "(budget − {{model_small.weights_gib}} GiB weights − ~0.6 GiB working memory) ÷ {{model_small.kv_kib}} KiB"
     },
     {
       "id": "itl_small",
@@ -855,7 +855,7 @@
       "label": "ITL p50 (ms)",
       "metric": "inter_token_latency.p50",
       "unit": "ms",
-      "hint": "floor 1.2 GB ÷ {{bandwidth}} GB/s (2.7 ms at 448), plus overhead"
+      "hint": "floor {{model_small.weights_gb}} GB ÷ {{bandwidth}} GB/s = {{model_small.floor_ms}} ms, plus overhead"
     },
     {
       "id": "sweep_users",
@@ -887,7 +887,7 @@
       "label": "KV cache (tokens)",
       "metric": "log:kv_tokens",
       "unit": "tok",
-      "hint": "same 112 KiB per token, 2 GiB less room"
+      "hint": "{{model_big.kv_kib}} KiB per token, in what's left after {{model_big.weights_gib}} GiB of weights"
     },
     {
       "id": "itl_big",
@@ -895,7 +895,7 @@
       "label": "ITL p50 (ms)",
       "metric": "inter_token_latency.p50",
       "unit": "ms",
-      "hint": "3.4 GB ÷ {{bandwidth}} GB/s (7.7 ms at 448), plus step 5's overhead"
+      "hint": "{{model_big.weights_gb}} GB ÷ {{bandwidth}} GB/s = {{model_big.floor_ms}} ms, plus step 5's overhead"
     },
     {
       "id": "itl_eager",
@@ -908,15 +908,15 @@
     {
       "id": "itl_q4",
       "step": "q4",
-      "label": "ITL p50, 4B in 4 bits (ms)",
+      "label": "ITL p50, {{model_q4.name}} (ms)",
       "metric": "inter_token_latency.p50",
       "unit": "ms",
-      "hint": "≈ 2.6 GB on your line"
+      "hint": "≈ {{model_q4.weights_gb}} GB on your line"
     }
   ],
   "cannotConclude": [
-    "What an H100 would do: it has 7.5× the bandwidth and different overheads. Your method transfers; your numbers don't.",
-    "Anything about the 8B model in the original lab: it doesn't fit in 8 GB in BF16.",
+    "What an H100 would do: it reads 3,350 GB/s to your card's {{bandwidth}}, with different overheads. Your method transfers; your numbers don't.",
+    "Anything about a model you didn't run, such as the original lab's 8B: in BF16 its weights alone take 16.4 GB.",
     "Compute-bound limits: these models are too small to keep the GPU's math units busy, so the curve bends at KV capacity, not compute.",
     "Production capacity: Windows shares the GPU, its memory use moves between runs, and 20 seconds per level is a short sample."
   ]

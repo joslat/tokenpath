@@ -33,10 +33,24 @@ memory, memory type, bus width, data rate per pin (`memoryGbps`), bandwidth and 
 name `nvidia-smi --query-gpu=name --format=csv,noheader` prints, without "NVIDIA" and "GeForce". The tests check that
 the bandwidth equals data rate × bus width ÷ 8, and that no two cards share a name and memory size.
 
-Two numbers are optional: `powerW` (the board power limit) and `bf16Tflops` (dense BF16 tensor throughput, without
-sparsity). A card with both can be simulated in Observe: its **on … ▾** menu lists it. A card with `bf16Tflops` is also
-listed in the Calculator, with `fp8Tflops` and `fp4Tflops` when you give them (dense, 0 or left out when the card has no
-such format). A card the Calculator's own catalog already has, with the same memory and bandwidth, isn't listed twice.
+Give `powerW` (the board power, TGP) and `bf16Tflops` (dense BF16 tensor throughput with FP32 accumulate, without
+sparsity) too, as every card file does. Many spec sheets quote the sparse rate, or the FP16-accumulate rate, which is
+twice as high on GeForce cards; NVIDIA's architecture whitepapers list the dense FP32-accumulate one. For a card they
+don't list, dense BF16 is 2 × the card's FP32 rate on Ampere, Ada and Blackwell: say so in `source`. Add `fp8Tflops`
+(Ada and newer) and `fp4Tflops` (Blackwell) the same way, and leave them out when the card has no such format.
+
+With those numbers the card is listed in the Calculator, unless its own catalog already has one with the same memory
+and bandwidth. A data-center card is also in Observe's **on … ▾** menu; a GeForce card is, when it is the one Setup
+found.
+
+## Adding a model the labs quote
+
+Lab text can quote the model a parameter names: `{{model_big.weights_gb}}` GB, `{{model_big.kv_kib}}` KiB per token,
+`{{model_small.floor_ms}}` ms (the weights ÷ the lab's bandwidth). The facts come from `content/models.json`: a short
+name and the model's architecture, by its name in `content/calculator/catalog.json`, which gives the parameters,
+layers and KV heads. A quantized build also gives `bits` and `weightsGb`, from vLLM's "Model loading took" line. A
+model the file doesn't list shows `?` where its size would be. The tests check that every model a lab quotes, and every
+model a card's plan offers in its place, is listed.
 
 ## Sharing your card's result
 

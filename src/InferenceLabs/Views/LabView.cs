@@ -325,7 +325,9 @@ public sealed class LabView : Grid
                 last = box.Text;
                 Ctx.SetParam(p.Id, box.Text ?? "");
             };
-            var col = Ui.V(4, Ui.T(p.Label, 13, Skin.Soft, FontWeight.SemiBold), box, Ui.T(p.Help, 12, Skin.Dim));
+            var help = Ui.T(Ctx.Prose(p.Help), 12, Skin.Dim);
+            if (p.Help.Contains("{{")) Ctx.ParamsChanged += () => help.Text = Ctx.Prose(p.Help);   // "{{model_big.weights_gb}} GB"
+            var col = Ui.V(4, Ui.T(p.Label, 13, Skin.Soft, FontWeight.SemiBold), box, help);
             refill.Add(() => { if (box.Text != Ctx.Param(p.Id)) { last = Ctx.Param(p.Id); box.Text = last; } });
             if (p.Gpu != null)
             {

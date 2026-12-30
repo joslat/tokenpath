@@ -5,22 +5,26 @@ using InferenceSizer.Core;
 namespace InferenceLabs;
 
 /// <summary>
-/// The cards Observe's simulator can model: the RTX 3070 as measured in the labs, then every card file that gives
-/// power and BF16 throughput as well as bandwidth and memory (the data-center cards), then one imaginary card.
+/// The cards Observe's simulator can model: the RTX 3070 as measured in the labs, your own card if Setup found another
+/// GeForce card, then every data-center card file that gives power and BF16 throughput as well as bandwidth and
+/// memory, then one imaginary card. The other GeForce cards stay out of the menu, which would otherwise list 30.
 /// </summary>
 public static class SimulatedCards
 {
     public const string BaselineId = "rtx-3070";
     public const string ImaginaryId = "imaginary-b200-2x";
 
-    public static IReadOnlyList<SimCard> From(GpuRegistry cards)
+    public static IReadOnlyList<SimCard> From(GpuRegistry cards, GpuProfile? own = null)
     {
         var list = new List<SimCard>
         {
             new(BaselineId, "RTX 3070 · 8 GB · 448 GB/s (measured in the labs)", new SimSpec(),
                 "The labs' card, with the numbers Lab 2 and Lab 5 measured: 1.05 ms fixed per step, 20,000 KV tokens, 15,000 prefill tokens/s."),
         };
-        foreach (var g in cards.All.Where(Simulatable).OrderBy(g => g.BandwidthGbs))
+        if (own is not null && own.Kind == "consumer" && Simulatable(own))
+            list.Add(new(own.Id, Label(own) + " (your card, from Setup)", For(own),
+                $"Your card's published numbers, scaled from the 3070's measurements, not measured on yours. {own.Source}. KV cache: vLLM's default 90% of memory, less the weights. Prefill scales with BF16 throughput."));
+        foreach (var g in cards.All.Where(g => g.Kind != "consumer" && Simulatable(g)).OrderBy(g => g.BandwidthGbs))
             list.Add(new(g.Id, Label(g), For(g), $"{g.Source}. KV cache: vLLM's default 90% of memory, less the weights. Prefill scales with BF16 throughput."));
         if (cards.ById("b200") is { } b200 && Simulatable(b200))
         {

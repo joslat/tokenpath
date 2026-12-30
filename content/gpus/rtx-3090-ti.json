@@ -9,8 +9,10 @@
   "busBits": 384,
   "memoryGbps": 21,
   "bandwidthGbs": 1008,
+  "powerW": 450,
+  "bf16Tflops": 80,
   "match": [
     "RTX 3090 Ti"
   ],
-  "source": "NVIDIA's published specifications for the card"
+  "source": "NVIDIA's published specifications for the card; power and dense BF16 tensor rates (FP32 accumulate) from NVIDIA's Ada GPU architecture whitepaper, Table 2"
 }

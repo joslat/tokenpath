@@ -9,8 +9,10 @@
   "busBits": 384,
   "memoryGbps": 19,
   "bandwidthGbs": 912,
+  "powerW": 350,
+  "bf16Tflops": 61.3,
   "match": [
     "RTX 3080"
   ],
-  "source": "NVIDIA's published specifications for the card"
+  "source": "NVIDIA's published specifications for the card; NVIDIA publishes no tensor rate for this card: dense BF16 (FP32 accumulate) is 2 × its FP32 rate, as for every GeForce card in NVIDIA's whitepapers (FP32: 30.6 TFLOPS, 8,960 cores × 2 × 1.71 GHz)"
 }

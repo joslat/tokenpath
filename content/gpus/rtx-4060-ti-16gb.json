@@ -9,9 +9,12 @@
   "busBits": 128,
   "memoryGbps": 18,
   "bandwidthGbs": 288,
+  "powerW": 165,
+  "bf16Tflops": 44.2,
+  "fp8Tflops": 88.4,
   "match": [
     "RTX 4060 Ti"
   ],
-  "source": "NVIDIA's published specifications for the card",
+  "source": "NVIDIA's published specifications for the card; NVIDIA publishes no tensor rate for this card: dense BF16 (FP32 accumulate) is 2 × its FP32 rate and FP8 4 ×, as for every GeForce card in NVIDIA's whitepapers (FP32: 22.1 TFLOPS, 4,352 cores × 2 × 2.54 GHz)",
   "notes": "Twice the memory of the 8 GB version, with the same bandwidth."
 }

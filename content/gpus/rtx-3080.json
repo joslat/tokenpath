@@ -9,8 +9,10 @@
   "busBits": 320,
   "memoryGbps": 19,
   "bandwidthGbs": 760,
+  "powerW": 320,
+  "bf16Tflops": 59.5,
   "match": [
     "RTX 3080"
   ],
-  "source": "NVIDIA's published specifications for the card"
+  "source": "NVIDIA's published specifications for the card; power and dense BF16 tensor rates (FP32 accumulate) from NVIDIA's Ampere GA102 whitepaper, Table 2"
 }

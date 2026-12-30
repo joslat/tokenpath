@@ -9,8 +9,12 @@
   "busBits": 512,
   "memoryGbps": 28,
   "bandwidthGbs": 1792,
+  "powerW": 575,
+  "bf16Tflops": 209.5,
+  "fp8Tflops": 419,
+  "fp4Tflops": 1676,
   "match": [
     "RTX 5090"
   ],
-  "source": "NVIDIA's published specifications for the card"
+  "source": "NVIDIA's published specifications for the card; power and dense BF16, FP8 and FP4 tensor rates (FP32 accumulate) from NVIDIA's RTX Blackwell GPU architecture whitepaper, Table 3"
 }

@@ -9,8 +9,11 @@
   "busBits": 192,
   "memoryGbps": 21,
   "bandwidthGbs": 504,
+  "powerW": 285,
+  "bf16Tflops": 80.2,
+  "fp8Tflops": 160.4,
   "match": [
     "RTX 4070 Ti"
   ],
-  "source": "NVIDIA's published specifications for the card"
+  "source": "NVIDIA's published specifications for the card; power and dense BF16 and FP8 tensor rates (FP32 accumulate) from NVIDIA's RTX Blackwell GPU architecture whitepaper, Table 5"
 }

@@ -402,8 +402,8 @@ public sealed class MainWindow : Window
                     ContentFolder = Path.Combine(Paths.Content, "observe"),
                     LocalServer = server,
                     Mode = _observeSimulated ? ObservatoryMode.Simulated : null,
-                    // Simulated can model a data-center card; Live's decode floor uses the card in this PC.
-                    SimulatedCards = SimulatedCards.From(_app.Gpus),
+                    // Simulated can model a data-center card or yours; Live's decode floor uses the card in this PC.
+                    SimulatedCards = SimulatedCards.From(_app.Gpus, _app.Gpu),
                     LiveBandwidth = () => _app.Gpu is { BandwidthGbs: > 0 } g ? g.BandwidthGbs * 1e9 : null,
                 });
                 // Narration cards are drawn by the walkthrough overlay, next to the part they explain.

@@ -1,0 +1,27 @@
+{
+  "_doc": "What lab text can say about the model a parameter names: {{model_big.weights_gb}} quotes the model in the lab's model_big parameter, so the text follows a model you or a card's plan picked. 'arch' names a model in content/calculator/catalog.json, which gives the parameter count, layers and KV heads. 'weightsGb' is the weights' size when it isn't 2 bytes per parameter: a quantized build, from vLLM's 'Model loading took' line. The facts: name, params, weights_gb, weights_gib, kv_kib (the BF16 KV cache per token), layers, kv_heads, head_dim, bits, and floor_ms (weights_gb ÷ the lab's bandwidth parameter, or the card's). A model not listed here shows its id's last part for its name and ? for the rest.",
+  "models": {
+    "Qwen/Qwen3-0.6B": {
+      "name": "0.6B",
+      "arch": "Qwen3 0.6B"
+    },
+    "Qwen/Qwen3-1.7B": {
+      "name": "1.7B",
+      "arch": "Qwen3 1.7B"
+    },
+    "Qwen/Qwen3-4B": {
+      "name": "4B",
+      "arch": "Qwen3 4B"
+    },
+    "Qwen/Qwen3-8B": {
+      "name": "8B",
+      "arch": "Qwen3 8B"
+    },
+    "Qwen/Qwen3-4B-AWQ": {
+      "name": "4-bit 4B",
+      "arch": "Qwen3 4B",
+      "bits": 4,
+      "weightsGb": 2.68
+    }
+  }
+}

@@ -9,8 +9,10 @@
   "busBits": 384,
   "memoryGbps": 19.5,
   "bandwidthGbs": 936,
+  "powerW": 350,
+  "bf16Tflops": 71,
   "match": [
     "RTX 3090"
   ],
-  "source": "NVIDIA's published specifications for the card"
+  "source": "NVIDIA's published specifications for the card; power and dense BF16 tensor rates (FP32 accumulate) from NVIDIA's Ampere GA102 whitepaper, Table 9"
 }

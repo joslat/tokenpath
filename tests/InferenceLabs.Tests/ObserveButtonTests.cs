@@ -157,6 +157,23 @@ public class ObserveButtonTests
         Assert.All(cards.Take(cards.Count - 1), c => Assert.False(c.Spec.Imaginary));
     }
 
+    [Fact]
+    public void Observe_can_simulate_your_own_GeForce_card_and_lists_no_other()
+    {
+        var registry = InferenceSizer.Core.GpuRegistry.Load(Path.Combine(Paths.Content, "gpus"));
+        var mine = registry.ById("rtx-4090")!;
+        var cards = SimulatedCards.From(registry, mine);
+        Assert.Equal(["rtx-3070", "rtx-4090", "l40s"], cards.Take(3).Select(c => c.Id));
+        Assert.EndsWith("(your card, from Setup)", cards[1].Label);
+        Assert.Equal(1008e9, cards[1].Spec.BandwidthBytesPerSecond);
+        Assert.Equal(450, cards[1].Spec.PowerLimitW);
+        Assert.DoesNotContain(cards, c => c.Id.StartsWith("rtx-") && c.Id is not ("rtx-3070" or "rtx-4090"));
+        // The 3070 is listed once, with its measured numbers, when it is the card in the PC.
+        Assert.Single(SimulatedCards.From(registry, registry.ById("rtx-3070")), c => c.Id.StartsWith("rtx-"));
+        // Every GeForce card file now gives what the simulator and the Calculator need.
+        Assert.All(registry.All.Where(g => g.Kind == "consumer"), g => Assert.True(SimulatedCards.Simulatable(g) || g.Id == "rtx-3070", g.Id));
+    }
+
     [AvaloniaFact]
     public void The_GPU_menu_lists_the_cards_and_picking_one_simulates_it()
     {

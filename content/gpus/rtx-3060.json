@@ -9,8 +9,10 @@
   "busBits": 192,
   "memoryGbps": 15,
   "bandwidthGbs": 360,
+  "powerW": 170,
+  "bf16Tflops": 25.5,
   "match": [
     "RTX 3060"
   ],
-  "source": "NVIDIA's published specifications for the card"
+  "source": "NVIDIA's published specifications for the card; NVIDIA publishes no tensor rate for this card: dense BF16 (FP32 accumulate) is 2 × its FP32 rate, as for every GeForce card in NVIDIA's whitepapers (FP32: 12.7 TFLOPS, 3,584 cores × 2 × 1.78 GHz)"
 }
