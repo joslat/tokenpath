@@ -185,6 +185,8 @@ public partial class CalculatorViewModel : ObservableObject
     [ObservableProperty] string _guessFeedback = "";
     [ObservableProperty] string _guessUnit = "";
     readonly HashSet<StepId> _solved = [];
+    /// <summary>The open step's result label for the current scenario.</summary>
+    public string ResultLabel => Step is { } st ? st.ResultNameFor?.Invoke(Sizing) ?? st.ResultName : "";
     public bool Hidden => Step is { } s && (RecallActive ? RecallStage < 2 : GuessFirst && !_solved.Contains(s.Id));
     /// <summary>The estimate box: guess first, or the second half of recall.</summary>
     public bool CanGuess => Hidden && (RecallActive ? RecallStage == 1 : GuessFirst);
@@ -454,7 +456,7 @@ public partial class CalculatorViewModel : ObservableObject
         Scenario = $"{s.W.Model.Name}, {s.W.Weights.Name}, TP{s.W.Tp} on {s.W.Gpu.Name}";
         HandState = BuildHand(s);
         HandSay = [.. Hand.Say(s).Select(x => new FingerSentence(x.Finger, x.Text))];
-        foreach (var p in new[] { nameof(RememberedCount), nameof(ShowMeasured), nameof(MeasuredInUse), nameof(MeasuredText), nameof(MeasuredCostText), nameof(ShowMeasuredCost), nameof(RecallActive), nameof(IsRebuilding), nameof(ShowInputs), nameof(GuessArea) })
+        foreach (var p in new[] { nameof(ResultLabel), nameof(RememberedCount), nameof(ShowMeasured), nameof(MeasuredInUse), nameof(MeasuredText), nameof(MeasuredCostText), nameof(ShowMeasuredCost), nameof(RecallActive), nameof(IsRebuilding), nameof(ShowInputs), nameof(GuessArea) })
             OnPropertyChanged(p);
         if (Task is null) { OnPropertyChanged(nameof(Hidden)); OnPropertyChanged(nameof(CanGuess)); return; }
 

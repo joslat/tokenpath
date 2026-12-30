@@ -130,6 +130,23 @@ public class HandTests
     }
 
     [AvaloniaFact]
+    public void The_servers_result_is_labelled_PCs_on_a_desktop_card()
+    {
+        var (w, view) = Open();
+        var vm = view.ViewModel;
+        vm.OpenStepCommand.Execute(StepId.Servers);
+        vm.SelectedPreset = Presets.All.First(p => p.Name == Presets.Rtx3070);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("PCs (one per copy)", vm.ResultLabel);
+        vm.SelectedPreset = Presets.All.First(p => p.Name.StartsWith("Chatbot, 70B", StringComparison.Ordinal));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal("Servers (nodes)", vm.ResultLabel);
+        vm.OpenStepCommand.Execute(StepId.Weights);
+        Assert.Equal("Weights", vm.ResultLabel);
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void Changing_the_scenario_mid_recall_starts_the_recall_again()
     {
         var (w, view) = Open();

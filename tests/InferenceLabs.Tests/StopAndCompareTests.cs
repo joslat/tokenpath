@@ -38,8 +38,13 @@ public class StopAndCompareTests
     [InlineData(".5", 0.5, "s", "· 0% vs your")]
     [InlineData("3 to -5", -1, "ms", "inside your range")]             // "to" is the separator, not a unit
     [InlineData("0 to -5", -3, "%", "inside your range")]
-    [InlineData("-5 to-1", -3, "ms", "inside your range")]
-    [InlineData("3 into 5", 4, "ms", "+33% vs your")]                  // "into" is a word, not "to": no range, 3 is read
+    [InlineData("-5 to-1", 0, "ms", "+100% outside your range")]     // -5 to -1, not -5 to +1
+    [InlineData("3 into 5", 4, "ms", "+33% vs your")]
+    [InlineData("2to4", 3, "ms", "inside your range")]                 // "to" touching the numbers still separates
+    [InlineData("2 to4", 3, "ms", "inside your range")]
+    [InlineData("80%to90%", 85, "%", "inside your range")]
+    [InlineData("3 onto 5", 4, "ms", "+33% vs your")]
+    [InlineData("0,500", 0.5, "s", "· 0% vs your")]                  // "into" is a word, not "to": no range, 3 is read
     [InlineData("0,001", 0.001, "s", "· 0% vs your")]                  // a lone 0 before the comma: a decimal
     [InlineData("12,345", 12345, "tok/s", "· 0% vs your")]             // thousands
     [InlineData("1,000,000", 1000000, "tok/s", "· 0% vs your")]
@@ -73,6 +78,15 @@ public class StopAndCompareTests
         cmd.CommitEdit();                                          // what Run does first
         Assert.Equal("echo my edit", lab.Ctx.CommandFor(def));
         w.Close();
+    }
+
+    [Fact]
+    public void A_huge_pasted_prediction_is_read_quickly()
+    {
+        var huge = "1" + string.Concat(Enumerable.Repeat(",000", 20000));   // 80,001 characters
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        StepView.Compare(huge, 3, "ms");
+        Assert.True(sw.ElapsedMilliseconds < 500, $"{sw.ElapsedMilliseconds} ms");
     }
 
     [Fact]

@@ -21,6 +21,8 @@ public enum StepId { Weights, Kv, Fit, Prefill, Decode, Drafting, Peak, InFlight
 public record Step(StepId Id, string Short, string Question, string AskCustomer, string Idea)
 {
     public required string ResultName { get; init; }
+    /// <summary>The result's label for this scenario, when it depends on it (PCs on a desktop card); else <see cref="ResultName"/>.</summary>
+    public Func<Sizing, string>? ResultNameFor { get; init; }
     public Unit ResultUnit { get; init; }
     public required Func<Sizing, Answer> Result { get; init; }
     public required Func<Sizing, Part[]> Top { get; init; }
@@ -211,7 +213,7 @@ public static class Steps
         new(StepId.Servers, "Servers", "How many servers is that?", "Do you want one spare server (N+1)? How fast will traffic grow?",
             "A server (node) has 8 GPUs. TP is GPUs per copy, so 8 ÷ TP copies fit on each server. A desktop card counts PCs instead: one copy per PC.")
         {
-            ResultName = "Servers (nodes)", ResultUnit = Unit.Count, Inputs = ["tp", "copyload"],
+            ResultName = "Servers (nodes)", ResultNameFor = s => s.Desktop ? "PCs (one per copy)" : "Servers (nodes)", ResultUnit = Unit.Count, Inputs = ["tp", "copyload"],
             Result = s => new(s.Servers, s.Desktop ? "PCs" : "servers", N(s.Servers, 0)),
             Top = s => [new(N(s.Copies, 0), "copies", Unit.Count, "Complete running models."),
                 "×", new(N(s.W.Tp), "GPUs per copy (TP)", Unit.Count, "TP2 means each copy is split over 2 GPUs. It does not mean 2 servers or 2 copies.")],
