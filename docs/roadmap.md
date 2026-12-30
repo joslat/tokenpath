@@ -240,9 +240,14 @@ Each follows the same pattern: predict, measure on one GPU, explain the gap.
   free answers already matched the schema (20/20); sampled, 19/20 free and 20/20 with it; xgrammar cost +0.6% ITL at
   one user and +1.5% at eight, +2 ms per new schema and about 0.5 s for the first structured request after start-up;
   Outlines cost +840 ms per new schema and +43% ITL at eight users.
-- **Quantization (next, Lab 11):** BF16 against FP8 and 4-bit weights, and an FP8 KV cache. Bytes per token, decode
+- **Long context (built, Lab 11):** Qwen3-1.7B with prompts of 512 to 15,000 random tokens, so the prefix cache never
+  helps. The KV cache per token predicted from the config (112 KiB, as vLLM's log confirms); TTFT against prompt length,
+  fitted as a + b·L + c·L², where attention was 43% of a 15,000-token prefill; ITL with a long context (9.5 to 13.6 ms,
+  close to the time to read 1.72 GB of KV cache); and the pause a decoding user feels while another's long prompt is
+  prefilled, with chunking off (1,765 ms), at vLLM's 2,048-token chunks (328 ms) and at 512 (92 ms). The total wait
+  stayed about 1.76 s each time; smaller chunks cost the long prompt up to 14% more TTFT.
+- **Quantization (next, Lab 12):** BF16 against FP8 and 4-bit weights, and an FP8 KV cache. Bytes per token, decode
   speed and a small quality check. Written; waits for a 4.7 GB download of the quantized checkpoints to be measured.
-- **Long context:** how the KV cache grows with the prompt, chunked prefill, and TTFT against prompt length.
 - **Engines compared:** SGLang's RadixAttention against vLLM's prefix cache on the same agent workload; llama.cpp for
   CPU-only machines.
 - **TensorRT-LLM:** build an engine and compare it with vLLM, on cards and drivers it supports.

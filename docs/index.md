@@ -15,7 +15,7 @@
     <td align="center"><a href="tour/observe/"><img src="tour/img/hero-observe.png" height="200" alt="Observe: the serving stack, layer by layer"></a></td>
   </tr>
   <tr>
-    <td align="center"><b>Ten labs</b><br>predict · measure · explain</td>
+    <td align="center"><b>Eleven labs</b><br>predict · measure · explain</td>
     <td align="center"><b>Calculator</b><br>traffic in, GPUs out</td>
     <td align="center"><b>Observe</b><br>watch the server work</td>
   </tr>

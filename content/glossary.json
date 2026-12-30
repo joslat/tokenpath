@@ -411,6 +411,14 @@
     "logits": {
       "title": "Logits",
       "text": "The model's raw score for every token in the vocabulary at one step, before softmax turns them into probabilities. Sampling, temperature, and constrained decoding all work on the logits."
+    },
+    "chunked prefill": {
+      "title": "Chunked prefill",
+      "text": "Prefilling a long prompt in pieces, one step's token budget at a time (vLLM's --max-num-batched-tokens, 2,048 on an RTX 3070), with the other requests' decode tokens in the same steps. No one waits for the whole prefill at once, but the total wait is the same, and the long prompt's own first token comes a little later. On by default in vLLM."
+    },
+    "attention": {
+      "title": "Attention",
+      "text": "The part of each transformer layer where a token looks at the tokens before it: its query is compared with their keys, and their values are mixed by the result. In prefill its work grows with the square of the prompt's length; in decode each new token reads the whole KV cache of its request."
     }
   },
   "flags": {

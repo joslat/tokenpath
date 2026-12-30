@@ -1,0 +1,1129 @@
+{
+  "id": "lab11",
+  "number": 11,
+  "status": "ready",
+  "title": "Long context: what a long prompt costs",
+  "tags": [
+    "Free",
+    "About 30 minutes",
+    "Your RTX 3070, in WSL"
+  ],
+  "why": "Agents carry long contexts: a system prompt, tool results, retrieved documents, the conversation so far. A long prompt costs three times. Its [[prefill]] makes its own first token late. Its [[KV cache]] is read again at every [[decode]] step, so every later token is slower. And while it's prefilled, the other users on the same server wait. [[Chunked prefill]] splits a long prompt into pieces that share each step with the others' decode, so nobody waits for the whole prefill at once.\n\nHere you measure all three on Qwen3-1.7B with prompts up to 15,000 tokens, predict the KV cache per token from the model's shape, then turn chunking off and make the chunks smaller.",
+  "rateLimitRpm": 0,
+  "params": [
+    {
+      "id": "model",
+      "label": "Model",
+      "default": "Qwen/Qwen3-1.7B",
+      "help": "Lab 2's bigger model, already in your cache. It accepts 40,960 tokens; the KV cache on an 8 GB card holds fewer."
+    },
+    {
+      "id": "model_small",
+      "label": "Smaller model (optional step)",
+      "default": "Qwen/Qwen3-0.6B",
+      "help": "Lab 2's smaller model, also in your cache: the optional last step repeats the first with it."
+    },
+    {
+      "id": "port",
+      "label": "Server port",
+      "default": "8000",
+      "help": "Where vLLM listens inside WSL."
+    },
+    {
+      "id": "headroom",
+      "label": "Headroom for Windows (MiB)",
+      "default": "512",
+      "help": "GPU memory left free when vLLM starts, as in Lab 2: Windows draws your desktop on the same GPU."
+    },
+    {
+      "id": "max_len",
+      "label": "Max model length",
+      "default": "16384",
+      "help": "The longest request vLLM accepts: the long prompt plus its answer. vLLM refuses to start if one request this long doesn't fit in the KV cache."
+    },
+    {
+      "id": "long",
+      "label": "Long prompt (tokens)",
+      "default": "15000",
+      "help": "The longest prompt the client sends. The client keeps it 1,000 tokens under the max model length."
+    },
+    {
+      "id": "bandwidth",
+      "label": "Peak memory bandwidth (GB/s)",
+      "default": "448",
+      "gpu": "bandwidthGbs",
+      "help": "From the card Setup recognised, or your card's spec sheet. The client divides the KV cache a step reads by it. RTX 3070: 448 GB/s."
+    }
+  ],
+  "sections": [
+    {
+      "title": "Ready",
+      "intro": "This lab reuses Lab 2's [[vLLM]] venv and models.",
+      "steps": [
+        {
+          "id": "check",
+          "title": "Check vLLM and the model",
+          "kind": "setup",
+          "explain": "Confirms Lab 2's vLLM install, then makes sure Qwen3-1.7B, and Qwen3-0.6B for the optional last step, are in your cache (Lab 2 downloaded both).",
+          "watch": "The vLLM version, then the models' folders.",
+          "command": "test -x ~/.venvs/vllm/bin/vllm || { echo 'No vLLM venv yet: run Lab 2 steps 2 and 3 first.'; exit 1; }\n~/.venvs/vllm/bin/python -c \"import vllm; print('vLLM', vllm.__version__)\"\nexport HF_HUB_DISABLE_TELEMETRY=1\nHF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model}} --quiet\nHF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model_small}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model_small}} --quiet",
+          "annotations": {
+            "-x ~/.venvs/vllm/bin/vllm": "test -x: is there an executable vllm in Lab 2's venv?",
+            "||": "Run what follows only if the command before it failed.",
+            "HF_HUB_OFFLINE=1": "First look only in your cache, without the network: if everything is there, the step ends in a second. In testing, Ubuntu's connection to huggingface.co sometimes hung for minutes.",
+            "2>/dev/null": "Hide the error the cache-only attempt prints when something is missing; the download after || follows.",
+            "'No vLLM venv yet: run Lab 2 steps 2 and 3 first.'": "The message you see if Lab 2's install hasn't run.",
+            "1": "exit 1: stop the step as failed.",
+            "test": "test checks a condition and fails if it's false.",
+            "~/.venvs/vllm/bin/python": "Lab 2's venv: uv's Python 3.12 with vLLM installed.",
+            "-c \"import vllm; print('vLLM', vllm.__version__)\"": "Import vLLM and print its version.",
+            "HF_HUB_DISABLE_TELEMETRY=1": "Hugging Face's client sends no telemetry.",
+            "~/.venvs/vllm/bin/hf": "Hugging Face's CLI, installed with vLLM.",
+            "download": "Fetch every file of the repo into ~/.cache/huggingface/hub. Already there? It only checks, in a second or two.",
+            "--quiet": "Print only the folder, not a progress bar per file."
+          },
+          "bubbles": [
+            {
+              "pattern": "vLLM (\\S+)",
+              "kind": "success",
+              "title": "vLLM {1}",
+              "text": "Lab 2's install is there."
+            },
+            {
+              "pattern": "No vLLM venv yet",
+              "kind": "error",
+              "title": "Do Lab 2's install first",
+              "text": "Lab 2's step 2 installs vLLM."
+            },
+            {
+              "pattern": "snapshots/\\w+",
+              "kind": "success",
+              "title": "The models are in your cache",
+              "text": "The servers below can start offline."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A long prompt, three costs",
+      "intro": "One server with vLLM's defaults, chunks of 2,048 tokens on this card. The client measures each cost in turn.",
+      "steps": [
+        {
+          "id": "chunked",
+          "title": "Long prompts with vLLM's defaults",
+          "kind": "local",
+          "group": "gpu",
+          "explain": "Starts vLLM with room for 16,384-token requests, then: the KV cache per token from the model's config; TTFT at 512 to 15,000 tokens, three tries each; ITL with a short, a 4,096-token and a 15,000-token context; and one user decoding while another sends 15,000 tokens.",
+          "watch": "The KV cache per token, then vLLM's own KV cache size in its log. TTFT growing faster than the prompt. ITL growing with the context. The decoding user's longest pause.",
+          "after": "In testing the KV cache needed 112 KiB per token, what the config predicts, and vLLM's log agreed: 2.56 GiB for 23,984 tokens. One 16,384-token request takes 1.75 GiB of it, so only 1.46 fit at once. TTFT went from 50 ms at 512 tokens to 1,891 ms at 15,000: about 11,800 prompt tokens a second up to 2,048 tokens, 7,900 at 15,000. A straight line through the short prompts predicted 1,334 ms; the fit's squared term, attention, was 43% of the long prompt's TTFT. Every later token paid too: ITL rose from 9.5 ms with a short prompt to 13.6 ms with 15,000 tokens of context, +4.1 ms, against the 3.8 ms that reading 1.72 GB of KV cache at 448 GB/s takes. And the user decoding beside the long prompt waited: its tokens normally came every 9.5 ms, but 8 steps, one per 2,048-token chunk, took up to 328 ms each, 1.8 s lost in all.",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab11/longctx.py --port {{port}} --model {{model}} --long {{long}} --bandwidth {{bandwidth}} --parts kv,ttft,decode,stall --out {{run_dir}} | tee -a {{run_dir}}/longctx.txt",
+          "annotations": {
+            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. In WSL it can be several hundred MiB below nvidia-smi's, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
+            "-c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)'": "python -c runs this one line: mem_get_info() returns (free, total) in bytes, and >> 20 divides by 2²⁰ to get MiB.",
+            "2>/dev/null)": "Hide PyTorch's warnings. If PyTorch can't load, CUDA stays empty and nvidia-smi's number is used.",
+            "\"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"": "Show both readings, so you see when they differ.",
+            "FREE=$(awk": "Keep the smaller reading: ask vLLM for more than CUDA sees and it refuses to start.",
+            "s=$FREE": "awk's s: nvidia-smi's free memory.",
+            "c=\"${CUDA:-0}\"": "awk's c: CUDA's free memory. ${CUDA:-0} is 0 when CUDA couldn't be read.",
+            "'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')": "c when CUDA's reading is a whole number (~ /^[0-9]+$/), above 0 and smaller than s; otherwise s. + 0 makes awk compare numbers, not text.",
+            "--query-gpu": "Ask nvidia-smi for specific fields: free memory, then total memory.",
+            "--format": "csv,noheader,nounits: just the number in MiB, no header and no unit.",
+            "FREE=$(nvidia-smi": "$( ) runs a command and captures its output: FREE becomes the free memory in MiB.",
+            "TOTAL=$(nvidia-smi": "The card's total memory in MiB.",
+            "UTIL=$(awk": "Bash can't do decimals, so awk computes the fraction.",
+            "-v": "awk: set a variable before its program runs.",
+            "f=$FREE": "awk's f: the free memory, the smaller of the two readings.",
+            "t=$TOTAL": "awk's t: the total memory.",
+            "h={{headroom}}": "awk's h: the headroom parameter, in MiB.",
+            "\"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\"": "Print the budget, so you see it, and start the server log with it: the report reads it back from there.",
+            "'BEGIN { printf \"%.2f\", (f - h) / t }')": "(free − headroom) ÷ total, to two decimals: the fraction of the whole card vLLM may use.",
+            "HF_HUB_OFFLINE=1": "Don't contact Hugging Face: the weights are already in your cache (by Lab 2, or by this lab's check step). Without it vLLM checks the Hub at every start, and one stalled request can hang the start for minutes.",
+            "VLLM_NO_USAGE_STATS=1": "vLLM reports anonymous usage statistics by default. This turns that off.",
+            "DO_NOT_TRACK=1": "The common opt-out, which vLLM also honours.",
+            "HF_HUB_DISABLE_TELEMETRY=1": "Hugging Face's client sends no telemetry either.",
+            "~/.venvs/vllm/bin/vllm": "The vllm command from Lab 2's venv.",
+            "serve": "Start the OpenAI-compatible HTTP server: /v1/chat/completions, plus /health and /metrics.",
+            "--gpu-memory-utilization $UTIL": "The fraction of the whole card's memory vLLM may use, for everything. vLLM refuses to start if that much isn't free.",
+            "{{run_dir}}/server.log": "The server's log, saved with this run: the report reads numbers back from it.",
+            "--disable-uvicorn-access-log": "Don't log every HTTP request. AIPerf polls /metrics during a benchmark, and each poll would add a line.",
+            "--port {{port}}": "The server this step started.",
+            ">>": "Append the server's output to the log, after the budget line.",
+            "SRV=$!": "$! is the process id of the server just started in the background; keep it to stop the server later.",
+            "'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true'": "When the step ends, however it ends, stop the server and wait until it has exited, so its GPU memory is free again.",
+            "EXIT": "Run the trap when the script exits.",
+            "until": "Repeat the loop body until the condition (here: the health check) succeeds.",
+            "-sf http://127.0.0.1:{{port}}/health": "vLLM answers /health with 200 once it's serving. -s is silent, -f turns any other answer into a failure.",
+            "-0 $SRV": "kill -0 sends no signal, it only checks the process still exists. If the server died, show the end of its log and stop.",
+            "-25": "tail -25: the last 25 lines of the log, where the error is.",
+            "-E": "grep -E: extended regular expressions, so | means 'or'.",
+            "-c1-160": "cut -c1-160: the first 160 characters of each line.",
+            "1": "exit 1: end the step as failed.",
+            "2": "sleep 2: wait two seconds between health checks.",
+            "python3": "Ubuntu's own Python: the script needs only its standard library.",
+            "tools/lab11/longctx.py": "This lab's client. Its prompts are random token ids, so each one's length is exact and none shares a first block with another: the prefix cache never helps, and every prompt is prefilled from scratch.",
+            "--model {{model}}": "The model the server loaded: requests name it.",
+            "--long {{long}}": "The long prompt, in tokens. It must fit under the max model length with room for the answer.",
+            "--bandwidth {{bandwidth}}": "Your card's peak memory bandwidth: the script divides the KV cache a step reads by it.",
+            "--parts kv,ttft,decode,stall": "All four measurements: the KV cache per token, TTFT against prompt length, ITL against context length, and the stall another user feels.",
+            "--out {{run_dir}}": "Save longctx.json, every timing, in this run's folder.",
+            "-a {{run_dir}}/longctx.txt": "tee -a: show the lines and append them to longctx.txt in the run's folder, where the report reads them."
+          },
+          "bubbles": [
+            {
+              "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
+              "kind": "info",
+              "title": "Budget: {3} of the GPU",
+              "text": "{1} MiB were free (the smaller reading), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+            },
+            {
+              "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
+              "kind": "insight",
+              "title": "Weights: {1} GiB",
+              "text": "Loaded in {2} s. Everything left in the budget after the weights and working memory becomes KV cache."
+            },
+            {
+              "pattern": "GPU KV cache size: ([\\d,]+) tokens",
+              "kind": "success",
+              "title": "KV cache: {1} tokens",
+              "text": "The total context that fits across all requests at once."
+            },
+            {
+              "pattern": "Maximum concurrency for ([\\d,]+) tokens per request: ([\\d.]+)x",
+              "kind": "insight",
+              "title": "{2} requests of {1} tokens fit at once",
+              "text": "Shorter requests fit more."
+            },
+            {
+              "pattern": "less than desired GPU memory utilization",
+              "kind": "error",
+              "title": "Not enough free GPU memory",
+              "text": "Something took GPU memory between the check and the start. Close GPU-hungry apps, or raise the headroom parameter, then start again."
+            },
+            {
+              "pattern": "(?i)CUDA out of memory|OutOfMemoryError",
+              "kind": "error",
+              "title": "Out of GPU memory",
+              "text": "The budget was too small. Lower the max model length, raise free memory by closing apps, then start again."
+            },
+            {
+              "pattern": "(?i)(larger than the available KV cache memory|No available memory for the cache blocks)",
+              "kind": "error",
+              "title": "No room for even one full request",
+              "text": "The KV cache can't hold one request of the max model length. Lower the max model length parameter, or free GPU memory."
+            },
+            {
+              "pattern": "(?i)IncompleteSnapshotError|We couldn't connect to|OfflineModeIsEnabled|Cannot find an appropriate cached snapshot",
+              "kind": "error",
+              "title": "Weights not in the cache",
+              "text": "This step runs offline. Run this lab's check step first: it downloads anything missing. Then start again."
+            },
+            {
+              "pattern": "Address already in use",
+              "kind": "error",
+              "title": "Port taken",
+              "text": "Another server is still running on this port: stop it (a running service step, or another lab's), then start again."
+            },
+            {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB says CUDA",
+              "kind": "info",
+              "title": "Free memory: {1} MiB, or {2}",
+              "text": "Two readings of the same card. Under WSL they can differ by a few hundred MiB, more while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
+            },
+            {
+              "pattern": "kv per token: (\\d+) layers x (\\d+) KV heads x (\\d+) dims x 2 \\(K and V\\) x 2 bytes = ([\\d,]+) bytes \\(([\\d.]+) KiB\\)",
+              "kind": "insight",
+              "title": "KV cache: {5} KiB per token",
+              "text": "{1} layers × {2} KV heads × {3} numbers, for K and for V, 2 bytes each in BF16. Compare it with what vLLM's log says below: its KV cache memory divided by its tokens."
+            },
+            {
+              "pattern": "ttft ([\\d,]+) tokens: p50 ([\\d,.]+) ms .*?, ([\\d,]+) prompt tokens/s",
+              "kind": "info",
+              "once": false,
+              "title": "{1} tokens: {2} ms",
+              "text": "{3} prompt tokens a second. Watch the rate fall as prompts grow: each new token's attention looks at every token before it."
+            },
+            {
+              "pattern": "at ([\\d,]+) tokens the squared part, attention, is (\\d+)% of the TTFT",
+              "kind": "insight",
+              "title": "Attention: {2}% of a {1}-token prefill",
+              "text": "TTFT = a + b × L + c × L². The b part is the weights' work, the same for every token. The c part is attention, which grows with the square of the prompt: at short lengths you can't see it, at long ones it bends the line."
+            },
+            {
+              "pattern": "a straight line through 512-4,096 tokens predicts ([\\d,]+) ms at ([\\d,]+); measured ([\\d,]+) ms",
+              "kind": "insight",
+              "title": "Predicted {1} ms, measured {3}",
+              "text": "Extrapolating from short prompts underestimates a long one: the extra is attention."
+            },
+            {
+              "pattern": "itl with ([\\d,]+) tokens of context: ([\\d.]+) ms",
+              "kind": "info",
+              "once": false,
+              "title": "{1} tokens of context: {2} ms a token",
+              "text": "Every decode step reads all the weights and the whole KV cache of the request so far."
+            },
+            {
+              "pattern": "reading ([\\d,]+) tokens of KV cache \\(([\\d.]+) GB\\) at ([\\d.]+) GB/s takes ([\\d.]+) ms a step; measured \\+([\\d.]+) ms",
+              "kind": "insight",
+              "title": "The KV cache: +{5} ms a step",
+              "text": "{2} GB of KV cache at {3} GB/s is {4} ms per step if read at full speed. The measured extra is what a long context costs every later token."
+            },
+            {
+              "pattern": "its longest pause was ([\\d,]+) ms, (\\d+) slow steps, ([\\d,]+) ms lost; the long prompt's TTFT ([\\d,]+) ms",
+              "kind": "insight",
+              "once": false,
+              "title": "The other user: a {1} ms pause",
+              "text": "Its tokens normally come every few ms. While the long prompt was prefilled it waited: {2} slow steps, {3} ms lost in all. The long prompt's own first token took {4} ms."
+            },
+            {
+              "pattern": "error: (.*)",
+              "kind": "error",
+              "title": "The client stopped",
+              "text": "{1}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Chunked prefill: off, then smaller",
+      "intro": "The same model and prompts. Only the size of the pieces a long prompt is prefilled in changes.",
+      "steps": [
+        {
+          "id": "whole",
+          "title": "Chunked prefill off: one prompt, one step",
+          "kind": "local",
+          "group": "gpu",
+          "explain": "Starts vLLM with chunked prefill off, so the step budget must hold a whole prompt, then measures TTFT and the other user's stall again. Decode doesn't change, so it's skipped.",
+          "watch": "The longest pause: the whole prefill in one step. The long prompt's own TTFT against step 2's.",
+          "after": "With chunking off, the other user's 8 pauses became one: 1,765 ms without a token, against 328 ms with chunks. The total it lost was the same, 1.76 s against 1.78: chunking doesn't make the prefill cheaper, it spreads it so no single gap is long. The long prompt itself was a little faster in one piece (1,790 ms alone against 1,891), because every step reads all 3.4 GB of weights again, and 8 chunks are 8 steps. The bigger step budget also needs more working memory: the KV cache shrank from 23,984 to 22,016 tokens.",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log --no-enable-chunked-prefill --max-num-batched-tokens {{max_len}} >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab11/longctx.py --port {{port}} --model {{model}} --long {{long}} --bandwidth {{bandwidth}} --parts kv,ttft,stall --out {{run_dir}} | tee -a {{run_dir}}/longctx.txt",
+          "annotations": {
+            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. In WSL it can be several hundred MiB below nvidia-smi's, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
+            "-c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)'": "python -c runs this one line: mem_get_info() returns (free, total) in bytes, and >> 20 divides by 2²⁰ to get MiB.",
+            "2>/dev/null)": "Hide PyTorch's warnings. If PyTorch can't load, CUDA stays empty and nvidia-smi's number is used.",
+            "\"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"": "Show both readings, so you see when they differ.",
+            "FREE=$(awk": "Keep the smaller reading: ask vLLM for more than CUDA sees and it refuses to start.",
+            "s=$FREE": "awk's s: nvidia-smi's free memory.",
+            "c=\"${CUDA:-0}\"": "awk's c: CUDA's free memory. ${CUDA:-0} is 0 when CUDA couldn't be read.",
+            "'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')": "c when CUDA's reading is a whole number (~ /^[0-9]+$/), above 0 and smaller than s; otherwise s. + 0 makes awk compare numbers, not text.",
+            "--query-gpu": "Ask nvidia-smi for specific fields: free memory, then total memory.",
+            "--format": "csv,noheader,nounits: just the number in MiB, no header and no unit.",
+            "FREE=$(nvidia-smi": "$( ) runs a command and captures its output: FREE becomes the free memory in MiB.",
+            "TOTAL=$(nvidia-smi": "The card's total memory in MiB.",
+            "UTIL=$(awk": "Bash can't do decimals, so awk computes the fraction.",
+            "-v": "awk: set a variable before its program runs.",
+            "f=$FREE": "awk's f: the free memory, the smaller of the two readings.",
+            "t=$TOTAL": "awk's t: the total memory.",
+            "h={{headroom}}": "awk's h: the headroom parameter, in MiB.",
+            "\"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\"": "Print the budget, so you see it, and start the server log with it: the report reads it back from there.",
+            "'BEGIN { printf \"%.2f\", (f - h) / t }')": "(free − headroom) ÷ total, to two decimals: the fraction of the whole card vLLM may use.",
+            "HF_HUB_OFFLINE=1": "Don't contact Hugging Face: the weights are already in your cache (by Lab 2, or by this lab's check step). Without it vLLM checks the Hub at every start, and one stalled request can hang the start for minutes.",
+            "VLLM_NO_USAGE_STATS=1": "vLLM reports anonymous usage statistics by default. This turns that off.",
+            "DO_NOT_TRACK=1": "The common opt-out, which vLLM also honours.",
+            "HF_HUB_DISABLE_TELEMETRY=1": "Hugging Face's client sends no telemetry either.",
+            "~/.venvs/vllm/bin/vllm": "The vllm command from Lab 2's venv.",
+            "serve": "Start the OpenAI-compatible HTTP server: /v1/chat/completions, plus /health and /metrics.",
+            "--gpu-memory-utilization $UTIL": "The fraction of the whole card's memory vLLM may use, for everything. vLLM refuses to start if that much isn't free.",
+            "{{run_dir}}/server.log": "The server's log, saved with this run: the report reads numbers back from it.",
+            "--disable-uvicorn-access-log": "Don't log every HTTP request. AIPerf polls /metrics during a benchmark, and each poll would add a line.",
+            "--port {{port}}": "The server this step started.",
+            ">>": "Append the server's output to the log, after the budget line.",
+            "SRV=$!": "$! is the process id of the server just started in the background; keep it to stop the server later.",
+            "'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true'": "When the step ends, however it ends, stop the server and wait until it has exited, so its GPU memory is free again.",
+            "EXIT": "Run the trap when the script exits.",
+            "until": "Repeat the loop body until the condition (here: the health check) succeeds.",
+            "-sf http://127.0.0.1:{{port}}/health": "vLLM answers /health with 200 once it's serving. -s is silent, -f turns any other answer into a failure.",
+            "-0 $SRV": "kill -0 sends no signal, it only checks the process still exists. If the server died, show the end of its log and stop.",
+            "-25": "tail -25: the last 25 lines of the log, where the error is.",
+            "-E": "grep -E: extended regular expressions, so | means 'or'.",
+            "-c1-160": "cut -c1-160: the first 160 characters of each line.",
+            "1": "exit 1: end the step as failed.",
+            "2": "sleep 2: wait two seconds between health checks.",
+            "python3": "Ubuntu's own Python: the script needs only its standard library.",
+            "tools/lab11/longctx.py": "This lab's client. Its prompts are random token ids, so each one's length is exact and none shares a first block with another: the prefix cache never helps, and every prompt is prefilled from scratch.",
+            "--model {{model}}": "The model the server loaded: requests name it.",
+            "--long {{long}}": "The long prompt, in tokens. It must fit under the max model length with room for the answer.",
+            "--bandwidth {{bandwidth}}": "Your card's peak memory bandwidth: the script divides the KV cache a step reads by it.",
+            "--parts kv,ttft,stall": "The measurements chunking changes: TTFT against prompt length and the stall another user feels (decode doesn't change).",
+            "--out {{run_dir}}": "Save longctx.json, every timing, in this run's folder.",
+            "-a {{run_dir}}/longctx.txt": "tee -a: show the lines and append them to longctx.txt in the run's folder, where the report reads them.",
+            "--no-enable-chunked-prefill": "Turn chunked prefill off: a prompt is prefilled in one step, however long, and every other request in the batch waits for that step.",
+            "--max-num-batched-tokens {{max_len}}": "The token budget of one step. With chunking off it must hold a whole prompt, so it's the max model length."
+          },
+          "bubbles": [
+            {
+              "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
+              "kind": "info",
+              "title": "Budget: {3} of the GPU",
+              "text": "{1} MiB were free (the smaller reading), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+            },
+            {
+              "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
+              "kind": "insight",
+              "title": "Weights: {1} GiB",
+              "text": "Loaded in {2} s. Everything left in the budget after the weights and working memory becomes KV cache."
+            },
+            {
+              "pattern": "GPU KV cache size: ([\\d,]+) tokens",
+              "kind": "success",
+              "title": "KV cache: {1} tokens",
+              "text": "The total context that fits across all requests at once."
+            },
+            {
+              "pattern": "Maximum concurrency for ([\\d,]+) tokens per request: ([\\d.]+)x",
+              "kind": "insight",
+              "title": "{2} requests of {1} tokens fit at once",
+              "text": "Shorter requests fit more."
+            },
+            {
+              "pattern": "less than desired GPU memory utilization",
+              "kind": "error",
+              "title": "Not enough free GPU memory",
+              "text": "Something took GPU memory between the check and the start. Close GPU-hungry apps, or raise the headroom parameter, then start again."
+            },
+            {
+              "pattern": "(?i)CUDA out of memory|OutOfMemoryError",
+              "kind": "error",
+              "title": "Out of GPU memory",
+              "text": "The budget was too small. Lower the max model length, raise free memory by closing apps, then start again."
+            },
+            {
+              "pattern": "(?i)(larger than the available KV cache memory|No available memory for the cache blocks)",
+              "kind": "error",
+              "title": "No room for even one full request",
+              "text": "The KV cache can't hold one request of the max model length. Lower the max model length parameter, or free GPU memory."
+            },
+            {
+              "pattern": "(?i)IncompleteSnapshotError|We couldn't connect to|OfflineModeIsEnabled|Cannot find an appropriate cached snapshot",
+              "kind": "error",
+              "title": "Weights not in the cache",
+              "text": "This step runs offline. Run this lab's check step first: it downloads anything missing. Then start again."
+            },
+            {
+              "pattern": "Address already in use",
+              "kind": "error",
+              "title": "Port taken",
+              "text": "Another server is still running on this port: stop it (a running service step, or another lab's), then start again."
+            },
+            {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB says CUDA",
+              "kind": "info",
+              "title": "Free memory: {1} MiB, or {2}",
+              "text": "Two readings of the same card. Under WSL they can differ by a few hundred MiB, more while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
+            },
+            {
+              "pattern": "kv per token: (\\d+) layers x (\\d+) KV heads x (\\d+) dims x 2 \\(K and V\\) x 2 bytes = ([\\d,]+) bytes \\(([\\d.]+) KiB\\)",
+              "kind": "insight",
+              "title": "KV cache: {5} KiB per token",
+              "text": "{1} layers × {2} KV heads × {3} numbers, for K and for V, 2 bytes each in BF16. Compare it with what vLLM's log says below: its KV cache memory divided by its tokens."
+            },
+            {
+              "pattern": "ttft ([\\d,]+) tokens: p50 ([\\d,.]+) ms .*?, ([\\d,]+) prompt tokens/s",
+              "kind": "info",
+              "once": false,
+              "title": "{1} tokens: {2} ms",
+              "text": "{3} prompt tokens a second. Watch the rate fall as prompts grow: each new token's attention looks at every token before it."
+            },
+            {
+              "pattern": "at ([\\d,]+) tokens the squared part, attention, is (\\d+)% of the TTFT",
+              "kind": "insight",
+              "title": "Attention: {2}% of a {1}-token prefill",
+              "text": "TTFT = a + b × L + c × L². The b part is the weights' work, the same for every token. The c part is attention, which grows with the square of the prompt: at short lengths you can't see it, at long ones it bends the line."
+            },
+            {
+              "pattern": "a straight line through 512-4,096 tokens predicts ([\\d,]+) ms at ([\\d,]+); measured ([\\d,]+) ms",
+              "kind": "insight",
+              "title": "Predicted {1} ms, measured {3}",
+              "text": "Extrapolating from short prompts underestimates a long one: the extra is attention."
+            },
+            {
+              "pattern": "itl with ([\\d,]+) tokens of context: ([\\d.]+) ms",
+              "kind": "info",
+              "once": false,
+              "title": "{1} tokens of context: {2} ms a token",
+              "text": "Every decode step reads all the weights and the whole KV cache of the request so far."
+            },
+            {
+              "pattern": "reading ([\\d,]+) tokens of KV cache \\(([\\d.]+) GB\\) at ([\\d.]+) GB/s takes ([\\d.]+) ms a step; measured \\+([\\d.]+) ms",
+              "kind": "insight",
+              "title": "The KV cache: +{5} ms a step",
+              "text": "{2} GB of KV cache at {3} GB/s is {4} ms per step if read at full speed. The measured extra is what a long context costs every later token."
+            },
+            {
+              "pattern": "its longest pause was ([\\d,]+) ms, (\\d+) slow steps, ([\\d,]+) ms lost; the long prompt's TTFT ([\\d,]+) ms",
+              "kind": "insight",
+              "once": false,
+              "title": "The other user: a {1} ms pause",
+              "text": "Its tokens normally come every few ms. While the long prompt was prefilled it waited: {2} slow steps, {3} ms lost in all. The long prompt's own first token took {4} ms."
+            },
+            {
+              "pattern": "error: (.*)",
+              "kind": "error",
+              "title": "The client stopped",
+              "text": "{1}"
+            }
+          ]
+        },
+        {
+          "id": "chunk512",
+          "title": "Smaller chunks: 512 tokens a step",
+          "kind": "local",
+          "group": "gpu",
+          "explain": "Starts vLLM with a 512-token step budget, then measures TTFT and the stall again.",
+          "watch": "A shorter longest pause than step 2's, and a later first token for the long prompt.",
+          "after": "512-token chunks cut the longest pause to 92 ms (from 328 with 2,048 and 1,765 with none), spread over 30 slow steps; the total lost was again about 1.76 s. The long prompt paid for it: 2,034 ms alone, 14% more than in one piece. 30 steps read the 3.4 GB of weights 30 times, about 0.23 s at 448 GB/s, close to the 244 ms it lost. That's the dial: smaller chunks protect the users already decoding (their worst ITL), bigger chunks get new prompts their first token sooner.",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log --max-num-batched-tokens 512 >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab11/longctx.py --port {{port}} --model {{model}} --long {{long}} --bandwidth {{bandwidth}} --parts kv,ttft,stall --out {{run_dir}} | tee -a {{run_dir}}/longctx.txt",
+          "annotations": {
+            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. In WSL it can be several hundred MiB below nvidia-smi's, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
+            "-c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)'": "python -c runs this one line: mem_get_info() returns (free, total) in bytes, and >> 20 divides by 2²⁰ to get MiB.",
+            "2>/dev/null)": "Hide PyTorch's warnings. If PyTorch can't load, CUDA stays empty and nvidia-smi's number is used.",
+            "\"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"": "Show both readings, so you see when they differ.",
+            "FREE=$(awk": "Keep the smaller reading: ask vLLM for more than CUDA sees and it refuses to start.",
+            "s=$FREE": "awk's s: nvidia-smi's free memory.",
+            "c=\"${CUDA:-0}\"": "awk's c: CUDA's free memory. ${CUDA:-0} is 0 when CUDA couldn't be read.",
+            "'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')": "c when CUDA's reading is a whole number (~ /^[0-9]+$/), above 0 and smaller than s; otherwise s. + 0 makes awk compare numbers, not text.",
+            "--query-gpu": "Ask nvidia-smi for specific fields: free memory, then total memory.",
+            "--format": "csv,noheader,nounits: just the number in MiB, no header and no unit.",
+            "FREE=$(nvidia-smi": "$( ) runs a command and captures its output: FREE becomes the free memory in MiB.",
+            "TOTAL=$(nvidia-smi": "The card's total memory in MiB.",
+            "UTIL=$(awk": "Bash can't do decimals, so awk computes the fraction.",
+            "-v": "awk: set a variable before its program runs.",
+            "f=$FREE": "awk's f: the free memory, the smaller of the two readings.",
+            "t=$TOTAL": "awk's t: the total memory.",
+            "h={{headroom}}": "awk's h: the headroom parameter, in MiB.",
+            "\"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\"": "Print the budget, so you see it, and start the server log with it: the report reads it back from there.",
+            "'BEGIN { printf \"%.2f\", (f - h) / t }')": "(free − headroom) ÷ total, to two decimals: the fraction of the whole card vLLM may use.",
+            "HF_HUB_OFFLINE=1": "Don't contact Hugging Face: the weights are already in your cache (by Lab 2, or by this lab's check step). Without it vLLM checks the Hub at every start, and one stalled request can hang the start for minutes.",
+            "VLLM_NO_USAGE_STATS=1": "vLLM reports anonymous usage statistics by default. This turns that off.",
+            "DO_NOT_TRACK=1": "The common opt-out, which vLLM also honours.",
+            "HF_HUB_DISABLE_TELEMETRY=1": "Hugging Face's client sends no telemetry either.",
+            "~/.venvs/vllm/bin/vllm": "The vllm command from Lab 2's venv.",
+            "serve": "Start the OpenAI-compatible HTTP server: /v1/chat/completions, plus /health and /metrics.",
+            "--gpu-memory-utilization $UTIL": "The fraction of the whole card's memory vLLM may use, for everything. vLLM refuses to start if that much isn't free.",
+            "{{run_dir}}/server.log": "The server's log, saved with this run: the report reads numbers back from it.",
+            "--disable-uvicorn-access-log": "Don't log every HTTP request. AIPerf polls /metrics during a benchmark, and each poll would add a line.",
+            "--port {{port}}": "The server this step started.",
+            ">>": "Append the server's output to the log, after the budget line.",
+            "SRV=$!": "$! is the process id of the server just started in the background; keep it to stop the server later.",
+            "'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true'": "When the step ends, however it ends, stop the server and wait until it has exited, so its GPU memory is free again.",
+            "EXIT": "Run the trap when the script exits.",
+            "until": "Repeat the loop body until the condition (here: the health check) succeeds.",
+            "-sf http://127.0.0.1:{{port}}/health": "vLLM answers /health with 200 once it's serving. -s is silent, -f turns any other answer into a failure.",
+            "-0 $SRV": "kill -0 sends no signal, it only checks the process still exists. If the server died, show the end of its log and stop.",
+            "-25": "tail -25: the last 25 lines of the log, where the error is.",
+            "-E": "grep -E: extended regular expressions, so | means 'or'.",
+            "-c1-160": "cut -c1-160: the first 160 characters of each line.",
+            "1": "exit 1: end the step as failed.",
+            "2": "sleep 2: wait two seconds between health checks.",
+            "python3": "Ubuntu's own Python: the script needs only its standard library.",
+            "tools/lab11/longctx.py": "This lab's client. Its prompts are random token ids, so each one's length is exact and none shares a first block with another: the prefix cache never helps, and every prompt is prefilled from scratch.",
+            "--model {{model}}": "The model the server loaded: requests name it.",
+            "--long {{long}}": "The long prompt, in tokens. It must fit under the max model length with room for the answer.",
+            "--bandwidth {{bandwidth}}": "Your card's peak memory bandwidth: the script divides the KV cache a step reads by it.",
+            "--parts kv,ttft,stall": "The measurements chunking changes: TTFT against prompt length and the stall another user feels (decode doesn't change).",
+            "--out {{run_dir}}": "Save longctx.json, every timing, in this run's folder.",
+            "-a {{run_dir}}/longctx.txt": "tee -a: show the lines and append them to longctx.txt in the run's folder, where the report reads them.",
+            "--max-num-batched-tokens 512": "A smaller token budget per step: long prompts go in 512-token chunks instead of vLLM's default 2,048 on this card."
+          },
+          "bubbles": [
+            {
+              "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
+              "kind": "info",
+              "title": "Budget: {3} of the GPU",
+              "text": "{1} MiB were free (the smaller reading), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+            },
+            {
+              "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
+              "kind": "insight",
+              "title": "Weights: {1} GiB",
+              "text": "Loaded in {2} s. Everything left in the budget after the weights and working memory becomes KV cache."
+            },
+            {
+              "pattern": "GPU KV cache size: ([\\d,]+) tokens",
+              "kind": "success",
+              "title": "KV cache: {1} tokens",
+              "text": "The total context that fits across all requests at once."
+            },
+            {
+              "pattern": "Maximum concurrency for ([\\d,]+) tokens per request: ([\\d.]+)x",
+              "kind": "insight",
+              "title": "{2} requests of {1} tokens fit at once",
+              "text": "Shorter requests fit more."
+            },
+            {
+              "pattern": "less than desired GPU memory utilization",
+              "kind": "error",
+              "title": "Not enough free GPU memory",
+              "text": "Something took GPU memory between the check and the start. Close GPU-hungry apps, or raise the headroom parameter, then start again."
+            },
+            {
+              "pattern": "(?i)CUDA out of memory|OutOfMemoryError",
+              "kind": "error",
+              "title": "Out of GPU memory",
+              "text": "The budget was too small. Lower the max model length, raise free memory by closing apps, then start again."
+            },
+            {
+              "pattern": "(?i)(larger than the available KV cache memory|No available memory for the cache blocks)",
+              "kind": "error",
+              "title": "No room for even one full request",
+              "text": "The KV cache can't hold one request of the max model length. Lower the max model length parameter, or free GPU memory."
+            },
+            {
+              "pattern": "(?i)IncompleteSnapshotError|We couldn't connect to|OfflineModeIsEnabled|Cannot find an appropriate cached snapshot",
+              "kind": "error",
+              "title": "Weights not in the cache",
+              "text": "This step runs offline. Run this lab's check step first: it downloads anything missing. Then start again."
+            },
+            {
+              "pattern": "Address already in use",
+              "kind": "error",
+              "title": "Port taken",
+              "text": "Another server is still running on this port: stop it (a running service step, or another lab's), then start again."
+            },
+            {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB says CUDA",
+              "kind": "info",
+              "title": "Free memory: {1} MiB, or {2}",
+              "text": "Two readings of the same card. Under WSL they can differ by a few hundred MiB, more while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
+            },
+            {
+              "pattern": "kv per token: (\\d+) layers x (\\d+) KV heads x (\\d+) dims x 2 \\(K and V\\) x 2 bytes = ([\\d,]+) bytes \\(([\\d.]+) KiB\\)",
+              "kind": "insight",
+              "title": "KV cache: {5} KiB per token",
+              "text": "{1} layers × {2} KV heads × {3} numbers, for K and for V, 2 bytes each in BF16. Compare it with what vLLM's log says below: its KV cache memory divided by its tokens."
+            },
+            {
+              "pattern": "ttft ([\\d,]+) tokens: p50 ([\\d,.]+) ms .*?, ([\\d,]+) prompt tokens/s",
+              "kind": "info",
+              "once": false,
+              "title": "{1} tokens: {2} ms",
+              "text": "{3} prompt tokens a second. Watch the rate fall as prompts grow: each new token's attention looks at every token before it."
+            },
+            {
+              "pattern": "at ([\\d,]+) tokens the squared part, attention, is (\\d+)% of the TTFT",
+              "kind": "insight",
+              "title": "Attention: {2}% of a {1}-token prefill",
+              "text": "TTFT = a + b × L + c × L². The b part is the weights' work, the same for every token. The c part is attention, which grows with the square of the prompt: at short lengths you can't see it, at long ones it bends the line."
+            },
+            {
+              "pattern": "a straight line through 512-4,096 tokens predicts ([\\d,]+) ms at ([\\d,]+); measured ([\\d,]+) ms",
+              "kind": "insight",
+              "title": "Predicted {1} ms, measured {3}",
+              "text": "Extrapolating from short prompts underestimates a long one: the extra is attention."
+            },
+            {
+              "pattern": "itl with ([\\d,]+) tokens of context: ([\\d.]+) ms",
+              "kind": "info",
+              "once": false,
+              "title": "{1} tokens of context: {2} ms a token",
+              "text": "Every decode step reads all the weights and the whole KV cache of the request so far."
+            },
+            {
+              "pattern": "reading ([\\d,]+) tokens of KV cache \\(([\\d.]+) GB\\) at ([\\d.]+) GB/s takes ([\\d.]+) ms a step; measured \\+([\\d.]+) ms",
+              "kind": "insight",
+              "title": "The KV cache: +{5} ms a step",
+              "text": "{2} GB of KV cache at {3} GB/s is {4} ms per step if read at full speed. The measured extra is what a long context costs every later token."
+            },
+            {
+              "pattern": "its longest pause was ([\\d,]+) ms, (\\d+) slow steps, ([\\d,]+) ms lost; the long prompt's TTFT ([\\d,]+) ms",
+              "kind": "insight",
+              "once": false,
+              "title": "The other user: a {1} ms pause",
+              "text": "Its tokens normally come every few ms. While the long prompt was prefilled it waited: {2} slow steps, {3} ms lost in all. The long prompt's own first token took {4} ms."
+            },
+            {
+              "pattern": "error: (.*)",
+              "kind": "error",
+              "title": "The client stopped",
+              "text": "{1}"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Optional: a smaller model, the same KV cache",
+      "intro": "Qwen3-0.6B has a third of the weights and exactly the same layers, KV heads and head size.",
+      "steps": [
+        {
+          "id": "small",
+          "title": "Qwen3-0.6B: the same KV cache per token",
+          "kind": "local",
+          "group": "gpu",
+          "explain": "Repeats step 2 with the smaller model.",
+          "watch": "The same KV cache per token as the 1.7B, a bigger KV cache in tokens, and ITL that grows faster with the context.",
+          "after": "Qwen3-0.6B needed exactly the same 112 KiB per token: the KV cache depends on layers, KV heads and head size, not on parameters, and those are the same. With 2.1 GiB less weights, its KV cache held 43,648 tokens: 2.66 requests of 16,384 against 1.46. Its ITL more than doubled with a long context, 3.9 to 8.3 ms: the same +4.3 ms of KV reads as the 1.7B, on a step less than half as long. And attention was 59% of its 15,000-token TTFT: the squared term was about the same as the 1.7B's (3.1 ms per (1,000 tokens)² against 3.1 to 3.6), because attention's work depends on the same layers and heads. Only the weights' part shrank.",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model_small}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab11/longctx.py --port {{port}} --model {{model_small}} --long {{long}} --bandwidth {{bandwidth}} --parts kv,ttft,decode,stall --out {{run_dir}} | tee -a {{run_dir}}/longctx.txt",
+          "annotations": {
+            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. In WSL it can be several hundred MiB below nvidia-smi's, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
+            "-c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)'": "python -c runs this one line: mem_get_info() returns (free, total) in bytes, and >> 20 divides by 2²⁰ to get MiB.",
+            "2>/dev/null)": "Hide PyTorch's warnings. If PyTorch can't load, CUDA stays empty and nvidia-smi's number is used.",
+            "\"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"": "Show both readings, so you see when they differ.",
+            "FREE=$(awk": "Keep the smaller reading: ask vLLM for more than CUDA sees and it refuses to start.",
+            "s=$FREE": "awk's s: nvidia-smi's free memory.",
+            "c=\"${CUDA:-0}\"": "awk's c: CUDA's free memory. ${CUDA:-0} is 0 when CUDA couldn't be read.",
+            "'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')": "c when CUDA's reading is a whole number (~ /^[0-9]+$/), above 0 and smaller than s; otherwise s. + 0 makes awk compare numbers, not text.",
+            "--query-gpu": "Ask nvidia-smi for specific fields: free memory, then total memory.",
+            "--format": "csv,noheader,nounits: just the number in MiB, no header and no unit.",
+            "FREE=$(nvidia-smi": "$( ) runs a command and captures its output: FREE becomes the free memory in MiB.",
+            "TOTAL=$(nvidia-smi": "The card's total memory in MiB.",
+            "UTIL=$(awk": "Bash can't do decimals, so awk computes the fraction.",
+            "-v": "awk: set a variable before its program runs.",
+            "f=$FREE": "awk's f: the free memory, the smaller of the two readings.",
+            "t=$TOTAL": "awk's t: the total memory.",
+            "h={{headroom}}": "awk's h: the headroom parameter, in MiB.",
+            "\"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\"": "Print the budget, so you see it, and start the server log with it: the report reads it back from there.",
+            "'BEGIN { printf \"%.2f\", (f - h) / t }')": "(free − headroom) ÷ total, to two decimals: the fraction of the whole card vLLM may use.",
+            "HF_HUB_OFFLINE=1": "Don't contact Hugging Face: the weights are already in your cache (by Lab 2, or by this lab's check step). Without it vLLM checks the Hub at every start, and one stalled request can hang the start for minutes.",
+            "VLLM_NO_USAGE_STATS=1": "vLLM reports anonymous usage statistics by default. This turns that off.",
+            "DO_NOT_TRACK=1": "The common opt-out, which vLLM also honours.",
+            "HF_HUB_DISABLE_TELEMETRY=1": "Hugging Face's client sends no telemetry either.",
+            "~/.venvs/vllm/bin/vllm": "The vllm command from Lab 2's venv.",
+            "serve": "Start the OpenAI-compatible HTTP server: /v1/chat/completions, plus /health and /metrics.",
+            "--gpu-memory-utilization $UTIL": "The fraction of the whole card's memory vLLM may use, for everything. vLLM refuses to start if that much isn't free.",
+            "{{run_dir}}/server.log": "The server's log, saved with this run: the report reads numbers back from it.",
+            "--disable-uvicorn-access-log": "Don't log every HTTP request. AIPerf polls /metrics during a benchmark, and each poll would add a line.",
+            "--port {{port}}": "The server this step started.",
+            ">>": "Append the server's output to the log, after the budget line.",
+            "SRV=$!": "$! is the process id of the server just started in the background; keep it to stop the server later.",
+            "'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true'": "When the step ends, however it ends, stop the server and wait until it has exited, so its GPU memory is free again.",
+            "EXIT": "Run the trap when the script exits.",
+            "until": "Repeat the loop body until the condition (here: the health check) succeeds.",
+            "-sf http://127.0.0.1:{{port}}/health": "vLLM answers /health with 200 once it's serving. -s is silent, -f turns any other answer into a failure.",
+            "-0 $SRV": "kill -0 sends no signal, it only checks the process still exists. If the server died, show the end of its log and stop.",
+            "-25": "tail -25: the last 25 lines of the log, where the error is.",
+            "-E": "grep -E: extended regular expressions, so | means 'or'.",
+            "-c1-160": "cut -c1-160: the first 160 characters of each line.",
+            "1": "exit 1: end the step as failed.",
+            "2": "sleep 2: wait two seconds between health checks.",
+            "python3": "Ubuntu's own Python: the script needs only its standard library.",
+            "tools/lab11/longctx.py": "This lab's client. Its prompts are random token ids, so each one's length is exact and none shares a first block with another: the prefix cache never helps, and every prompt is prefilled from scratch.",
+            "--model {{model_small}}": "The smaller model this server loaded: requests name it.",
+            "--long {{long}}": "The long prompt, in tokens. It must fit under the max model length with room for the answer.",
+            "--bandwidth {{bandwidth}}": "Your card's peak memory bandwidth: the script divides the KV cache a step reads by it.",
+            "--parts kv,ttft,decode,stall": "All four measurements: the KV cache per token, TTFT against prompt length, ITL against context length, and the stall another user feels.",
+            "--out {{run_dir}}": "Save longctx.json, every timing, in this run's folder.",
+            "-a {{run_dir}}/longctx.txt": "tee -a: show the lines and append them to longctx.txt in the run's folder, where the report reads them."
+          },
+          "bubbles": [
+            {
+              "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
+              "kind": "info",
+              "title": "Budget: {3} of the GPU",
+              "text": "{1} MiB were free (the smaller reading), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+            },
+            {
+              "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
+              "kind": "insight",
+              "title": "Weights: {1} GiB",
+              "text": "Loaded in {2} s. Everything left in the budget after the weights and working memory becomes KV cache."
+            },
+            {
+              "pattern": "GPU KV cache size: ([\\d,]+) tokens",
+              "kind": "success",
+              "title": "KV cache: {1} tokens",
+              "text": "The total context that fits across all requests at once."
+            },
+            {
+              "pattern": "Maximum concurrency for ([\\d,]+) tokens per request: ([\\d.]+)x",
+              "kind": "insight",
+              "title": "{2} requests of {1} tokens fit at once",
+              "text": "Shorter requests fit more."
+            },
+            {
+              "pattern": "less than desired GPU memory utilization",
+              "kind": "error",
+              "title": "Not enough free GPU memory",
+              "text": "Something took GPU memory between the check and the start. Close GPU-hungry apps, or raise the headroom parameter, then start again."
+            },
+            {
+              "pattern": "(?i)CUDA out of memory|OutOfMemoryError",
+              "kind": "error",
+              "title": "Out of GPU memory",
+              "text": "The budget was too small. Lower the max model length, raise free memory by closing apps, then start again."
+            },
+            {
+              "pattern": "(?i)(larger than the available KV cache memory|No available memory for the cache blocks)",
+              "kind": "error",
+              "title": "No room for even one full request",
+              "text": "The KV cache can't hold one request of the max model length. Lower the max model length parameter, or free GPU memory."
+            },
+            {
+              "pattern": "(?i)IncompleteSnapshotError|We couldn't connect to|OfflineModeIsEnabled|Cannot find an appropriate cached snapshot",
+              "kind": "error",
+              "title": "Weights not in the cache",
+              "text": "This step runs offline. Run this lab's check step first: it downloads anything missing. Then start again."
+            },
+            {
+              "pattern": "Address already in use",
+              "kind": "error",
+              "title": "Port taken",
+              "text": "Another server is still running on this port: stop it (a running service step, or another lab's), then start again."
+            },
+            {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB says CUDA",
+              "kind": "info",
+              "title": "Free memory: {1} MiB, or {2}",
+              "text": "Two readings of the same card. Under WSL they can differ by a few hundred MiB, more while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
+            },
+            {
+              "pattern": "kv per token: (\\d+) layers x (\\d+) KV heads x (\\d+) dims x 2 \\(K and V\\) x 2 bytes = ([\\d,]+) bytes \\(([\\d.]+) KiB\\)",
+              "kind": "insight",
+              "title": "KV cache: {5} KiB per token",
+              "text": "{1} layers × {2} KV heads × {3} numbers, for K and for V, 2 bytes each in BF16. Compare it with what vLLM's log says below: its KV cache memory divided by its tokens."
+            },
+            {
+              "pattern": "ttft ([\\d,]+) tokens: p50 ([\\d,.]+) ms .*?, ([\\d,]+) prompt tokens/s",
+              "kind": "info",
+              "once": false,
+              "title": "{1} tokens: {2} ms",
+              "text": "{3} prompt tokens a second. Watch the rate fall as prompts grow: each new token's attention looks at every token before it."
+            },
+            {
+              "pattern": "at ([\\d,]+) tokens the squared part, attention, is (\\d+)% of the TTFT",
+              "kind": "insight",
+              "title": "Attention: {2}% of a {1}-token prefill",
+              "text": "TTFT = a + b × L + c × L². The b part is the weights' work, the same for every token. The c part is attention, which grows with the square of the prompt: at short lengths you can't see it, at long ones it bends the line."
+            },
+            {
+              "pattern": "a straight line through 512-4,096 tokens predicts ([\\d,]+) ms at ([\\d,]+); measured ([\\d,]+) ms",
+              "kind": "insight",
+              "title": "Predicted {1} ms, measured {3}",
+              "text": "Extrapolating from short prompts underestimates a long one: the extra is attention."
+            },
+            {
+              "pattern": "itl with ([\\d,]+) tokens of context: ([\\d.]+) ms",
+              "kind": "info",
+              "once": false,
+              "title": "{1} tokens of context: {2} ms a token",
+              "text": "Every decode step reads all the weights and the whole KV cache of the request so far."
+            },
+            {
+              "pattern": "reading ([\\d,]+) tokens of KV cache \\(([\\d.]+) GB\\) at ([\\d.]+) GB/s takes ([\\d.]+) ms a step; measured \\+([\\d.]+) ms",
+              "kind": "insight",
+              "title": "The KV cache: +{5} ms a step",
+              "text": "{2} GB of KV cache at {3} GB/s is {4} ms per step if read at full speed. The measured extra is what a long context costs every later token."
+            },
+            {
+              "pattern": "its longest pause was ([\\d,]+) ms, (\\d+) slow steps, ([\\d,]+) ms lost; the long prompt's TTFT ([\\d,]+) ms",
+              "kind": "insight",
+              "once": false,
+              "title": "The other user: a {1} ms pause",
+              "text": "Its tokens normally come every few ms. While the long prompt was prefilled it waited: {2} slow steps, {3} ms lost in all. The long prompt's own first token took {4} ms."
+            },
+            {
+              "pattern": "error: (.*)",
+              "kind": "error",
+              "title": "The client stopped",
+              "text": "{1}"
+            }
+          ],
+          "optional": true
+        }
+      ]
+    }
+  ],
+  "predictions": [
+    {
+      "id": "kv_kib",
+      "step": "chunked",
+      "label": "KV cache per token, Qwen3-1.7B (KiB)",
+      "metric": "file:longctx.txt:result kv: ([\\d.]+) KiB",
+      "unit": "KiB",
+      "hint": "28 layers, each with 8 KV heads of 128 numbers, for K and for V, 2 bytes each"
+    },
+    {
+      "id": "ttft_long",
+      "step": "chunked",
+      "label": "TTFT of a 15,000-token prompt (ms)",
+      "metric": "file:longctx.txt:result ttft \\d+: ([\\d.]+) ms",
+      "unit": "ms",
+      "hint": "About 12,000 prompt tokens a second for short prompts on this card, and attention grows with the square of the length"
+    },
+    {
+      "id": "itl_long",
+      "step": "chunked",
+      "label": "ITL with 15,000 tokens of context (ms)",
+      "metric": "file:longctx.txt:result itl: .*long ([\\d.]+) ms",
+      "unit": "ms",
+      "hint": "About 9.5 ms with a short prompt, plus 1.72 GB of KV cache read at 448 GB/s at every step"
+    },
+    {
+      "id": "gap_whole",
+      "step": "whole",
+      "label": "The other user's longest pause, chunking off (ms)",
+      "metric": "file:longctx.txt:result stall: .*max gap (\\d+) ms",
+      "unit": "ms",
+      "hint": "The whole 15,000-token prefill in one step, while the other user's next token waits"
+    }
+  ],
+  "values": {
+    "kvk": {
+      "step": "chunked",
+      "metric": "file:longctx.txt:result kv: ([\\d.]+) KiB"
+    },
+    "kvgb": {
+      "step": "chunked",
+      "metric": "file:longctx.txt:result kv: .* ([\\d.]+) GB at"
+    },
+    "gib_kib": {
+      "const": 1048576
+    },
+    "kvgib": {
+      "step": "chunked",
+      "metric": "file:server.log:Available KV cache memory: ([\\d.]+) GiB"
+    },
+    "kvtok": {
+      "step": "chunked",
+      "metric": "file:server.log:GPU KV cache size: ([\\d,]+) tokens"
+    },
+    "kvkib": {
+      "op": "mul",
+      "a": "kvgib",
+      "b": "gib_kib"
+    },
+    "kvmeas": {
+      "op": "ratio",
+      "a": "kvkib",
+      "b": "kvtok"
+    },
+    "conc": {
+      "step": "chunked",
+      "metric": "file:server.log:Maximum concurrency for [\\d,]+ tokens per request: ([\\d.]+)x"
+    },
+    "t512": {
+      "step": "chunked",
+      "metric": "file:longctx.txt:result ttft 512: ([\\d.]+) ms"
+    },
+    "tlong": {
+      "step": "chunked",
+      "metric": "file:longctx.txt:result ttft \\d+: ([\\d.]+) ms"
+    },
+    "att": {
+      "step": "chunked",
+      "metric": "file:longctx.txt:result fit: .*attention (\\d+)%"
+    },
+    "line": {
+      "step": "chunked",
+      "metric": "file:longctx.txt:result fit: .*line (\\d+) ms"
+    },
+    "itls": {
+      "step": "chunked",
+      "metric": "file:longctx.txt:result itl: short ([\\d.]+) ms"
+    },
+    "itll": {
+      "step": "chunked",
+      "metric": "file:longctx.txt:result itl: .*long ([\\d.]+) ms"
+    },
+    "plus": {
+      "step": "chunked",
+      "metric": "file:longctx.txt:result itl: .*plus ([\\d.]+) ms"
+    },
+    "read": {
+      "step": "chunked",
+      "metric": "file:longctx.txt:result itl: .*read ([\\d.]+) ms"
+    },
+    "gapc": {
+      "step": "chunked",
+      "metric": "file:longctx.txt:result stall: .*max gap (\\d+) ms"
+    },
+    "lostc": {
+      "step": "chunked",
+      "metric": "file:longctx.txt:result stall: .*extra (\\d+) ms"
+    },
+    "gapw": {
+      "step": "whole",
+      "metric": "file:longctx.txt:result stall: .*max gap (\\d+) ms"
+    },
+    "tlongw": {
+      "step": "whole",
+      "metric": "file:longctx.txt:result ttft \\d+: ([\\d.]+) ms"
+    },
+    "gap5": {
+      "step": "chunk512",
+      "metric": "file:longctx.txt:result stall: .*max gap (\\d+) ms"
+    },
+    "tlong5": {
+      "step": "chunk512",
+      "metric": "file:longctx.txt:result ttft \\d+: ([\\d.]+) ms"
+    },
+    "tcost5": {
+      "op": "pct",
+      "a": "tlong5",
+      "b": "tlongw"
+    },
+    "kvtoks": {
+      "step": "small",
+      "metric": "file:server.log:GPU KV cache size: ([\\d,]+) tokens"
+    },
+    "itlss": {
+      "step": "small",
+      "metric": "file:longctx.txt:result itl: short ([\\d.]+) ms"
+    },
+    "itlls": {
+      "step": "small",
+      "metric": "file:longctx.txt:result itl: .*long ([\\d.]+) ms"
+    }
+  },
+  "report": [
+    {
+      "type": "tiles",
+      "title": "A long prompt, three costs",
+      "sub": "Qwen3-1.7B with vLLM's defaults: chunks of 2,048 tokens on this card. The long prompt is {{long}} tokens.",
+      "tiles": [
+        {
+          "label": "TTFT, the long prompt",
+          "value": "tlong",
+          "fmt": "#,0",
+          "unit": "ms",
+          "sub": "{=t512:0} ms at 512 tokens; a straight line through the short prompts predicts {=line:#,0} ms"
+        },
+        {
+          "label": "ITL with it as context",
+          "value": "itll",
+          "fmt": "0.0",
+          "unit": "ms",
+          "sub": "{=itls:0.0} ms with a short prompt: +{=plus:0.0} ms, where reading its KV cache takes {=read:0.0} ms"
+        },
+        {
+          "label": "Another user's longest pause",
+          "value": "gapc",
+          "fmt": "#,0",
+          "unit": "ms",
+          "sub": "{=lostc:#,0} ms lost in all while the long prompt was prefilled"
+        },
+        {
+          "label": "KV cache per token",
+          "value": "kvmeas",
+          "fmt": "0.0",
+          "unit": "KiB",
+          "sub": "from vLLM's log; the config predicts {=kvk:0.0} KiB. {=conc:0.00} requests of {{max_len}} tokens fit at once"
+        }
+      ]
+    },
+    {
+      "type": "compare",
+      "title": "TTFT against prompt length",
+      "sub": "One user, the median of three tries, vLLM's default chunks. Twice the tokens takes more than twice the time once attention shows.",
+      "rows": [
+        {
+          "label": "512 tokens",
+          "step": "chunked",
+          "key": "512"
+        },
+        {
+          "label": "1,024 tokens",
+          "step": "chunked",
+          "key": "1024"
+        },
+        {
+          "label": "2,048 tokens",
+          "step": "chunked",
+          "key": "2048"
+        },
+        {
+          "label": "4,096 tokens",
+          "step": "chunked",
+          "key": "4096"
+        },
+        {
+          "label": "8,192 tokens",
+          "step": "chunked",
+          "key": "8192"
+        },
+        {
+          "label": "{{long}} tokens",
+          "step": "chunked",
+          "key": "{{long}}"
+        }
+      ],
+      "cols": [
+        {
+          "label": "TTFT",
+          "metric": "file:longctx.txt:result ttft {key}: ([\\d.]+) ms",
+          "unit": "ms",
+          "fmt": "#,0"
+        }
+      ],
+      "bar": {
+        "label": "TTFT (ms)",
+        "metric": "file:longctx.txt:result ttft {key}: ([\\d.]+) ms",
+        "unit": "ms",
+        "fmt": "#,0"
+      }
+    },
+    {
+      "type": "compare",
+      "title": "Chunked prefill: what the other user felt",
+      "sub": "One user decoding while a second sends the long prompt, the median of three tries. Slow steps took over three times the usual ITL.",
+      "rows": [
+        {
+          "label": "No chunking",
+          "step": "whole"
+        },
+        {
+          "label": "2,048-token chunks (vLLM's default here)",
+          "step": "chunked"
+        },
+        {
+          "label": "512-token chunks",
+          "step": "chunk512"
+        },
+        {
+          "label": "Qwen3-0.6B, 2,048-token chunks",
+          "step": "small"
+        }
+      ],
+      "cols": [
+        {
+          "label": "Longest pause",
+          "metric": "file:longctx.txt:result stall: .*max gap (\\d+) ms",
+          "unit": "ms",
+          "fmt": "#,0"
+        },
+        {
+          "label": "Slow steps",
+          "metric": "file:longctx.txt:result stall: .*slow steps (\\d+)",
+          "fmt": "0"
+        },
+        {
+          "label": "Time lost",
+          "metric": "file:longctx.txt:result stall: .*extra (\\d+) ms",
+          "unit": "ms",
+          "fmt": "#,0"
+        },
+        {
+          "label": "Long prompt's TTFT",
+          "metric": "file:longctx.txt:result ttft \\d+: ([\\d.]+) ms",
+          "unit": "ms",
+          "fmt": "#,0"
+        },
+        {
+          "label": "KV cache",
+          "metric": "file:server.log:GPU KV cache size: ([\\d,]+) tokens",
+          "unit": "tokens",
+          "fmt": "#,0"
+        }
+      ],
+      "bar": {
+        "label": "The other user's longest pause (ms)",
+        "metric": "file:longctx.txt:result stall: .*max gap (\\d+) ms",
+        "unit": "ms",
+        "fmt": "#,0"
+      }
+    },
+    {
+      "type": "text",
+      "title": "Why the line bends",
+      "text": "[[Prefill]] does two kinds of work. Multiplying every prompt token through the weights costs the same for each token, so it grows with the prompt: the b part of the fit. [[Attention]] compares each token with every token before it, so it grows with the square of the prompt: the c part. Short prompts hide it; at {{long}} tokens it was {=att:0}% of the TTFT. The 0.6B model, with a third of the weights but the same layers and heads, had about the same c: attention's work doesn't depend on the weights."
+    }
+  ],
+  "say": "\"On my {=gpu}, Qwen3-1.7B took {=tlong:#,0} ms to the first token of a {{long}}-token prompt, against {=t512:0} ms for 512 tokens; attention was {=att:0}% of it. Every later token cost {=plus:0.0} ms more than with a short prompt ({=itll:0.0} against {=itls:0.0} ms), about the time to read its {=kvgb:0.00} GB of KV cache at {=kvmeas:0} KiB per token. While it was prefilled, another user's longest pause was {=gapw:#,0} ms with chunking off, {=gapc:#,0} ms with vLLM's 2,048-token chunks and {=gap5:#,0} ms with 512-token chunks. The total wait stayed about {=lostc:#,0} ms: chunking spreads it, and costs the long prompt {=tcost5:0}% more TTFT at 512-token chunks.\"",
+  "cannotConclude": [
+    "How a bigger card or model behaves: a data-centre GPU prefills many times faster, so the same prompt stalls others for less, but a 70B model needs 320 KiB of KV cache per token (80 layers × 8 KV heads × 128 × 2 × 2 bytes).",
+    "Contexts longer than 15,000 tokens: Qwen3 accepts 40,960, but this card's KV cache holds about 24,000 tokens, so longer ones need a smaller model, an FP8 KV cache or a bigger card.",
+    "How well the model uses a long context: these prompts are random tokens, which time the work exactly and say nothing about the answers.",
+    "Several long prompts at once: one at a time here. vLLM prefills one long prompt at a time by default (--max-num-partial-prefills 1), so others queue behind it."
+  ]
+}
