@@ -128,6 +128,44 @@ public class ModelFactsTests
         Assert.DoesNotContain("{{", Following());
     }
 
+    /// <summary>Labs 3, 5, 10 and 11 quote the model in their parameters too: set a bigger model and every text that
+    /// quotes one gives its sizes, with none of the defaults' left.</summary>
+    [Theory]
+    [InlineData("lab3")]
+    [InlineData("lab5")]
+    [InlineData("lab10")]
+    [InlineData("lab11")]
+    public void The_other_labs_text_follows_the_model_you_set(string labId)
+    {
+        using var tmp = new TempRuns();
+        var lab = ContentLoader.LoadLabs().Single(l => l.Id == labId);
+        var ctx = new LabContext(lab, new AppState(new Glossary()));
+        var texts = new List<string>();
+        void Walk(JsonElement e)
+        {
+            if (e.ValueKind == JsonValueKind.String && Regex.IsMatch(e.GetString()!, @"\{\{model(_small)?\.\w+\}\}")) texts.Add(e.GetString()!);
+            else if (e.ValueKind == JsonValueKind.Object) foreach (var p in e.EnumerateObject()) Walk(p.Value);
+            else if (e.ValueKind == JsonValueKind.Array) foreach (var x in e.EnumerateArray()) Walk(x);
+        }
+        Walk(JsonDocument.Parse(JsonSerializer.Serialize(lab)).RootElement);
+        Assert.True(texts.Count >= 2, $"{labId}: only {texts.Count} texts quote the model");
+        bool hasSmall = lab.Params.Any(p => p.Id == "model_small");
+        bool kv = texts.Any(t => t.Contains(".kv_kib}}"));
+
+        string before = string.Join("\n", texts.Select(ctx.Prose));
+        if (kv) Assert.Contains("112 KiB", before);   // both defaults store 112 KiB of KV per token
+
+        ctx.SetParam("model", "Qwen/Qwen3-8B");
+        if (hasSmall) ctx.SetParam("model_small", "Qwen/Qwen3-4B");
+        string after = string.Join("\n", texts.Select(ctx.Prose));
+        Assert.Contains("8B", after);
+        if (kv) Assert.Contains("144 KiB", after);     // the 8B's and the 4B's: 36 layers × 8 KV heads × 128
+        foreach (var old in new[] { "0.6B", "1.7B", "1.2 GB", "1.1 GiB", "3.4 GB", "112 KiB", "28 layers" })
+            Assert.DoesNotContain(old, after);
+        Assert.DoesNotContain("{{", after);
+        Assert.DoesNotContain(" ? ", after);
+    }
+
     /// <summary>Clicking a chip shows its annotation or its parameter's help: every one, in every lab, reads with its
     /// values filled in, as the page shows it.</summary>
     [Fact]

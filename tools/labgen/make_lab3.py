@@ -54,11 +54,11 @@ lab = {
         "skips its [[prefill]] and only computes the new tokens. Here you measure what that buys in [[TTFT]] and throughput, "
         "then see its limit: the cache only helps while the prefixes you reuse fit in it.\n\n"
         "This lab was first written for a rented GPU and Llama 3.1 8B with a 6,000-token prefix. Here it runs on your RTX 3070 "
-        "with Qwen3-0.6B and a 4,000-token prefix: same mechanism, numbers sized for 8 GB. It reuses Lab 2's vLLM install."
+        "with Qwen3-0.6B (the default model) and a 4,000-token prefix: same mechanism, numbers sized for 8 GB. It reuses Lab 2's vLLM install."
     ),
     "rateLimitRpm": 0,
     "params": [
-        {"id": "model", "label": "Model", "default": "Qwen/Qwen3-0.6B", "help": "Lab 2's small model: its 1.2 GB of weights leave most of your budget for KV cache, which this lab needs for long prompts."},
+        {"id": "model", "label": "Model", "default": "Qwen/Qwen3-0.6B", "help": "{{model.params}} parameters: {{model.weights_gb}} GB of weights, and {{model.kv_kib}} KiB of KV cache per token. What the weights leave of your budget goes to the KV cache, which this lab needs for long prompts. The default is Lab 2's small model, already in your cache."},
         {"id": "port", "label": "Server port", "default": "8000", "help": "Where vLLM listens inside WSL."},
         {"id": "headroom", "label": "Headroom for Windows (MiB)", "default": "1024",
          "help": "GPU memory left free when vLLM starts. Twice Lab 2's: in testing, long prompts with only 512 MiB to spare ran into stalls of 20–30 seconds when Windows needed GPU memory at the same moment."},
@@ -69,7 +69,7 @@ lab = {
         {"id": "users", "label": "Users at once", "default": "4", "help": "Concurrency: requests in flight at the same time."},
         {"id": "requests", "label": "Requests per run", "default": "40", "help": "Measured requests per run, after the warm-up."},
         {"id": "pool", "label": "Different prefixes (step 4)", "default": "16",
-         "help": "Step 4 picks each request's prefix at random from this many. Pick about twice what fits in the KV cache (step 2's start-up log gives its size), or every prefix stays cached and step 4 shows nothing. On an 8 GB card, 16 × 4,000 = 64,000 prefix tokens is enough; a bigger card's plan raises it."},
+         "help": "Step 4 picks each request's prefix at random from this many. Pick about twice what fits in the KV cache (step 2's start-up log gives its size), or every prefix stays cached and step 4 shows nothing. On an 8 GB card with the default model, 16 × 4,000 = 64,000 prefix tokens is enough; a bigger card's plan raises it."},
     ],
     "sections": [
         {
@@ -102,7 +102,7 @@ lab = {
                     "kind": "service",
                     "group": "gpu",
                     "readyPattern": "Application startup complete",
-                    "explain": "The same start-up as Lab 2, with room for long prompts. Predict how many {{prefix}}-token prefixes fit in the KV cache it reports: KV tokens ÷ {{prefix}}.",
+                    "explain": "The same start-up as Lab 2, with room for long prompts. Predict how many {{prefix}}-token prefixes fit in the KV cache it reports: KV tokens ÷ {{prefix}}. The {{model.name}} stores {{model.kv_kib}} KiB per token, so each prefix takes {{prefix}} × {{model.kv_kib}} KiB.",
                     "watch": "KV cache size, then 'Application startup complete'. While the next steps run, vLLM prints a summary line every 10 seconds with its prefix cache hit rate.",
                     "after": "Leave it running for steps 3 and 4.",
                     "command": serve(M, "{{max_len}}"),

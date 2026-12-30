@@ -16,7 +16,7 @@
       "id": "model",
       "label": "Model",
       "default": "Qwen/Qwen3-0.6B",
-      "help": "Small enough for 8 GB: 1.1 GiB of BF16 weights. Lab 2 downloaded it."
+      "help": "{{model.params}} parameters, {{model.weights_gib}} GiB of weights. The default is Lab 2's small model: small enough for 8 GB, and already in your cache."
     },
     {
       "id": "bus_bits",
@@ -648,7 +648,7 @@
         "eng",
         "gpu"
       ],
-      "intro": "Now something that fits: a 0.6B model. First try the model-free NIM, which wraps vLLM around any Hugging Face model. If it refuses the card, run vLLM directly: it's the same engine NIM uses inside. Watch the log say how much memory is left for the [[KV cache]].",
+      "intro": "Now something that fits: the {{model.name}} model, {{model.weights_gb}} GB of weights. First try the model-free NIM, which wraps vLLM around any Hugging Face model. If it refuses the card, run vLLM directly: it's the same engine NIM uses inside. Watch the log say how much memory is left for the [[KV cache]].",
       "steps": [
         {
           "id": "nim",
@@ -783,7 +783,7 @@
           "kind": "service",
           "group": "gpu",
           "readyPattern": "Application startup complete",
-          "explain": "The fallback the original lab gives, with the budget computed from what's free now. Predict the KV cache: the budget minus 1.1 GiB of weights and the working memory, at 112 KiB per token.",
+          "explain": "The fallback the original lab gives, with the budget computed from what's free now. Predict the KV cache: the budget minus {{model.weights_gib}} GiB of weights and the working memory, at {{model.kv_kib}} KiB per token.",
           "watch": "The budget, the weights, the KV cache size, then 'Application startup complete'.",
           "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null || true)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log 2>&1 | tee -a {{run_dir}}/server.log",
           "annotations": {
@@ -1023,7 +1023,7 @@
           "readyPattern": "# gpu",
           "explain": "nvidia-smi dmon prints one line a second: SM (compute) and memory-controller utilisation, and framebuffer memory. Start it, then run the sweep while it's running.",
           "watch": "sm and mem rising with each sweep level.",
-          "after": "mem % is the share of time the memory controller was busy: at low concurrency decode is bandwidth-bound. Each step of a 0.6B model is only 3 to 4 ms, and about 1 ms of it is fixed cost (kernel launches, the scheduler, sampling), when the memory controller sits idle.",
+          "after": "mem % is the share of time the memory controller was busy: at low concurrency decode is bandwidth-bound. With the default 0.6B model, each step is only 3 to 4 ms on an RTX 3070, and about 1 ms of it is fixed cost (kernel launches, the scheduler, sampling), when the memory controller sits idle.",
           "command": "nvidia-smi dmon -s um",
           "annotations": {
             "nvidia-smi": "NVIDIA's tool.",
@@ -1222,7 +1222,7 @@
       "label": "ITL at 1 user (ms)",
       "metric": "sweep:at:1:inter_token_latency.p50",
       "unit": "ms",
-      "hint": "station 1's floor (weights ÷ your bandwidth; 2.7 ms on an RTX 3070), and expect more"
+      "hint": "station 1's floor ({{model.weights_gb}} GB ÷ your bandwidth; 2.7 ms for the default model on an RTX 3070), and expect more"
     },
     {
       "id": "kv",
@@ -1230,7 +1230,7 @@
       "label": "KV cache (tokens)",
       "metric": "log:kv_tokens",
       "unit": "tokens",
-      "hint": "budget − weights − working memory, ÷ 112 KiB"
+      "hint": "budget − {{model.weights_gib}} GiB weights − working memory, ÷ {{model.kv_kib}} KiB"
     },
     {
       "id": "knee",
@@ -1398,7 +1398,7 @@
   "say": "\"I tried NVIDIA's model-free NIM on my own workstation: {=nimres}. That check, before any download, is the first thing I'd do on a customer's GPU hosts. Then I benchmarked the engine inside it, vLLM, with AIPerf. The curve: ITL {=i1:0.0} ms at one user, {=over:0.0}× the bandwidth floor, because real reads fall short of peak bandwidth and a step this short carries a large share of fixed costs. {=kneesay}\"",
   "cannotConclude": [
     "How a NIM performs on a supported GPU: if it refused your card, the curve is vLLM's, the engine inside it.",
-    "Anything about big models: on a 0.6B model a quarter or so of each step is fixed cost and the reads fall short of peak, and one model's ITL can't separate the two.",
+    "Anything about big models: on a small model such as the default 0.6B, a quarter or so of each step is fixed cost and the reads fall short of peak, and one model's ITL can't separate the two.",
     "Data-centre numbers: a GeForce under Windows shares its memory with the desktop."
   ],
   "stack": [

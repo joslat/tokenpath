@@ -75,7 +75,7 @@ public class LongContextReportTests
         Assert.Contains("| 3. No chunking | 1,765 ms | 1 | 1,755 ms | 1,790 ms | 22,016 tokens |", md);
         Assert.Contains("| 2. 2,048-token chunks (vLLM's default here) | 328 ms | 8 | 1,784 ms | 1,891 ms | 23,984 tokens |", md);
         Assert.Contains("| 4. 512-token chunks | 92 ms | 30 | 1,759 ms | 2,034 ms | 23,680 tokens |", md);
-        Assert.Contains("| 5. Qwen3-0.6B, 2,048-token chunks | – | – | – | – | – |", md);
+        Assert.Contains("| 5. 0.6B model, 2,048-token chunks | – | – | – | – | – |", md);
         // Text and say-it: values and parameters filled; 2,034 against 1,790 ms is 14% more.
         Assert.Contains("at 15,000 tokens it was 43% of the TTFT", md);
         Assert.Contains("1,765 ms with chunking off, 328 ms with vLLM's 2,048-token chunks and 92 ms with 512-token chunks", md);

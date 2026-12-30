@@ -55,7 +55,7 @@ lab = {
     ),
     "rateLimitRpm": 0,
     "params": [
-        {"id": "model", "label": "Model", "default": "Qwen/Qwen3-0.6B", "help": "Small enough for 8 GB: 1.1 GiB of BF16 weights. Lab 2 downloaded it."},
+        {"id": "model", "label": "Model", "default": "Qwen/Qwen3-0.6B", "help": "{{model.params}} parameters, {{model.weights_gib}} GiB of weights. The default is Lab 2's small model: small enough for 8 GB, and already in your cache."},
         {"id": "nim_tag", "label": "Model-free NIM tag", "default": "2.1.8", "help": "From NGC's tag list for nvcr.io/nim/nvidia/vllm-model-free-nim (December 2026). About 11 GB to download, 13 GB on disk."},
         {"id": "port", "label": "Server port", "default": "8000"},
         {"id": "headroom", "label": "GPU memory left for Windows (MiB)", "default": "1024", "help": "Windows and its apps keep 1.5 to 2.5 GB of GPU memory. Leave room, or the driver starts paging and everything stalls."},
@@ -289,7 +289,7 @@ lab = {
                     "kind": "service",
                     "group": "gpu",
                     "readyPattern": "Application startup complete",
-                    "explain": "The fallback the original lab gives, with the budget computed from what's free now. Predict the KV cache: the budget minus 1.1 GiB of weights and the working memory, at 112 KiB per token.",
+                    "explain": "The fallback the original lab gives, with the budget computed from what's free now. Predict the KV cache: the budget minus {{model.weights_gib}} GiB of weights and the working memory, at {{model.kv_kib}} KiB per token.",
                     "watch": "The budget, the weights, the KV cache size, then 'Application startup complete'.",
                     "command": serve(M, "{{max_len}}"),
                     "annotations": {**UTIL_ANN, "--max-model-len {{max_len}}": "The longest request it accepts, prompt plus answer."},
@@ -329,7 +329,7 @@ lab = {
                     "readyPattern": "# gpu",
                     "explain": "nvidia-smi dmon prints one line a second: SM (compute) and memory-controller utilisation, and framebuffer memory. Start it, then run the sweep while it's running.",
                     "watch": "sm and mem rising with each sweep level.",
-                    "after": "mem % is the share of time the memory controller was busy: at low concurrency decode is bandwidth-bound. Each step of a 0.6B model is only 3 to 4 ms, and about 1 ms of it is fixed cost (kernel launches, the scheduler, sampling), when the memory controller sits idle.",
+                    "after": "mem % is the share of time the memory controller was busy: at low concurrency decode is bandwidth-bound. With the default 0.6B model, each step is only 3 to 4 ms on an RTX 3070, and about 1 ms of it is fixed cost (kernel launches, the scheduler, sampling), when the memory controller sits idle.",
                     "command": "nvidia-smi dmon -s um",
                     "annotations": {
                         "nvidia-smi": "NVIDIA's tool.",
@@ -446,8 +446,8 @@ lab = {
         },
     ],
     "predictions": [
-        {"id": "itl1", "step": "sweep", "label": "ITL at 1 user (ms)", "metric": "sweep:at:1:inter_token_latency.p50", "unit": "ms", "hint": "station 1's floor (weights ÷ your bandwidth; 2.7 ms on an RTX 3070), and expect more"},
-        {"id": "kv", "step": "vllm", "label": "KV cache (tokens)", "metric": "log:kv_tokens", "unit": "tokens", "hint": "budget − weights − working memory, ÷ 112 KiB"},
+        {"id": "itl1", "step": "sweep", "label": "ITL at 1 user (ms)", "metric": "sweep:at:1:inter_token_latency.p50", "unit": "ms", "hint": "station 1's floor ({{model.weights_gb}} GB ÷ your bandwidth; 2.7 ms for the default model on an RTX 3070), and expect more"},
+        {"id": "kv", "step": "vllm", "label": "KV cache (tokens)", "metric": "log:kv_tokens", "unit": "tokens", "hint": "budget − {{model.weights_gib}} GiB weights − working memory, ÷ {{model.kv_kib}} KiB"},
         {"id": "knee", "step": "sweep", "label": "Highest level with TTFT p50 inside the target", "metric": "sweep:last_under:time_to_first_token.p50:ttft_slo", "unit": "users", "hint": "where goodput peaks"},
     ],
     "values": {
@@ -497,7 +497,7 @@ lab = {
             "because real reads fall short of peak bandwidth and a step this short carries a large share of fixed costs. {=kneesay}\""),
     "cannotConclude": [
         "How a NIM performs on a supported GPU: if it refused your card, the curve is vLLM's, the engine inside it.",
-        "Anything about big models: on a 0.6B model a quarter or so of each step is fixed cost and the reads fall short of peak, and one model's ITL can't separate the two.",
+        "Anything about big models: on a small model such as the default 0.6B, a quarter or so of each step is fixed cost and the reads fall short of peak, and one model's ITL can't separate the two.",
         "Data-centre numbers: a GeForce under Windows shares its memory with the desktop.",
     ],
 }

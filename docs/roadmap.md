@@ -10,7 +10,7 @@ welcome: the items marked **good first contribution** need no deep knowledge of 
 |---|---|---|---|---|
 | 1 | [GPU profiles and lab planners](#1-gpu-profiles-and-lab-planners) | P1 | M | Every NVIDIA card gets the right numbers and models, not only the RTX 3070 |
 | 2 | [AIPerf dashboards](#2-aiperf-dashboards) | P1 | S–M | AIPerf's own dashboards one click from each report, and its live numbers beside the server's in Observe |
-| 3 | [CI and a second-machine test](#3-ci-and-a-second-machine-test) | P1 | S | Keeps the 250+ tests and the content checks green on every change |
+| 3 | [CI](#3-ci) | P1 | S | Keeps the 250+ tests and the content checks green on every change |
 | 4 | [A docs site](#4-a-docs-site) | P1 | S | A searchable home for the tour, the quickstart and the setup guide |
 | 5 | [Review leftovers](#5-review-leftovers) | P1 | S | Small known issues from the reviews |
 | 6 | [Observe: simulated GPUs, scenarios and assist mode](#6-observe-simulated-gpus-scenarios-and-assist-mode) | P2 | M | See an H100 or a B200 serve the same agents; replay classic situations slowly, explained |
@@ -63,8 +63,12 @@ Effort: **S** is hours to a day, **M** a few days, **L** a week or more.
   shows what its id says (its size and format) and `?` for the rest. Clicking a command's chip shows the same
   values.
 
-**Still to do:** the other labs still quote their default model's sizes in text (Labs 3, 5, 10 and 11, which a card's
-plan doesn't change), and the bigger tiers are estimated from the 3070's measured KV cache, not measured.
+- **The other labs' text follows the model too (built):** Labs 3, 5, 10 and 11 quote the model in their parameters
+  the same way: in the parameters' help, the predictions' hints, the steps' explanations and the reports. Set Lab 11's
+  model to Qwen3-8B and its KV prediction's hint reads 36 layers, each with 8 KV heads of 128 numbers. Numbers measured
+  in testing stay as measured, and say they're from the default model on an RTX 3070.
+
+**Still to do:** the bigger tiers are estimated from the 3070's measured KV cache, not measured.
 
 **The design:** cards become data, and the parts that behave differently become small, swappable strategies.
 
@@ -153,14 +157,13 @@ numbers into Observe, next to the server's and the GPU's. In stages, the first t
 
 **Good first contribution:** a plot config for one lab: which of AIPerf's plots matter there, and how its runs are named.
 
-## 3. CI and a second-machine test
+## 3. CI
 
 - **Built:** `.github/workflows/ci.yml` runs on `windows-latest`. It builds, runs the three test projects, and runs
   `tools/ci/check_content.py`: every generator reproduces its lab, chipcheck on every lab, and guidecheck. To save
   Actions minutes it runs only for a pull request into `main`, or by hand from the Actions tab. The real-GPU parts
   stay manual. See [CONTRIBUTING.md](https://github.com/joslat/tokenpath/blob/main/CONTRIBUTING.md).
-- **Still to do:** someone other than the author runs the [quickstart](quickstart.md) on a fresh PC and notes every
-  place it stumbles.
+- The second-machine test that was part of this item is [archived](#archived) until a second PC is available.
 
 ## 4. A docs site
 
@@ -377,6 +380,14 @@ The order follows demand and testers: whoever has the card and runs the labs mak
 - Every action reachable from the keyboard, and names for screen readers on the custom-drawn parts.
 - A light theme.
 - Translations of the lab text.
+
+## Archived
+
+Ideas put aside until something changes.
+
+- **A second-machine test** (was part of item 3): someone other than the author runs the [quickstart](quickstart.md)
+  on a fresh PC with an NVIDIA card and notes every place it stumbles. Archived until a second PC is available: so
+  far the setup has only been run on the author's PC.
 
 ---
 
