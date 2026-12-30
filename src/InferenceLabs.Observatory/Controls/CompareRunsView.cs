@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using InferenceLabs.Observatory.Model;
 using InferenceLabs.Observatory.Rendering;
 using InferenceLabs.Observatory.Replay;
 using SkiaSharp;
@@ -23,8 +24,10 @@ public sealed class CompareRunsView : UserControl
     readonly ComboBox _a, _b;
     readonly StackPanel _said = new() { Spacing = 6, Name = "CompareSaid" };
     readonly Grid _table = new() { Name = "CompareTable" };
-    readonly MiniChart _tps = new("Output tokens per second (server)"), _wait = new("Requests waiting"),
+    readonly MiniChart _tps = new("Output tokens per second (server)"), _wait = new("Requests waiting") { MinTop = 4 },
         _kv = new("KV cache used (%)"), _ttft = new("Time to first token per call (ms)") { Points = true };
+    readonly Dictionary<string, RunProfile> _cache = new(StringComparer.OrdinalIgnoreCase);
+    int _version;
     readonly TextBlock _problem = Text("", Palette.Warn, 13);
 
     public CompareRunsView(IReadOnlyList<SessionListing> sessions, int a = 0, int b = 1)
@@ -70,38 +73,58 @@ public sealed class CompareRunsView : UserControl
         SelectedIndex = _sessions.Count == 0 ? -1 : Math.Clamp(index, 0, _sessions.Count - 1),
     };
 
-    RunProfile? Load(ComboBox c, out string? problem)
+    /// <summary>Done when the picked pair is on show (tests wait on it).</summary>
+    public Task Loaded { get; private set; } = Task.CompletedTask;
+
+    /// <summary>Reads a session off the UI thread, once per path: a long session holds hundreds of thousands of events.</summary>
+    async Task<(RunProfile? Profile, string? Problem)> LoadAsync(int index)
     {
-        problem = null;
-        if (c.SelectedIndex < 0 || c.SelectedIndex >= _sessions.Count) return null;
-        try { return RunProfile.From(ObserveSession.Load(_sessions[c.SelectedIndex].Path)); }
-        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { problem = e.Message; return null; }
+        if (index < 0 || index >= _sessions.Count) return (null, null);
+        string path = _sessions[index].Path;
+        if (_cache.TryGetValue(path, out var hit)) return (hit, null);
+        try
+        {
+            var p = await Task.Run(() => RunProfile.From(ObserveSession.Load(path)));
+            _cache[path] = p;
+            return (p, null);
+        }
+        catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { return (null, e.Message); }
     }
 
-    void Update()
+    void Update() => Loaded = UpdateAsync();
+
+    async Task UpdateAsync()
     {
-        var a = Load(_a, out var pa);
-        var b = Load(_b, out var pb);
+        int version = ++_version;
+        int ia = _a.SelectedIndex, ib = _b.SelectedIndex;
+        var (a, pa) = await LoadAsync(ia);
+        var (b, pb) = await LoadAsync(ib);
+        if (version != _version) return;                  // another pick came in meanwhile
         _problem.Text = pa is not null ? "A can't be read: " + pa : pb is not null ? "B can't be read: " + pb : "";
         _said.Children.Clear();
         _table.Children.Clear();
-        if (a is null || b is null) return;
+        if (a is null || b is null)
+        {
+            foreach (var chart in new[] { _tps, _wait, _kv, _ttft }) chart.Set([], []);
+            return;
+        }
         string na = Name(a, "A"), nb = Name(b, "B");
         var lines = RunProfile.Compare(a, b, na, nb);
         foreach (var line in lines.Count > 0 ? lines : ["These two runs have no calls to compare yet."])
             _said.Children.Add(Text(line, Palette.Ink, 14));
-        if (_a.SelectedIndex == _b.SelectedIndex) _said.Children.Add(Text("A and B are the same recording: pick another for B.", Palette.Soft, 13));
+        if (ia == ib) _said.Children.Add(Text("A and B are the same recording: pick another for B.", Palette.Soft, 13));
 
-        // Headline numbers.
-        string[] head = ["", "Agents", "Run", "Calls", "TTFT p50", "ITL p50", "Tokens/s", "Most waiting", "Prefix hits", "Preemptions"];
+        // Headline numbers. TTFT per kind of call: plan calls carry the long prompt, answer calls reuse it.
+        string[] head = ["", "Card", "Agents", "Run", "Calls", "TTFT plan", "TTFT answer", "ITL", "Tokens/s", "Most waiting", "Prefix hits", "Failed"];
         string[] Row(RunProfile p, string n) =>
         [
-            n, p.Agents.ToString(Inv), F($"{p.Seconds:0.0} s"), p.Calls.ToString(Inv), Ms(p.TtftP50Ms, "0"), Ms(p.ItlP50Ms, "0.0"),
-            p.MeanTokensPerSecond is double t ? t.ToString("0", Inv) : "–", p.PeakWaiting is double w ? w.ToString("0", Inv) : "–",
-            p.PrefixHitPercent is double h ? F($"{h:0}%") : "–", p.Preemptions is double pr ? pr.ToString("0", Inv) : "–",
+            n, p.Card ?? "–", p.Agents.ToString(Inv) + (p.Batches > 1 ? F($" ×{p.Batches}") : ""), F($"{p.Seconds:0.0} s"), p.Calls.Count.ToString(Inv),
+            Ms(p.TtftP50Ms(AgentStep.Plan), "#,0"), Ms(p.TtftP50Ms(AgentStep.Answer), "#,0"), Ms(p.ItlP50Ms, "0.0"),
+            p.MeanTokensPerSecond is double t ? t.ToString("#,0", Inv) : "–", p.PeakWaiting is double w ? w.ToString("0", Inv) : "–",
+            p.PrefixCachingOff ? "off" : p.PrefixHitPercent is double h ? F($"{h:0}%") : "–", p.Failed.ToString(Inv),
         ];
         var rows = new[] { head, Row(a, "A"), Row(b, "B") };
-        _table.ColumnDefinitions = new ColumnDefinitions(string.Join(",", head.Select((_, i) => i == 0 ? "40" : "*")));
+        _table.ColumnDefinitions = new ColumnDefinitions(string.Join(",", head.Select((_, i) => i == 0 ? "34" : i == 1 ? "1.6*" : "*")));
         _table.RowDefinitions = new RowDefinitions("Auto,Auto,Auto");
         for (int r = 0; r < rows.Length; r++)
             for (int c = 0; c < head.Length; c++)
@@ -147,6 +170,8 @@ public sealed class CompareRunsView : UserControl
         readonly string _title;
         IReadOnlyList<(double T, double V)> _a = [], _b = [];
         public bool Points { get; init; }
+        /// <summary>The value axis reaches at least this high (requests waiting: whole numbers, even when none waited).</summary>
+        public double MinTop { get; init; }
 
         public MiniChart(string title) { _title = title; ClipToBounds = true; }
 
@@ -158,6 +183,18 @@ public sealed class CompareRunsView : UserControl
             dc.FillRectangle(Brush(Palette.Card), new Rect(b.Size), 8);
             var title = Format(_title, 13, Palette.Ink);
             dc.DrawText(title, new Point(12, 8));
+            // A legend in every chart, and B drawn differently (dashed, hollow), so colour isn't the only clue.
+            double lx = b.Width - 12;
+            foreach (var (name, colour, dashed) in new[] { ("B", ColourB, true), ("A", ColourA, false) })
+            {
+                var label = Format(name, 12, Palette.Soft);
+                lx -= label.Width;
+                dc.DrawText(label, new Point(lx, 9));
+                lx -= 22;
+                var pen = new Pen(Brush(colour), 2) { DashStyle = dashed ? new DashStyle([3, 2], 0) : null };
+                dc.DrawLine(pen, new Point(lx, 17), new Point(lx + 16, 17));
+                lx -= 12;
+            }
             var all = _a.Concat(_b).ToList();
             if (all.Count == 0)
             {
@@ -166,9 +203,10 @@ public sealed class CompareRunsView : UserControl
             }
             var plot = new Rect(46, 34, Math.Max(20, b.Width - 60), Math.Max(20, b.Height - 62));
             // Ticks at a round step: 1, 2 or 5 times a power of ten, about four of them.
-            double xs = Nice(Math.Max(0.1, all.Max(p => p.T)) / 4), ys = Nice(Math.Max(1e-9, all.Max(p => p.V)) * 1.05 / 4);
+            double top = Math.Max(Math.Max(MinTop, 1e-9), all.Max(p => p.V) * 1.05);
+            double xs = Nice(Math.Max(0.1, all.Max(p => p.T)) / 4), ys = Nice(top / 4);
             int nx = Math.Max(1, (int)Math.Ceiling(Math.Max(0.1, all.Max(p => p.T)) / xs - 1e-9));
-            int ny = Math.Max(1, (int)Math.Ceiling(Math.Max(1e-9, all.Max(p => p.V)) * 1.05 / ys - 1e-9));
+            int ny = Math.Max(1, (int)Math.Ceiling(top / ys - 1e-9));
             double xmax = xs * nx, ymax = ys * ny;
             var grid = new Pen(Brush(Palette.Line), 1);
             for (int i = 0; i <= ny; i++)
@@ -187,19 +225,21 @@ public sealed class CompareRunsView : UserControl
             var unit = Format("seconds since the agents started", 11, Palette.Dim);
             dc.DrawText(unit, new Point(plot.Right - unit.Width, plot.Bottom + 16));
             Point P((double T, double V) p) => new(plot.X + plot.Width * Math.Clamp(p.T, 0, xmax) / xmax, plot.Bottom - plot.Height * p.V / ymax);
-            void Series(IReadOnlyList<(double T, double V)> s, SKColor c)
+            void Series(IReadOnlyList<(double T, double V)> s, SKColor c, bool dashed)
             {
                 var brush = Brush(c);
                 if (Points || s.Count == 1)
                 {
-                    foreach (var p in s) dc.DrawEllipse(brush, null, P(p), 3.5, 3.5);
+                    var ring = new Pen(brush, 1.6);
+                    foreach (var p in s)
+                        if (dashed) dc.DrawEllipse(null, ring, P(p), 3.8, 3.8); else dc.DrawEllipse(brush, null, P(p), 3.5, 3.5);
                     return;
                 }
-                var pen = new Pen(brush, 2);
+                var pen = new Pen(brush, 2) { DashStyle = dashed ? new DashStyle([3, 2], 0) : null };
                 for (int i = 1; i < s.Count; i++) dc.DrawLine(pen, P(s[i - 1]), P(s[i]));
             }
-            Series(_a, ColourA);
-            Series(_b, ColourB);
+            Series(_a, ColourA, false);
+            Series(_b, ColourB, true);
         }
 
         static string Tick(double v) => Math.Abs(v - Math.Round(v)) < 1e-9 ? v.ToString("0", Inv) : v.ToString("0.##", Inv);

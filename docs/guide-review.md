@@ -462,3 +462,18 @@ by about one level on a real Observe frame. No medium or high findings. Its six 
 
 The GIF test also failed once: it checked the "GIF saved" note before the encoder had finished. The page now says
 "Saving the GIF…" until the file is written, and the test waits for that.
+
+Round 15 reviewed Compare two runs (roadmap item 13) on the sample session and on synthetic runs built to break each
+sentence. Two medium findings and seven lows, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R15-1 | medium | TTFT p50 mixed plan calls (a long prompt) with answer calls (a short one), so a change in the mix of calls looked like a change in speed. | TTFT is compared per step: one sentence for plan calls, one for answer calls, each at p50. |
+| R15-2 | medium | Some sentences were false or empty: "1× higher", "the same load" when the agent counts differed, and two runs on different cards compared without saying so. | Within 5% reads "about the same"; under 1.5× a percentage; from 1.5× a ratio. Different cards are named, and ITL says which card is faster per token. |
+| R15-3 | low | With nothing ever waiting, the Waiting chart's axis read 0 0 0 0. | Its axis goes up to at least 4. |
+| R15-4 | low | Failed calls didn't show anywhere. | A Failed column, and a sentence when either run has failures. |
+| R15-5 | low | A session with several batches of agents was compared as if it were one. | The table shows agents × batches; the run time adds up the batches; a sentence says so. |
+| R15-6 | low | With prefix caching off, the hit rate showed 0% and the text blamed the prompts. | The table says "off", and a sentence says caching was off in that run. |
+| R15-7 | low | The view read sessions on the UI thread, read the same file again on every change, and kept the old charts when a session couldn't be read. | Sessions load in the background and are cached by path; a stale load is ignored; the charts clear. |
+| R15-8 | low | The charts had no legend, and A and B differed only in colour. | A legend inside each chart; B is dashed (lines) or hollow (points). |
+| R15-9 | low | ITL divided by streamed chunks, not tokens, so a server that sends several tokens per chunk looked slow. | ITL uses the usage count when the server reports it. |

@@ -81,10 +81,13 @@ public class ReplayViewTests
             Assert.Contains("Compare two runs…", view.ReplayChoices());
 
             var compare = view.OpenCompare()!;
+            for (int i = 0; i < 200 && !compare.Loaded.IsCompleted; i++) await ViewTests.Pump(w, 0.05);
+            await compare.Loaded;
             await ViewTests.Pump(w, 0.3);
             var said = compare.Said;
-            Assert.Contains(said, l => l.StartsWith("Time to first token (p50):", StringComparison.Ordinal) && l.Contains("A (16 agents)") && l.Contains("B (1 agent)"));
-            Assert.Contains(said, l => l.StartsWith("Output tokens per second over the run:", StringComparison.Ordinal));
+            Assert.Contains(said, l => l.StartsWith("Time to first token, plan calls (p50):", StringComparison.Ordinal) && l.Contains("A (16 agents)") && l.Contains("B (1 agent)"));
+            Assert.Contains(said, l => l.StartsWith("Time to first token, answer calls (p50):", StringComparison.Ordinal));
+            Assert.Contains(said, l => l.StartsWith("Output tokens per second while agents ran:", StringComparison.Ordinal));
             if (Environment.GetEnvironmentVariable("TOKENPATH_SHOTS") is { Length: > 0 } shots)
             {
                 var cw = (Window)TopLevel.GetTopLevel(compare)!;
