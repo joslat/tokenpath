@@ -71,8 +71,35 @@ public sealed class StepDef
     public List<BubbleRule> Bubbles { get; set; } = new();
     /// <summary>Ids of global bubble rules (glossary.json) that this step mutes, e.g. a traceback the step explains itself.</summary>
     public List<string> Suppress { get; set; } = new();
+    /// <summary>Web pages the step points to, shown as buttons under its explanation (a model's page, a download).</summary>
+    public List<LinkDef> Links { get; set; } = new();
 
     public bool IsHosted => Kind == "hosted";
+}
+
+/// <summary>
+/// A button that opens a web page. The URL may name parameters ({{model}}) in its path, never in its host, and must
+/// be https: <see cref="LinkDef.Resolve"/> refuses anything else.
+/// </summary>
+public sealed class LinkDef
+{
+    public string Label { get; set; } = "";
+    public string Url { get; set; } = "";
+
+    /// <summary>The URL with its parameters filled, or null when it isn't an https URL on the host the lab wrote, or a
+    /// parameter in it wasn't filled.</summary>
+    public string? Resolve(Func<string, string> fill)
+    {
+        // The host as written, with any parameter standing as "x": a parameter that tried to change the host fails
+        // the comparison below.
+        if (!Uri.TryCreate(Regex.Replace(Url, @"\{\{[\w.]+\}\}", "x"), UriKind.Absolute, out var written)
+            || written.Scheme != Uri.UriSchemeHttps)
+            return null;
+        var filled = fill(Url).Trim();
+        if (filled.Contains("{{")) return null;   // a parameter the lab doesn't have: the address isn't finished
+        return Uri.TryCreate(filled, UriKind.Absolute, out var u) && u.Scheme == Uri.UriSchemeHttps
+               && string.Equals(u.Host, written.Host, StringComparison.OrdinalIgnoreCase) ? u.AbsoluteUri : null;
+    }
 }
 
 public sealed class SectionDef

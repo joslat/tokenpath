@@ -19,12 +19,18 @@ set `TOKENPATH_WSL_TESTS=1`.
 
 ## Changing a lab
 
-Labs 2–9 are generated: `tools/labgen/make_labN.py` writes `content/labs/labN.json`. Edit the generator, run it
+Labs 2–12 are generated: `tools/labgen/make_labN.py` writes `content/labs/labN.json`. Edit the generator, run it
 (`python tools/labgen/make_lab3.py`; Lab 2's takes the output path), and commit both. `check_content.py` fails if a
 lab's JSON doesn't match its generator.
 
 Every word of a command shown in a lab has an explanation on hover: an annotation on the step, or an entry in
 `content/glossary.json`. `chipcheck.py` lists the ones that are missing.
+
+A step can point to web pages with `links`, shown as buttons under its explanation:
+`"links": [{"label": "FP8 copy on Hugging Face", "url": "https://huggingface.co/{{model_fp8}}"}]`. A URL must be https
+and may name the lab's parameters in its path, never in its host; any other link stays closed. Use them for downloads the reader
+chooses to make: link the model's page, say its size and where it goes, and download it in a step of its own, with a
+step that removes it again (Lab 12's optional section does this).
 
 ## Adding a graphics card
 

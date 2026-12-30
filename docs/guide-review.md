@@ -592,3 +592,31 @@ findings; three lows and a few nits, all fixed:
 | R22-2 | low | The download step said every model's files hold its output matrix twice; Qwen3's 8B and bigger don't tie it. | It says Qwen3 up to 4B. |
 | R22-3 | low | The 4-bit step said "(AWQ)" whatever model was set; ids with FP4, MXFP4 or w4a8 gave no bits, a BF16 "qat-int4-unquantized" checkpoint gave 4, and Llama 4's "17B-16E" gave its active size. | "N bits (the default is an AWQ build)"; the id rules handle each case, with tests. |
 | R22-4 | nit | "More than a 12 GB card has" (16.4 GB doesn't fit 16 GB either); the Surprise me test passed with no setups found; the own-card note didn't say the power rule overstates a small model's energy. | Each fixed. |
+
+Round 23 reviewed Lab 12 as rebuilt to need no download (Qwen3-1.7B in BF16 and in FP8 made at load, Qwen3-4B-AWQ),
+its optional download section, and the new step links. It checked every number against the RTX 3070 runs and their
+arithmetic, rendered the report from those runs, and tried 19 hostile parameter values on the links. No high
+findings; three medium and five low, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R23-1 | medium | "FP8 doubled the KV cache": each step sizes vLLM's budget from the memory free when it starts, and the FP8 run started with more free (6,642 MiB against 6,105): about 5,100 of its 17,504 extra tokens came from that bigger budget, not from FP8. Built from the two runs the lab quotes, the tile showed ×1.4. | The report shows the GiB FP8's weights gave back and the KV tokens that buys (12,374 at 112 KiB each, both measured), and a "Free at start" column. The text, the recall question and the roadmap compare GiB, not token counts. |
+| R23-2 | medium | "Both sat about 2.5 ms above their floors, the same fixed cost per step" contradicted Lab 2, whose line gives about 1.25 ms fixed and reads at 395 GB/s. | The predictions and text use Lab 2's line: 10.0 ms for the BF16 1.7B and 8.0 for the 4-bit 4B. |
+| R23-3 | medium | The summary sentence said the FP8 conversion "breaks the model" whatever was measured: wrong on an RTX 40 card. | It branches on the answers: fewer than half of BF16's right reads as broken, otherwise it gives both counts and the perplexity change. |
+| R23-4 | low | The 8-user text left out prefill: each of the 4B's tokens was still faster (11.1 ms against 12.6), and its first token took 257 ms against 114. | Text and recall answer say so. |
+| R23-5 | low | FP8's slowness (about 12 ms a real token, where Lab 2's line says 6.4) was put down to "fixed cost plus unpacking". | The text says the lab can't explain it. |
+| R23-6 | low | The check step could still download 6.8 GB without asking. | It checks offline and names the Lab 2 step that downloads a missing model; link buttons open both models' pages. |
+| R23-7 | low | Lab 2 said its 4-bit model ran "about 10 ms against 8.7"; its own run measured 8.9 ms, and the line gives 8.0. | Re-quoted. |
+| R23-8 | low | A link with a parameter the lab doesn't have opened an escaped address (`%7B%7Bnope%7D%7D`), and the test's check for braces could never fail. | Such a link stays closed; the test checks the filled address and fails without the fix. |
+| R23-9 | nit | "2.4 times the parameters" (2.3); 4.5 bits a weight with 0.75 GB; 2.81 and 3.43 GB (2.82, 3.44); "8 GB, more than your card holds"; Ada missing from the FP8 cards; perplexity "only for the same model"; units and signs in the report; five unused values; answers matched inside other words ("7" in "17"); a closed link's tooltip never showing; trap, kill and sleep explained as "the mock server" in every vLLM step; Lab 12 naming Lab 2's step 9 for steps 3 and 8. | Each fixed. Re-scored with whole-word matching, the saved runs keep their counts (19, 0 and 20). |
+
+Round 24 checked the round-23 fixes. It rendered the report in four cases (as measured, with a working FP8, with no
+FP8 run, and FP8 alone), ran the check step under the app's preamble with each model present and missing, and
+confirmed the generators reproduce Labs 2 to 12 byte for byte. No medium or high findings; two lows and some nits,
+all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R24-1 | low | The check step's `2>/dev/null` chip still said a download follows `\|\|`. | Its own text: hf's error is hidden, and the message after `\|\|` says what to do. |
+| R24-2 | low | "The 4B ran 0.5 ms above the line, the 1.7B 0.2: the extra is unpacking" read a cause into a gap smaller than the run-to-run spread (the same BF16 step took 10.95 ms in one session, 10.16 in the next). | The text says both ran within half a millisecond of the line, less than that spread, and points to Lab 2's run (8.9 ms where the line said 8.0) for unpacking's cost. |
+| R24-3 | nit | 9.95 ms rounded to 9.9 in Lab 12 and 10.0 in Lab 2; the summary sentence lost its full stop with no FP8 run; "room for 12,374 tokens" more precise than its inputs; the closed-link tooltip's reason; the R23-1 row overstating the budget's share; `--port` described as the mock server's and `-u` as AIPerf's `--url` everywhere (it's only ever docker's user or sort's unique); the check messages naming Lab 2's step 3 for any model; recall r1 assuming FP8 broke. | Each fixed. |

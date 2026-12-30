@@ -274,7 +274,9 @@ tokens against users, and the cheapest level that still meets the lab's p95 ITL 
 them). It says how much cheaper that level's tokens are than one user's, and what the next level would save while
 missing a target. **Price N users in the Calculator** sends that level to the Cost step.
 
-**Next:** sweeps of the hosted endpoints (no GPU readings) priced by their throughput alone.
+**Not planned:** pricing the hosted endpoints' sweeps from their throughput. A hosted endpoint doesn't say which GPUs
+serve it, how many, or what else they serve, so its throughput can't become a cost per token. Lab 1's report says the
+same.
 
 ## 8. New labs
 
@@ -296,8 +298,15 @@ Each follows the same pattern: predict, measure on one GPU, explain the gap.
   hidden size, so its estimate at 15,000 tokens rose from 42% of prefill to 59%, what Lab 11 measured. It is still an
   estimate: for the 1.7B it gives 34% against the measured 43%. And Observe's simulator prefills as Lab 11 measured
   (item 6).
-- **Quantization (next, Lab 12):** BF16 against FP8 and 4-bit weights, and an FP8 KV cache. Bytes per token, decode
-  speed and a small quality check. Written; waits for a 4.7 GB download of the quantized checkpoints to be measured.
+- **Quantization (built, Lab 12):** with models Lab 2 already downloaded, nothing new. Qwen3-1.7B in BF16 against FP8
+  that vLLM makes as it loads the model, and Qwen3-4B in 4-bit AWQ, each with a quality check (perplexity on a fixed
+  text, top-token agreement with BF16, 20 questions). On an RTX 3070 with vLLM 0.19.1, FP8 made at load fit in 1.9 GiB,
+  1.3 GiB less than BF16, and wrote nonsense (perplexity 7.4 million against 18.8, 0 of 20 answers), which only the
+  quality check showed. The 4-bit 4B decoded at 8.5 ms per token against the BF16 1.7B's 10.2, for 2.3 times the
+  parameters, but at eight users led by only 6%, mostly lost to its slower prefill; it answered 20 of 20 questions where the 1.7B got 19, with an 8.8%
+  higher perplexity. An FP8 KV cache doesn't start on Ampere without the CUDA compiler. An optional section opens the
+  Hugging Face pages of the 1.7B's own FP8 and 4-bit copies, downloads them only if C: has room, measures what 4 bits
+  cost the same model, and removes them again.
 - **Engines compared:** SGLang's RadixAttention against vLLM's prefix cache on the same agent workload; llama.cpp for
   CPU-only machines.
 - **TensorRT-LLM:** build an engine and compare it with vLLM, on cards and drivers it supports.

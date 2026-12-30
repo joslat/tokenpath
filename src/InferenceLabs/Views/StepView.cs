@@ -49,6 +49,12 @@ public sealed class StepView : Border
     // Watching the run live in AIPerf's own dashboard (opt-in: it adds a metrics block to the console every few seconds).
     CheckBox? _live;
     Button? _liveBtn;
+
+    /// <summary>Opens a step's link in the browser. Tests replace it to see what would open.</summary>
+    public static Action<string> OpenLink { get; set; } = url =>
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); } catch { }
+    };
     string? _liveUrl;
     CancellationTokenSource? _liveCts;
     AiperfLive.MarkerReader? _liveReader;
@@ -119,6 +125,24 @@ public sealed class StepView : Border
         if (!string.IsNullOrWhiteSpace(step.Explain))
         {
             left.Children.Add(ctx.Rich(step.Explain, 15.5));
+        }
+        if (step.Links.Count > 0)
+        {
+            var links = new WrapPanel();
+            for (int i = 0; i < step.Links.Count; i++)
+            {
+                var link = step.Links[i];
+                string? Url() => link.Resolve(u => ctx.Expand(u, ""));
+                var btn = Ui.Btn(link.Label + "  ↗", () => { if (Url() is { } url) OpenLink(url); });
+                btn.Name = $"Link_{step.Id}_{i}";
+                btn.Margin = new Thickness(0, 0, 8, 6);
+                void Tip() { ToolTip.SetTip(btn, Url() ?? "Not an https address on the page's own site, or it names a parameter this lab doesn't have: this link stays closed."); btn.IsEnabled = Url() is not null; }
+                ToolTip.SetShowOnDisabled(btn, true);   // a closed link still says why
+                Tip();
+                ctx.ParamsChanged += Tip;
+                links.Children.Add(btn);
+            }
+            left.Children.Add(links);
         }
         if (!string.IsNullOrWhiteSpace(step.Watch))
             left.Children.Add(new Border

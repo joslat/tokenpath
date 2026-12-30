@@ -65,6 +65,9 @@ SELF_ANN = {
     "SRV=$!": "$! is the process id of the server just started in the background; keep it to stop the server later.",
     TRAP: "When the step ends, however it ends, stop the server and wait until it has exited, so its GPU memory is free again.",
     "EXIT": "Run the trap when the script exits.",
+    "trap": "Run a command when the script exits, even on failure: here it stops the server this step started.",
+    "kill": "Send a signal to a process. With -0 it sends none: it only checks that the server is still running.",
+    "sleep": "Wait before going on: here, between checks that the server is up.",
     "until": "Repeat the loop body until the condition (here: the health check) succeeds.",
     "-sf http://127.0.0.1:{{port}}/health": "vLLM answers /health with 200 once it's serving. -s is silent, -f turns any other answer into a failure.",
     "-0 $SRV": "kill -0 sends no signal, it only checks the process still exists. If the server died, show the end of its log and stop.",
@@ -373,7 +376,7 @@ lab = {
                     "aiperf": True,
                     "explain": "{{model_q4.params}} parameters in {{model_q4.bits}} bits (the default is an [[AWQ]] build): {{model_q4.weights_gb}} GB of weights, against the bigger model's {{model_big.params}} parameters in {{model_big.weights_gb}} GB. If bytes, not parameters, set the floor, its ITL should land on your line at {{model_q4.weights_gb}} GB. The first run downloads it. Like step 9, this step starts and stops its own server.",
                     "watch": "Weights (GiB) in the log, then ITL p50. Above your line means the 4-bit kernels cost extra: they must unpack the weights before multiplying.",
-                    "after": "In the test run on an RTX 3070, bytes, not parameters, set most of the decode time: the 4-bit 4B in 2.5 GiB ran faster than the 1.7B in 3.2 GiB. It still landed above the line (about 10 ms against 8.7 ms), because unpacking 4-bit weights costs work and the 4B has 36 layers to the 1.7B's 28, each with its own launches. That's the case for quantisation at low batch, with its fine print.",
+                    "after": "In the test run on an RTX 3070, bytes, not parameters, set most of the decode time: the 4-bit 4B in 2.5 GiB ran faster than the 1.7B in 3.2 GiB, 8.9 ms against 10.0. It still landed above the line, 8.9 ms where the line said 8.0, because unpacking 4-bit weights costs work and the 4B has 36 layers to the 1.7B's 28, each with its own launches. That's the case for quantisation at low batch, with its fine print.",
                     "command": ("HF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model_q4}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model_q4}} --quiet\n"
                                 + self_serve("{{model_q4}}", "{{max_len_big}}") + bench_c1("{{model_q4}}")),
                     "annotations": {**UTIL_SELF, **SELF_ANN,

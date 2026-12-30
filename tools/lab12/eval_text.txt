@@ -1,0 +1,27 @@
+The bakery on the corner opens before the trams start running. By four in the morning the first loaves are already shaped and resting under linen, and the long room smells of yeast and warm stone. The baker works in silence, weighing each piece of dough by hand and turning it twice before it goes into the basket. She says the second turn is what gives the crust its pattern, although her apprentice suspects it is mostly habit. When the oven reaches its full heat she slides in twelve loaves at once, closes the iron door and sets a small sand timer on the shelf above it. Nobody in the shop has ever seen her look at a clock.
+
+A river that crosses a flat valley rarely runs straight for long. Water moves faster on the outside of a bend, where it cuts into the bank, and slower on the inside, where it drops the sand and gravel it was carrying. Over many years the outer bank retreats and the inner bank grows, so each bend becomes deeper and wider than before. Eventually two bends can grow so close that a flood breaks through the narrow neck of land between them. The river then takes the shorter path, and the abandoned loop is left behind as a curved lake, slowly filling with reeds.
+
+def moving_average(values, window):
+    """Return the mean of each run of `window` consecutive values."""
+    if window <= 0:
+        raise ValueError("window must be positive")
+    result = []
+    total = sum(values[:window])
+    result.append(total / window)
+    for i in range(window, len(values)):
+        total += values[i] - values[i - window]
+        result.append(total / window)
+    return result
+
+The function above keeps a running total instead of adding up every window from scratch. Each step adds the newest value and subtracts the one that just left the window, so the work per step stays the same however wide the window is.
+
+Dear Mr. Okafor, thank you for your note about the fence between our gardens. You are right that the third post from the gate has started to lean, and I agree that it would be sensible to replace it before the winter storms. My brother has offered to lend us his post driver next weekend, so if Saturday morning suits you, we could share the work and the cost of the timber. I will bring coffee. If the weather turns, we can move it to Sunday. Please also let me know whether you would prefer the new post to be painted green like the others or left natural.
+
+The lighthouse at Merrow Point was built in the year the harbour flooded, and for most of its life it was kept by one family. The keeper's logbook records the weather every four hours, the ships that passed, and the oil burned each night. Most entries are short. One winter entry, written in a careful hand, notes only that the lamp was lit at dusk, that the wind was from the north-east, and that a small boat had come in through the rocks without lights. The next line, added later in pencil, says that the boat belonged to the keeper's son.
+
+Compound interest means that the interest earned in one period is added to the balance, so the next period's interest is calculated on a slightly larger amount. If you save one hundred units at five percent a year, you have one hundred and five after the first year and one hundred and ten point two five after the second. The difference between simple and compound growth is small at first, but it widens every year. After thirty years the compound balance is more than four times the original amount, while simple interest would have reached only two and a half times.
+
+To make a simple tomato soup, soften a chopped onion and two cloves of garlic in olive oil over a low heat for about ten minutes. Add a tablespoon of tomato paste and stir until it darkens slightly. Pour in two tins of tomatoes and half a litre of vegetable stock, then season with salt, pepper and a pinch of sugar. Let the soup simmer for twenty minutes, blend it until smooth, and taste it again before serving. A spoonful of cream or a few torn basil leaves on top is optional, but a slice of good bread is not.
+
+The town council met on Tuesday evening to discuss the plan for the old railway yard. Several residents asked for the land to become a park, while the owners of two nearby workshops argued that the town needs more space for small businesses. After two hours of debate the council agreed on a compromise: the northern half will be planted with trees and crossed by a cycle path, and the southern half will be divided into twelve small units for rent. A final vote is expected next month, once the cost of clearing the old tracks is known.

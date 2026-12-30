@@ -27,6 +27,9 @@ line under the box says where a value comes from. On 16 GB and more, Lab 2 also 
 5. **Live output:** as it happens.
 6. **Bubbles:** they point at the lines that matter as they arrive.
 
+A step can also carry **link buttons** (↗) under its text. They open a web page, such as a model's page on Hugging
+Face before you decide to download it, and the tooltip shows the address first.
+
 Below the bubbles: the results, and checks for errors, output length, tokenizer and sample size.
 
 ## 3 · Explain it back

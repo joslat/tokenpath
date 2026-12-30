@@ -1,0 +1,22 @@
+[
+  {"q": "What is 17 times 23?", "a": ["391"]},
+  {"q": "What is the capital of France?", "a": ["Paris"]},
+  {"q": "How many days are there in a leap year?", "a": ["366"]},
+  {"q": "What is the chemical symbol for gold?", "a": ["Au"]},
+  {"q": "What is 144 divided by 12?", "a": ["12", "twelve"]},
+  {"q": "What is the largest planet in the solar system?", "a": ["Jupiter"]},
+  {"q": "Who wrote the novel Pride and Prejudice?", "a": ["Austen"]},
+  {"q": "At what temperature in degrees Celsius does water boil at sea level?", "a": ["100"]},
+  {"q": "How many sides does a hexagon have?", "a": ["6", "six"]},
+  {"q": "What is the square root of 81?", "a": ["9", "nine"]},
+  {"q": "What is the capital of Japan?", "a": ["Tokyo"]},
+  {"q": "Which gas do plants take in from the air for photosynthesis?", "a": ["carbon dioxide", "CO2", "CO₂"]},
+  {"q": "What is 15 percent of 200?", "a": ["30", "thirty"]},
+  {"q": "Which is the largest ocean on Earth?", "a": ["Pacific"]},
+  {"q": "How many minutes are there in 3 hours?", "a": ["180"]},
+  {"q": "What is 2 to the power of 10?", "a": ["1024", "1,024"]},
+  {"q": "Who painted the Mona Lisa?", "a": ["Leonardo", "da Vinci"]},
+  {"q": "What is 1000 minus 377?", "a": ["623"]},
+  {"q": "How many continents are there on Earth?", "a": ["7", "seven"]},
+  {"q": "What is the freezing point of water in degrees Fahrenheit?", "a": ["32"]}
+]
