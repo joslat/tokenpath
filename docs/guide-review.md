@@ -239,6 +239,8 @@ building GPU profiles.
 | G-1 | medium | A text box raises "text changed" later, on the dispatcher, even for the text it was built with. A card picked between building a lab page and showing it saved the old card's bus width as the user's own. | A box saves only a real change. Test added. |
 | G-2 | medium | A lab page detached from the window (you'd gone to Setup) missed the card change, and showed the old card's values when you came back. | The values card catches up each time the page is shown. Test added. |
 
+| CI-1 | low | The first CI run failed one test: a narrated replay showed "A request goes down the stack" instead of "A run starts". The replay reset its narration after starting the player's thread, so on a slow runner the thread applied the recorded run's start first, and the narrator took it as already seen. The same test had failed once locally under load. | `SessionPlayer.Begin` takes a callback that runs after the hub is cleared and before the first event plays; Observe resets its narrators there. Test added (it fails with the old order). |
+
 Still open: Back can't return to a tour's own page after a stop that opens another page (no shipped tour has one).
 
 ## Review of the improvements branch

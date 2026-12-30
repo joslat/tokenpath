@@ -95,8 +95,12 @@ public sealed class SessionPlayer : IDisposable
             _hub.SetReplayInfo(info with { Ended = _ended, UserPaused = _userPaused, WaitingForCue = _cuePaused });
     }
 
-    /// <summary>Resets the hub for the replay, shows the recorded server and starts playing.</summary>
-    public void Begin()
+    /// <summary>
+    /// Resets the hub for the replay, shows the recorded server and starts playing. <paramref name="ready"/> runs once
+    /// the hub is reset and before the first recorded event plays: Observe resets its narration there, so a run that
+    /// starts at once in the recording can't already be behind it.
+    /// </summary>
+    public void Begin(Action? ready = null)
     {
         if (_thread is not null) throw new InvalidOperationException("This replay already started.");
         var h = Session.Header;
@@ -116,6 +120,7 @@ public sealed class SessionPlayer : IDisposable
             Duration = Duration,
             RecordedStart = Start,
         });
+        ready?.Invoke();
         _thread = new Thread(Run) { IsBackground = true, Name = "Observatory replay" };
         _thread.Start();
     }

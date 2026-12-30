@@ -222,6 +222,29 @@ public class ReplayTests
     }
 
     [Fact]
+    public async Task The_hub_is_ready_for_the_narration_before_the_first_event_plays()
+    {
+        // Observe resets its narration in Begin's callback. If the player's thread could apply the run's start
+        // before it, "A run starts" would never fire, as happened on a slow CI runner.
+        var ct = TestContext.Current.CancellationToken;
+        var session = ObserveSession.Load(WriteSession(TempFolder(), OneAgentSession));
+        var hub = new ObservatoryHub();
+        using var player = new SessionPlayer(hub, session, speed: 4);
+        int batchSeen = -1;
+        bool replaying = false;
+        player.Begin(() =>
+        {
+            Thread.Sleep(300);                             // a slow machine; the recorded run starts 0.05 s in
+            batchSeen = hub.BatchId;
+            replaying = hub.Server.Mode == ObservatoryMode.Replay;
+        });
+        Assert.True(replaying);                            // the hub was already set up for the replay
+        Assert.Equal(0, batchSeen);                        // and nothing had played yet
+        await player.Completion.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        Assert.Equal(1, hub.BatchId);
+    }
+
+    [Fact]
     public async Task RequestIdsAreRemappedAndStrayOnesIgnored()
     {
         var ct = TestContext.Current.CancellationToken;

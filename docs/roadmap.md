@@ -186,12 +186,15 @@ sizes the budget from the smaller. It adds about 2 s to each start. Part of the 
 a CUDA context of about 150 MiB, as vLLM's check does too. When CUDA can't be read at all, the step says so and goes
 on with nvidia-smi's number, so vLLM's own error explains what is wrong.
 
+Also done: `ReplayViewTests.RecordWithTheButtonThenReplayFromThePage` failed now and then under load, and failed the
+first CI run. The cause was a race, not the disk: a replay reset its narration after the player's thread had started,
+so on a slow machine the thread could apply the recorded run's start first, and the "A run starts" card never fired.
+The narration now resets inside the player's start, after the hub is cleared and before the first event plays; a test
+holds that order.
+
 **Still open:**
 - (Low) After a walkthrough stop that opens another page, Back can't return to the tour's own page. No shipped tour has such
   a stop yet.
-- (Low) `ReplayViewTests.RecordWithTheButtonThenReplayFromThePage` failed once while all three test projects ran at the same
-  time, then passed in fifteen later runs, under load too. C: was full at the time, which would stop the recording from
-  saving; the test now says how long it waited, what it found and how much disk was free, so a repeat will say why.
 
 ## 6. Observe: simulated GPUs, scenarios and assist mode
 

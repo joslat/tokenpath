@@ -676,9 +676,10 @@ public sealed class ObservatoryController : IDisposable
                     _story = story;
                     _storyNarrator = storyScript is null ? null : new Narrator(storyScript);
                     _player = player;
-                    player.Begin();
-                    _narrator?.Reset(Hub);       // the player's first tick waits for this lock
-                    _storyNarrator?.Reset(Hub);
+                    // The narrators start over once the hub is cleared and before the first event plays. Reset after
+                    // Begin, a slow machine let the player's thread apply the run's start first, and "A run starts"
+                    // never fired.
+                    player.Begin(() => { _narrator?.Reset(Hub); _storyNarrator?.Reset(Hub); });
                 }
             }
         }
