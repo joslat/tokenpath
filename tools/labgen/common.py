@@ -126,12 +126,12 @@ FREE_BUBBLE = {"pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB s
                "title": "Free memory: {1} MiB, or {2}", "text": "Two readings of the same card. CUDA's is lower partly because asking opens a CUDA context (about 150 MiB), as vLLM's own check does; under WSL it can be a few hundred MiB lower still while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."}
 # Shown instead when CUDA couldn't be read: the budget then rests on nvidia-smi alone.
 CUDA_UNKNOWN_BUBBLE = {"pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA", "kind": "warn",
-                       "title": "CUDA couldn't be read", "text": "PyTorch couldn't open the GPU, so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."}
+                       "title": "CUDA couldn't be read", "text": "PyTorch couldn't read the GPU (vLLM's venv missing, or CUDA not starting), so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."}
 FREE_BUBBLES = [FREE_BUBBLE, CUDA_UNKNOWN_BUBBLE]
 
 SERVER_BUBBLES = [
     {"pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)", "kind": "info",
-     "title": "Budget: {3} of the GPU", "text": "{1} MiB were free (the smaller reading), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."},
+     "title": "Budget: {3} of the GPU", "text": "{1} MiB were free (the smaller of the two readings, or nvidia-smi's alone), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."},
     {"pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)", "kind": "insight", "title": "Weights: {1} GiB", "text": "Loaded in {2} s. Everything left in the budget after the weights and working memory becomes KV cache."},
     {"pattern": "GPU KV cache size: ([\\d,]+) tokens", "kind": "success", "title": "KV cache: {1} tokens", "text": "The total context that fits across all requests at once."},
     {"pattern": "Maximum concurrency for ([\\d,]+) tokens per request: ([\\d.]+)x", "kind": "insight", "title": "{2} requests of {1} tokens fit at once", "text": "Shorter requests fit more."},

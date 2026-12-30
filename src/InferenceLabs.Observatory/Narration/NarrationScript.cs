@@ -18,6 +18,7 @@ public static class NarrationNames
     /// <summary>Name → what it means. Shown in errors, and documented in content/observe/narration.json.</summary>
     public static readonly IReadOnlyDictionary<string, string> Values = new Dictionary<string, string>(StringComparer.Ordinal)
     {
+        ["clock_s"] = "seconds on the page's clock: since it connected, or in a replay the recording's own time, the t of its events (a story's cues can use it)",
         ["running"] = "requests in the server's batch (vllm:num_requests_running)",
         ["waiting"] = "requests waiting in the server's queue (vllm:num_requests_waiting)",
         ["kv"] = "KV cache used, 0-100 (%)",
@@ -278,6 +279,15 @@ public sealed class NarrationScript
             }
             return new NarrationScript(cues);
         }
+    }
+
+    /// <summary>Both scripts' cues, <paramref name="first"/>'s first. An id in both throws <see cref="NarrationException"/>.</summary>
+    public static NarrationScript Combine(NarrationScript first, NarrationScript then)
+    {
+        var ids = first.Cues.Select(c => c.Id).ToHashSet(StringComparer.Ordinal);
+        if (then.Cues.FirstOrDefault(c => ids.Contains(c.Id)) is { } dup)
+            throw new NarrationException($"cue \"{dup.Id}\" is in both the story and narration.json: give the story's another id");
+        return new NarrationScript([.. first.Cues, .. then.Cues]);
     }
 
     static string? Str(JsonElement e, string name) => e.TryGetProperty(name, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;

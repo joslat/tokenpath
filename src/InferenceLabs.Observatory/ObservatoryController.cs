@@ -99,6 +99,8 @@ public sealed class ObservatoryController : IDisposable
     readonly System.Diagnostics.Stopwatch _wall = System.Diagnostics.Stopwatch.StartNew();
     NarrationScript? _script;
     Narrator? _narrator;
+    SessionStory? _story;            // the replay's own narration, when its session has one
+    Narrator? _storyNarrator;
     bool _scriptLoaded, _narrateLive, _narrateReplay = true, _assist;
     readonly AssistNarrator _assistNarrator = new();
     string? _assistText;
@@ -582,11 +584,32 @@ public sealed class ObservatoryController : IDisposable
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { LastSessionPath = "session not saved: " + e.Message; }
     }
 
-    /// <summary>The sessions a picker offers: the bundled sample first, then the user's recordings, newest first.</summary>
+    /// <summary>Observe's bundled stories: recordings with their own narration, in content/observe/recordings.</summary>
+    public string? StoriesFolder => ContentFolder is { } c && Directory.Exists(Path.Combine(c, "recordings")) ? Path.Combine(c, "recordings") : null;
+
+    /// <summary>
+    /// The sessions a picker offers: the bundled sample first, then the bundled stories (by file name), then the user's
+    /// recordings, newest first. A story whose narration doesn't parse is left out (its replay would say why).
+    /// </summary>
     public IReadOnlyList<SessionListing> ListSessions(int max = 30)
     {
         var list = new List<SessionListing>();
         if (SampleSessionPath is { } sp && ObserveSession.ReadHeader(sp) is { } h) list.Add(new SessionListing(sp, h, Bundled: true));
+        if (StoriesFolder is { } stories)
+        {
+            try
+            {
+                foreach (var file in new DirectoryInfo(stories).GetFiles("*.jsonl").OrderBy(x => x.Name, StringComparer.Ordinal))
+                {
+                    SessionStory? story;
+                    try { story = SessionStory.For(file.FullName); }
+                    catch (NarrationException) { continue; }
+                    if (story is not null && ObserveSession.ReadHeader(file.FullName) is { } sh)
+                        list.Add(new SessionListing(file.FullName, sh, Bundled: true, Story: story.Title));
+                }
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        }
         if (SessionsFolder is { } f && Directory.Exists(f))
         {
             try
@@ -612,6 +635,8 @@ public sealed class ObservatoryController : IDisposable
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         var session = await Task.Run(() => ObserveSession.Load(sessionPath), ct).ConfigureAwait(false);
+        // Its story, if it has one: read before anything stops, so a broken story fails the replay cleanly.
+        var story = await Task.Run(() => SessionStory.For(sessionPath), ct).ConfigureAwait(false);
         Interlocked.Increment(ref _generation);
         TryCancel(_connectCts);                  // a Connect still probing gives up and starts nothing
         await _switch.WaitAsync(ct).ConfigureAwait(false);
@@ -634,10 +659,13 @@ public sealed class ObservatoryController : IDisposable
                 lock (_narration)
                 {
                     _cues.Clear();
-                    if (_narrateReplay) EnsureScriptLocked();
+                    if (_narrateReplay || story is not null) EnsureScriptLocked();
+                    _story = story;
+                    _storyNarrator = story is null ? null : new Narrator(story.ScriptWith(_script));
                     _player = player;
                     player.Begin();
                     _narrator?.Reset(Hub);       // the player's first tick waits for this lock
+                    _storyNarrator?.Reset(Hub);
                 }
             }
         }
@@ -665,6 +693,8 @@ public sealed class ObservatoryController : IDisposable
             hide = _cues.Current is not null;
             _cues.Clear();
             _narrator?.Reset(Hub);
+            _story = null;
+            _storyNarrator = null;
         }
         if (hide) CueChanged?.Invoke(null);
     }
@@ -679,6 +709,9 @@ public sealed class ObservatoryController : IDisposable
 
     /// <summary>Why narration is unavailable (no narration.json, or one that doesn't parse); null when it loaded.</summary>
     public string? NarrationError { get; private set; }
+
+    /// <summary>The story of the session being replayed (its own narration), or null.</summary>
+    public SessionStory? Story { get { lock (_narration) return _player is not null ? _story : null; } }
 
     /// <summary>The narration rules (loaded from the content folder on first use); null when unavailable.</summary>
     public NarrationScript? Narration { get { lock (_narration) { EnsureScriptLocked(); return _script; } } }
@@ -700,6 +733,7 @@ public sealed class ObservatoryController : IDisposable
                 {
                     EnsureScriptLocked();
                     _narrator?.Reset(Hub);               // what already happened doesn't fire now
+                    _storyNarrator?.Reset(Hub);
                 }
                 else
                 {
@@ -815,11 +849,13 @@ public sealed class ObservatoryController : IDisposable
             }
             else { Hub.SimWaitReason = null; Hub.SimPrefilling = null; }
             if (on || _assist) EnsureScriptLocked();
-            if ((on || _assist) && _narrator is not null)
+            // A replay with a story narrates with its cues (and the usual ones after them, if the story keeps them).
+            var narrator = (p is not null ? _storyNarrator : null) ?? _narrator;
+            if ((on || _assist) && narrator is not null)
             {
-                var fired = _narrator.Evaluate(Hub);
+                var fired = narrator.Evaluate(Hub);
                 if (on) foreach (var cue in fired) _cues.Add(cue);
-                if (_assist) _assistText = _assistNarrator.Describe(_narrator.Values, Hub.Now, _wall.Elapsed.TotalSeconds);
+                if (_assist) _assistText = _assistNarrator.Describe(narrator.Values, Hub.Now, _wall.Elapsed.TotalSeconds);
             }
             changed = _cues.Tick(_wall.Elapsed.TotalSeconds, p is { IsPlaying: true });
             if (changed && p is not null) p.CuePaused = _cues.Holding;

@@ -541,7 +541,7 @@ public class AiperfFeedTests
             Mode = ObservatoryMode.Simulated, UseNvidiaSmi = false, ContentFolder = NarrationTests.ContentFolder(),
             MetricsInterval = TimeSpan.FromMilliseconds(100), Agent = new DemoAgentOptions { ToolDelay = TimeSpan.FromMilliseconds(60) },
         });
-        await c.ConnectAsync(ct: ct);
+        await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);   // not Live, even with a vLLM on port 8000
         var narrator = new Narrator(NarrationScript.Load(Path.Combine(NarrationTests.ContentFolder(), "narration.json")));
         var fired = new List<string>();
         c.SetExternalLoad(8);

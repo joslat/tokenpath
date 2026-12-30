@@ -71,14 +71,18 @@ public class ObserveButtonTests
         var menu = w.GetVisualDescendants().OfType<MenuFlyoutPresenter>().SingleOrDefault();
         Assert.NotNull(menu);
         var items = menu.GetVisualDescendants().OfType<MenuItem>().Where(m => m.IsEffectivelyVisible).ToList();
-        Assert.Equal(3, items.Count);                                        // the bundled sample, the recording, then Compare
+        // The bundled sample, the bundled stories, the recording, then Compare.
+        var stories = ov.Controller.ListSessions().Count(s => s.Story is not null);
+        Assert.True(stories >= 1, "no bundled story is listed");
+        Assert.Equal(3 + stories, items.Count);
         Assert.Equal("Compare two runs…", items[^1].Header as string);
         Assert.True(items[^1].IsEnabled);
         Assert.StartsWith("Sample · ", items[0].Header as string);
+        Assert.All(items.Skip(1).Take(stories), i => Assert.StartsWith("Story · ", i.Header as string));
         Assert.Equal(ov.ReplayChoices(), items.Select(i => i.Header as string));
         Assert.True(menu.Bounds.Width > 200, $"the menu is {menu.Bounds.Width} px wide");
 
-        Click(w, items[1]);
+        Click(w, items[^2]);                                                 // the user's own recording
         Assert.True(PumpUntil(() => ov.IsReplaying, 10000), "picking the recording didn't start its replay");
         Assert.Equal(ObservatoryMode.Replay, ov.Hub.Server.Mode);
 

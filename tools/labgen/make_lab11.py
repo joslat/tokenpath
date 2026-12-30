@@ -19,14 +19,13 @@ AFTER = {
         "no single gap is long. The long prompt itself was a little faster in one piece (1,790 ms alone against 1,891). "
         "Not because of the extra steps: at 4,096 tokens two chunks cost only about 5 ms more than one. The difference "
         "grows with the prompt and sits in the fit's squared part (3.1 against 3.6 ms per (1,000 tokens)², while the "
-        "per-token part is the same): each chunk's attention reads back the keys and values of every chunk before it from "
-        "the KV cache, which one pass doesn't need. The bigger step budget also needs more working memory: the KV cache "
-        "shrank from 23,984 to 22,016 tokens."),
+        "per-token part is the same): attention cost more done in chunks. The bigger step budget also needs more working "
+        "memory: the KV cache shrank from 23,984 to 22,016 tokens."),
     "chunk512": (
         "512-token chunks cut the longest pause to 92 ms (from 328 with 2,048 and 1,765 with none), spread over 30 slow "
         "steps; the total lost was again about 1.76 s. The long prompt paid for it: 2,034 ms alone, 14% more than in one "
-        "piece: 30 steps each pay their fixed cost, each chunk's attention reads back the ones before it, and 512 tokens "
-        "keep the GPU less busy than 2,048. That's the dial: smaller chunks protect the users already decoding (their worst ITL), bigger chunks get new "
+        "piece: 30 steps each pay their fixed cost, attention costs more in chunks (as it did at 2,048), and 512 tokens "
+        "use the GPU less fully than 2,048. That's the dial: smaller chunks protect the users already decoding (their worst ITL), bigger chunks get new "
         "prompts their first token sooner."),
     "small": (
         "Qwen3-0.6B needed exactly the same 112 KiB per token: the KV cache depends on layers, KV heads and head size, not "
@@ -204,9 +203,9 @@ lab = {
     "predictions": [
         {"id": "kv_kib", "step": "chunked", "label": "KV cache per token, Qwen3-1.7B (KiB)", "metric": "file:longctx.txt:result kv: ([\\d.]+) KiB", "unit": "KiB",
          "hint": "28 layers, each with 8 KV heads of 128 numbers, for K and for V, 2 bytes each"},
-        {"id": "ttft_long", "step": "chunked", "label": "TTFT of a {{long}}-token prompt (ms)", "metric": "file:longctx.txt:result ttft \\d+: ([\\d.]+) ms", "unit": "ms",
+        {"id": "ttft_long", "step": "chunked", "label": "TTFT of the long prompt, {{long}} tokens asked for (ms)", "metric": "file:longctx.txt:result ttft \\d+: ([\\d.]+) ms", "unit": "ms",
          "hint": "About 12,000 prompt tokens a second for short prompts on this card, and attention grows with the square of the length"},
-        {"id": "itl_long", "step": "chunked", "label": "ITL with {{long}} tokens of context (ms)", "metric": "file:longctx.txt:result itl: .*long ([\\d.]+) ms", "unit": "ms",
+        {"id": "itl_long", "step": "chunked", "label": "ITL with the long prompt as context, {{long}} tokens asked for (ms)", "metric": "file:longctx.txt:result itl: .*long ([\\d.]+) ms", "unit": "ms",
          "hint": "About 9.5 ms with a short prompt, plus 1.72 GB of KV cache read at 448 GB/s at every step"},
         {"id": "gap_whole", "step": "whole", "label": "The other user's longest pause, chunking off (ms)", "metric": "file:longctx.txt:result stall: .*max gap (\\d+) ms", "unit": "ms",
          "hint": "The whole {{long}}-token prefill in one step, while the other user's next token waits"},

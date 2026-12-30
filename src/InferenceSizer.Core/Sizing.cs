@@ -50,7 +50,8 @@ public class Sizing
     /// <summary>
     /// Extra work of attention itself, as a share of <see cref="PrefillSeconds"/>: attention width × layers × input tokens ÷
     /// parameters. Small until prompts get long. An estimate: at 15,000 tokens it gives 59% of prefill for Qwen3 0.6B and 34%
-    /// for Qwen3 1.7B, where Lab 11 measured 59% and 43% on an RTX 3070 (attention kernels run below the matrix ones' speed).
+    /// for Qwen3 1.7B, where Lab 11 measured 59% and 43% on an RTX 3070. ActiveB counts the embedding table, which prefill
+    /// barely uses, and attention's kernels run at their own speed, so the estimate and the measurement don't track exactly.
     /// </summary>
     public double AttentionShare { get; }
     public double PrefillWithAttention => PrefillSeconds * (1 + AttentionShare);

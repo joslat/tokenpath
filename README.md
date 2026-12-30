@@ -141,7 +141,7 @@ Your runs and notebooks go to `runs/`, which git ignores: they're measurements f
 | `content/glossary.json` | Terms, flags and command words explained on hover |
 | `content/guide.json` | The learning route: the Start page's text, the map, the four stages, and per lab its time, needs, outcome, pointers and explain-it-back questions. Checked by `tools/labgen/guidecheck.py` |
 | `content/walkthroughs` | The guided tours (**? Tour** or F1), one file per page: each stop names the part it frames. The tests check every name exists |
-| `content/observe` | Observe's narration cards (`narration.json`, with the rules for when each appears), its scenarios (`scenarios.json`) and a recorded live run (`sample-session.jsonl`) |
+| `content/observe` | Observe's narration cards (`narration.json`, with the rules for when each appears), its scenarios (`scenarios.json`), a recorded live run (`sample-session.jsonl`) and stories, recordings with their own narration (`recordings/`) |
 | `content/lab5`, `content/k8s`, … | Small scripts and manifests that steps run |
 | `tools/labgen` | One generator per lab from Lab 2 on (`make_labN.py`; Lab 1 is edited in `content/labs/lab1.json` directly), shared helpers, `chipcheck.py` and `guidecheck.py` |
 | `tools/verify` | The harness that runs a lab's steps exactly as the app wraps them |

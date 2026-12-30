@@ -74,7 +74,7 @@ public sealed class CompareRunsView : UserControl
     };
 
     /// <summary>Done when the picked pair is on show (tests wait on it).</summary>
-    public Task Loaded { get; private set; } = Task.CompletedTask;
+    public Task Comparing { get; private set; } = Task.CompletedTask;
 
     /// <summary>Reads a session off the UI thread, once per path: a long session holds hundreds of thousands of events.</summary>
     async Task<(RunProfile? Profile, string? Problem)> LoadAsync(int index)
@@ -91,7 +91,7 @@ public sealed class CompareRunsView : UserControl
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException) { return (null, e.Message); }
     }
 
-    void Update() => Loaded = UpdateAsync();
+    void Update() => Comparing = UpdateAsync();
 
     async Task UpdateAsync()
     {
@@ -108,7 +108,7 @@ public sealed class CompareRunsView : UserControl
             foreach (var chart in new[] { _tps, _wait, _kv, _ttft }) chart.Set([], []);
             return;
         }
-        string na = Name(a, "A"), nb = Name(b, "B");
+        string na = RunName(a, "A"), nb = RunName(b, "B");
         var lines = RunProfile.Compare(a, b, na, nb);
         foreach (var line in lines.Count > 0 ? lines : ["These two runs have no calls to compare yet."])
             _said.Children.Add(Text(line, Palette.Ink, 14));
@@ -141,7 +141,7 @@ public sealed class CompareRunsView : UserControl
         _ttft.Set(a.Ttft, b.Ttft);
     }
 
-    static string Name(RunProfile p, string fallback) =>
+    static string RunName(RunProfile p, string fallback) =>
         p.Agents > 0 ? $"{fallback} ({p.Agents} agent{(p.Agents == 1 ? "" : "s")})" : fallback;
 
     static string Ms(double? v, string fmt) => v is double d ? d.ToString(fmt, Inv) + " ms" : "–";

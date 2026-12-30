@@ -381,7 +381,7 @@ lab = {
                         "~/.venvs/vllm/bin/hf": "Hugging Face's CLI, installed with vLLM.",
                         "download": "Fetch the model into the cache first: from the cache if it's already there, otherwise from huggingface.co. The server below then starts offline.",
                         "--quiet": "Print only the folder, not a progress bar per file.",
-                        "2>/dev/null": "Hide the offline attempt's error when the model isn't cached yet; the online download after || then fetches it.",
+                        "2>/dev/null": "Hide error messages: the offline attempt's when the model isn't cached yet (the online download after || then fetches it), and PyTorch's warnings when it reads CUDA's free memory.",
                         "||": "Run what follows only if the command before it failed.",
                     },
                     "bubbles": [SERVER_BUBBLES[i] for i in (0, 2, 5, 6, 9, 10, 11, 12)] + FREE_BUBBLES + [

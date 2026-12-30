@@ -362,7 +362,7 @@
               "pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA",
               "kind": "warn",
               "title": "CUDA couldn't be read",
-              "text": "PyTorch couldn't open the GPU, so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
+              "text": "PyTorch couldn't read the GPU (vLLM's venv missing, or CUDA not starting), so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
             }
           ]
         },
@@ -575,7 +575,7 @@
               "pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA",
               "kind": "warn",
               "title": "CUDA couldn't be read",
-              "text": "PyTorch couldn't open the GPU, so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
+              "text": "PyTorch couldn't read the GPU (vLLM's venv missing, or CUDA not starting), so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
             }
           ]
         },
@@ -704,7 +704,7 @@
               "pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA",
               "kind": "warn",
               "title": "CUDA couldn't be read",
-              "text": "PyTorch couldn't open the GPU, so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
+              "text": "PyTorch couldn't read the GPU (vLLM's venv missing, or CUDA not starting), so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
             }
           ]
         },
@@ -765,7 +765,7 @@
             "~/.venvs/vllm/bin/hf": "Hugging Face's CLI, installed with vLLM.",
             "download": "Fetch the model into the cache first: from the cache if it's already there, otherwise from huggingface.co. The server below then starts offline.",
             "--quiet": "Print only the folder, not a progress bar per file.",
-            "2>/dev/null": "Hide the offline attempt's error when the model isn't cached yet; the online download after || then fetches it.",
+            "2>/dev/null": "Hide error messages: the offline attempt's when the model isn't cached yet (the online download after || then fetches it), and PyTorch's warnings when it reads CUDA's free memory.",
             "||": "Run what follows only if the command before it failed."
           },
           "bubbles": [
@@ -827,7 +827,7 @@
               "pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA",
               "kind": "warn",
               "title": "CUDA couldn't be read",
-              "text": "PyTorch couldn't open the GPU, so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
+              "text": "PyTorch couldn't read the GPU (vLLM's venv missing, or CUDA not starting), so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
             },
             {
               "pattern": "(?i)(awq_marlin|marlin)",

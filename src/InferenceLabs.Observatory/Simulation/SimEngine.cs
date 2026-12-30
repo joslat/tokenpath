@@ -286,7 +286,7 @@ public sealed class SimEngine
         {
             if (_step is { } s)
             {
-                if (s.End > t) return;
+                if (s.End > t) { Arrive(t); return; }   // past the API server now: waiting, though the step runs on
                 Now = s.End;
                 Complete(s);
                 _step = null;

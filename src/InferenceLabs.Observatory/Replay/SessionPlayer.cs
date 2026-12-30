@@ -114,6 +114,7 @@ public sealed class SessionPlayer : IDisposable
             Gpu = h.Gpu,
             Base = _base,
             Duration = Duration,
+            RecordedStart = Start,
         });
         _thread = new Thread(Run) { IsBackground = true, Name = "Observatory replay" };
         _thread.Start();

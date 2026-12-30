@@ -514,3 +514,20 @@ fixes held. Two medium findings and seven lows, all fixed:
 | R17-7 | low | Nits: "vLLM's log below" (it's above), "Ubuntu's own Python" (it's the lab venv's, in Labs 5, 10, 11 and 12), "the same +4.3 ms as the 1.7B" (4.1), vLLM's warning when chunking is off had no bubble, and recall r3 sent learners to Lab 8 for disaggregation (Lab 6 compares it). | All corrected; the warning has a bubble. |
 | R17-8 | low | The Calculator's 59% matched Lab 11 partly by luck: for the 1.7B it gives 34% against the measured 43%. | Called an estimate wherever it's quoted, with both models' numbers; the test pins both as the formula's values. |
 | R17-9 | low | Simulated TTFT came out about 8 ms below Lab 11's for short prompts: the simulator had no time outside the engine. | A request spends 8 ms in the HTTP request and the API server before the scheduler sees it, not counted as waiting; the TTFT test no longer adds it by hand. |
+
+Round 18 checked the round-17 fixes: the memory probe under `set -euo pipefail` (normal, CUDA hidden, vLLM's venv
+missing), Lab 11's report for a shortened prompt on a real run (7,192 tokens), and the simulator's 8 ms before the
+scheduler (aborts during it, 64 arrivals in one step, a request too big for the KV cache). All nine held. No medium
+or high findings; four lows and four nits, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R18-1 | low | Lab 11 said each chunk's attention reads back the keys and values of the chunks before it, "which one pass doesn't need". vLLM's FLASH_ATTN backend reads the KV cache for every prefill, one pass too; the runs show only that attention costs more in chunks. | The texts state the measurement, not a mechanism. |
+| R18-2 | low | In the simulator, a request past its 8 ms didn't count as waiting until the step running then ended: during a long prefill step, the Waiting chart and Assist under-reported. | It joins the queue at its time, step or no step; a test checks it during a 12,000-token prefill. |
+| R18-3 | low | In Lab 2's quantized step, the memory probe's `2>/dev/null` chip showed the text for the offline download attempt, which shares the chip. | One text covers both uses. |
+| R18-4 | low | Lab 11's prediction labels said "a 15,000-token prompt" beside values measured on a shortened one. | "The long prompt, N tokens asked for". |
+| R18-5 | nit | The CUDA-unknown bubble said PyTorch couldn't open the GPU, also when vLLM's venv is missing; the budget bubble said "the smaller reading" with only one; a Sizing comment blamed slow attention kernels; narration's TTFT card left out the trip to the server. | Each says what it measures. |
+
+Observe's stories (recorded scenarios) were built after round 18. Recording them found a test bug: the AIPerf
+narration test connected without naming a mode, so with a vLLM listening on port 8000 it went Live and its simulated
+AIPerf never started. It names Simulated now.

@@ -1,0 +1,39 @@
+{
+  "title": "The same run, with long prefills capped",
+  "about": "As the story before, with vLLM started with --long-prefill-token-threshold 1024.",
+  "general": false,
+  "cues": [
+    {
+      "id": "cap-start",
+      "when": "batch_started",
+      "target": "TourAgentPane",
+      "pause": true,
+      "title": "The same run, with long prefills capped",
+      "text": "Again another client sent 12,000 random tokens 0.3 s before the four agents. This server runs with --long-prefill-token-threshold 1024: a prompt longer than that gets at most 1,024 tokens of a step, which leaves the other 1,024 of the step's 2,048 for other requests."
+    },
+    {
+      "id": "cap-ttft",
+      "when": "first_token",
+      "target": "TourSpans",
+      "pause": true,
+      "title": "First token after {ttft_ms:0} ms",
+      "text": "It was 807 ms without the cap. Each step now prefills 1,024 tokens of the long prompt and still has room for the agents' prompts, which need only a few tokens each: as before, they are almost all in the prefix cache."
+    },
+    {
+      "id": "cap-decode",
+      "when": "itl_ms >= 15",
+      "target": "TourEngineNumbers",
+      "pause": true,
+      "title": "Tokens come slower: {itl_ms:0} ms apart",
+      "text": "Without the cap, the agents' tokens came about 8 to 10 ms apart. Now every step also carries 1,024 tokens of the long prompt's prefill, so each step, and each token, takes longer. The cap moved the agents' wait from before their first token to between their tokens."
+    },
+    {
+      "id": "cap-done",
+      "when": "batch_finished",
+      "target": "TourSplit",
+      "pause": true,
+      "title": "What the cap bought",
+      "text": "The run took {batch_s:0.0} s, against 2.4 s without the cap: the agents saw their first token 4 to 5× sooner, but their plan calls ended no sooner. The other client's answer took 1.58 s instead of 1.45 s, since its prefill now takes 12 steps instead of 6. The cap suits streaming chat, where the first word matters most; it adds no throughput."
+    }
+  ]
+}

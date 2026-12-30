@@ -598,13 +598,16 @@ public sealed class ObservatoryView : UserControl, IDisposable
         }
     }
 
-    /// <summary>Opens "Compare two runs" in its own window: A is the first session listed (the sample), B the next (your
-    /// newest recording).</summary>
+    /// <summary>Opens "Compare two runs" in its own window: A is the first session listed (the sample), B your newest
+    /// recording (the next one listed, a story, when you have none).</summary>
     public CompareRunsView? OpenCompare()
     {
         var list = Controller.ListSessions(30);
         if (list.Count < 2 || _disposed) return null;
-        var view = new CompareRunsView(list, 0, 1);
+        int b = 1;
+        while (b < list.Count - 1 && list[b].Bundled) b++;
+        if (list[b].Bundled) b = 1;
+        var view = new CompareRunsView(list, 0, b);
         var window = new Window { Title = "Compare two runs", Width = 1180, Height = 900, Content = view };
         if (TopLevel.GetTopLevel(this) is Window owner) window.Show(owner); else window.Show();
         return view;
@@ -854,7 +857,9 @@ public sealed class ObservatoryView : UserControl, IDisposable
         if (text.Length == 0 && player is not null)
             text = player.Ended
                 ? "End of the recording. ↻ Replay again, pick another session under Replay ▾, or press Live or Simulated to leave the replay."
-                : $"Replaying {player.Session.Header.Describe()} at {ObservatoryPainter.SpeedText(player.Speed)}. Click a lane to follow that agent; Pause holds the frame.";
+                : Controller.Story is { } story
+                    ? $"Story: {story.Title}, at {ObservatoryPainter.SpeedText(player.Speed)}. {story.About}"
+                    : $"Replaying {player.Session.Header.Describe()} at {ObservatoryPainter.SpeedText(player.Speed)}. Click a lane to follow that agent; Pause holds the frame.";
         if (text.Length == 0)
         {
             if (running) text = $"Running {Hub.Lanes.Count} scripted agent{(Hub.Lanes.Count == 1 ? "" : "s")}: watch the requests go down, wait or join the batch, and the tokens come back up. Click a lane to follow that agent.";

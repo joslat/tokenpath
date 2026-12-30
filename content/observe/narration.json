@@ -9,6 +9,7 @@
     "Keys starting with _ are comments. The app checks this file when it loads it (and a test parses it)."
   ],
   "_values": {
+    "clock_s": "seconds on the page's clock: since it connected, or in a replay the recording's own time, the t of its events (a story's cues can use it)",
     "running": "requests in the server's batch (vllm:num_requests_running)",
     "waiting": "requests waiting in the server's queue (vllm:num_requests_waiting)",
     "kv": "KV cache used, 0-100 (%)",
@@ -84,7 +85,7 @@
       "when": "first_token",
       "target": "TourSpans",
       "title": "First token after {ttft_ms:0} ms",
-      "text": "Before it, the engine ran prefill: the prompt's tokens processed together, in chunks of up to the step's token budget (2,048 on an 8 GB card), writing their keys and values into the KV cache. Time to first token is time in the queue plus prefill. From here on, decode makes one token per step.",
+      "text": "Before it, the engine ran prefill: the prompt's tokens processed together, in chunks of up to the step's token budget (2,048 on an 8 GB card), writing their keys and values into the KV cache. Time to first token is the trip to the server, time in the queue, and prefill. From here on, decode makes one token per step.",
       "pause": true
     },
     {

@@ -83,6 +83,7 @@ public sealed class Narrator
         var m = hub.Metrics;
         var w = hub.Window;
         double now = hub.Now;
+        _values["clock_s"] = hub.Replay is { } replay ? replay.RecordedTime(now) : now;   // in a replay: the recording's t
         _values["running"] = m?.Running ?? double.NaN;
         _values["waiting"] = m?.Waiting ?? double.NaN;
         _values["kv"] = m?.KvUsage is double kv ? kv * 100 : double.NaN;

@@ -49,6 +49,22 @@ public class SimulatorTests
     }
 
     [Fact]
+    public void A_request_counts_as_waiting_once_past_the_API_server_even_while_a_long_step_runs()
+    {
+        var e = new SimEngine();
+        var sink = new CountingSink();
+        e.Submit(12_000, Unique(12_000, 5), 1, Forever, sink, 0);
+        e.AdvanceTo(0.05);                                    // the long prompt's first chunk is running
+        e.Submit(500, Unique(500, 6), 1, Forever, sink, 0.1);
+        e.AdvanceTo(0.105);
+        Assert.Equal(0, e.WaitingCount);                      // still in the HTTP request and the API server
+        e.AdvanceTo(0.110);
+        Assert.Equal(1, e.WaitingCount);                      // in vLLM's queue now, though a step is still running
+        RunToEnd(e);
+        Assert.Equal(2, sink.Finished.Count);
+    }
+
+    [Fact]
     public void A_cached_prefix_saves_its_compute_but_still_counts_in_attention()
     {
         var s = new SimSpec();

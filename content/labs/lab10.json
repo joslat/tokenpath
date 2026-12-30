@@ -173,7 +173,7 @@
               "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
               "kind": "info",
               "title": "Budget: {3} of the GPU",
-              "text": "{1} MiB were free (the smaller reading), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+              "text": "{1} MiB were free (the smaller of the two readings, or nvidia-smi's alone), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
             },
             {
               "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
@@ -227,7 +227,7 @@
               "pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA",
               "kind": "warn",
               "title": "CUDA couldn't be read",
-              "text": "PyTorch couldn't open the GPU, so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
+              "text": "PyTorch couldn't read the GPU (vLLM's venv missing, or CUDA not starting), so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
             },
             {
               "pattern": "free c1: (\\d+) requests · valid JSON (\\d+)/\\d+ \\((\\d+) with",
@@ -350,7 +350,7 @@
               "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
               "kind": "info",
               "title": "Budget: {3} of the GPU",
-              "text": "{1} MiB were free (the smaller reading), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+              "text": "{1} MiB were free (the smaller of the two readings, or nvidia-smi's alone), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
             },
             {
               "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
@@ -404,7 +404,7 @@
               "pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA",
               "kind": "warn",
               "title": "CUDA couldn't be read",
-              "text": "PyTorch couldn't open the GPU, so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
+              "text": "PyTorch couldn't read the GPU (vLLM's venv missing, or CUDA not starting), so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
             },
             {
               "pattern": "free c1: (\\d+) requests · valid JSON (\\d+)/\\d+ \\((\\d+) with",
@@ -533,7 +533,7 @@
               "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
               "kind": "info",
               "title": "Budget: {3} of the GPU",
-              "text": "{1} MiB were free (the smaller reading), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+              "text": "{1} MiB were free (the smaller of the two readings, or nvidia-smi's alone), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
             },
             {
               "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
@@ -587,7 +587,7 @@
               "pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA",
               "kind": "warn",
               "title": "CUDA couldn't be read",
-              "text": "PyTorch couldn't open the GPU, so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
+              "text": "PyTorch couldn't read the GPU (vLLM's venv missing, or CUDA not starting), so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
             },
             {
               "pattern": "free c1: (\\d+) requests · valid JSON (\\d+)/\\d+ \\((\\d+) with",
@@ -711,7 +711,7 @@
               "pattern": "free at start: (\\d+) MiB of (\\d+) MiB -> --gpu-memory-utilization ([\\d.]+)",
               "kind": "info",
               "title": "Budget: {3} of the GPU",
-              "text": "{1} MiB were free (the smaller reading), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
+              "text": "{1} MiB were free (the smaller of the two readings, or nvidia-smi's alone), minus the headroom you left for Windows. vLLM will use at most {3} × {2} MiB, for weights, working memory and KV cache together."
             },
             {
               "pattern": "Model loading took ([\\d.]+) GiB(?: memory)? and ([\\d.]+)",
@@ -765,7 +765,7 @@
               "pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA",
               "kind": "warn",
               "title": "CUDA couldn't be read",
-              "text": "PyTorch couldn't open the GPU, so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
+              "text": "PyTorch couldn't read the GPU (vLLM's venv missing, or CUDA not starting), so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
             },
             {
               "pattern": "free c1: (\\d+) requests · valid JSON (\\d+)/\\d+ \\((\\d+) with",

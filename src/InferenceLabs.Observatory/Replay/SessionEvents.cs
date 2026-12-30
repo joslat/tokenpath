@@ -31,8 +31,9 @@ public sealed record ToolStartEvent(double T, int Agent) : SessionEvent(T);
 public sealed record ToolEndEvent(double T, int Agent, string Result) : SessionEvent(T);
 public sealed record AgentEndEvent(double T, int Agent, LaneStatus Status, string? Error) : SessionEvent(T);
 
-/// <summary>A session a picker can offer: the bundled sample, or one of the user's recordings.</summary>
-public sealed record SessionListing(string Path, SessionHeader Header, bool Bundled)
+/// <summary>A session a picker can offer: the bundled sample, a bundled story (a recording with its own narration), or
+/// one of the user's recordings.</summary>
+public sealed record SessionListing(string Path, SessionHeader Header, bool Bundled, string? Story = null)
 {
-    public string Label => (Bundled ? "Sample · " : "") + Header.Describe();
+    public string Label => Story is { } s ? $"Story · {s}" : (Bundled ? "Sample · " : "") + Header.Describe();
 }

@@ -59,6 +59,8 @@ public sealed record ReplayInfo
     public double Base { get; init; }
     /// <summary>Recorded seconds the replay lasts.</summary>
     public double Duration { get; init; }
+    /// <summary>The recording's own time (its events' t) at which the replay starts, after the skipped lead-in.</summary>
+    public double RecordedStart { get; init; }
     /// <summary>The last event has played: the page holds the last frame.</summary>
     public bool Ended { get; init; }
     /// <summary>The clock stands still on a narration card until the user continues.</summary>
@@ -68,6 +70,9 @@ public sealed record ReplayInfo
 
     /// <summary>Recorded seconds played so far.</summary>
     public double Position(double hubNow) => Math.Clamp(hubNow - Base, 0, Duration);
+
+    /// <summary>Where the replay stands on the recording's own clock (the t its events carry).</summary>
+    public double RecordedTime(double hubNow) => RecordedStart + Position(hubNow);
 }
 
 /// <summary>A fixed-length history of one measure, for a sparkline. NaN = not reported.</summary>
