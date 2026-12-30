@@ -40,6 +40,12 @@ public sealed record SimSpec
     /// context. Lab 11's fit: 3.12 ms per (1,000 tokens)², 59% of a 15,000-token TTFT.
     /// </summary>
     public double AttentionSecondsPerTokenSquared { get; init; } = 3.12e-9;
+    /// <summary>
+    /// From a request's arrival until the scheduler sees it: the HTTP request and vLLM's API server. Lab 11's measured TTFT
+    /// for Qwen3-0.6B was about 8 ms more than its engine steps at every length (its fit's intercept, 9 ms, holds a step's
+    /// fixed cost too). Not counted as waiting: vLLM's queue doesn't hold the request yet.
+    /// </summary>
+    public double RequestOverheadSeconds { get; init; } = 0.008;
     public int MaxNumSeqs { get; init; } = 256;
     /// <summary>The scheduler's token budget per step (vLLM's max_num_batched_tokens; chunked prefill).</summary>
     public int MaxBatchedTokens { get; init; } = 2048;
@@ -212,6 +218,7 @@ public sealed class SimEngine
     readonly Dictionary<ulong, CacheEntry> _cache = new();
     readonly LinkedList<ulong> _freeLru = new();
     readonly List<SimRequest> _waiting = [];
+    readonly List<SimRequest> _arriving = [];   // submitted, not yet past the API server (in order of arrival)
     readonly List<SimRequest> _running = [];
     readonly Dictionary<long, SimRequest> _byId = new();
     long _nextId, _admitCounter;
@@ -244,7 +251,7 @@ public sealed class SimEngine
     public double PrefixHits => _prefixHits;
     public double PrefixQueries => _prefixQueries;
     public double Preemptions => _preemptions;
-    public bool HasWork => _waiting.Count > 0 || _running.Count > 0;
+    public bool HasWork => _arriving.Count > 0 || _waiting.Count > 0 || _running.Count > 0;
     public IReadOnlyList<SimRequest> Running => _running;
     public IReadOnlyList<SimRequest> WaitingRequests => _waiting;
 
@@ -257,7 +264,7 @@ public sealed class SimEngine
     {
         if (at > Now && _step is null) Now = at;
         var r = new SimRequest(++_nextId, Math.Max(1, promptTokens), blockHashes, Math.Max(1, maxTokens), text, sink, at, external);
-        _waiting.Add(r);
+        _arriving.Add(r);
         _byId[r.Id] = r;
         return r;
     }
@@ -286,8 +293,28 @@ public sealed class SimEngine
                 continue;
             }
             if (!HasWork) { if (t > Now) Now = t; return; }
+            Arrive(Now);
             _step = Plan(Now);
-            if (_step is null) { if (t > Now) Now = t; return; }
+            if (_step is null)
+            {
+                // Idle until the next request is past the API server, if that's before t: start there, not at t.
+                double next = _arriving.Count > 0 ? _arriving.Min(a => a.ArrivedAt) + Spec.RequestOverheadSeconds : double.MaxValue;
+                if (next > Now && next <= t) { Now = next; continue; }
+                if (t > Now) Now = t;
+                return;
+            }
+        }
+    }
+
+    /// <summary>Requests whose API-server time is over join the scheduler's queue, in order of arrival.</summary>
+    void Arrive(double now)
+    {
+        for (int i = 0; i < _arriving.Count; i++)
+        {
+            var r = _arriving[i];
+            if (r.ArrivedAt + Spec.RequestOverheadSeconds > now + 1e-12) continue;
+            _arriving.RemoveAt(i--);
+            _waiting.Add(r);
         }
     }
 
@@ -415,6 +442,7 @@ public sealed class SimEngine
         Release(r);
         _running.Remove(r);
         _waiting.Remove(r);
+        _arriving.Remove(r);
         _byId.Remove(r.Id);
         r.State = SimState.Done;
         r.FinishReason = reason;
@@ -458,7 +486,7 @@ public sealed class SimEngine
         {
             r.AdmittedAt = now;
             r.CachedTokens = Math.Min(cached, r.PromptTokens);
-            _queue.Observe(now - r.ArrivedAt);
+            _queue.Observe(Math.Max(0, now - r.ArrivedAt - Spec.RequestOverheadSeconds));   // vLLM times its queue from when it gets the request
         }
         return true;
     }

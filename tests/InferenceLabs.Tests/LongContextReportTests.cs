@@ -7,20 +7,22 @@ namespace InferenceLabs.Tests;
 
 /// <summary>
 /// Lab 11's report from its client's output and vLLM's log, in their exact formats: TTFT rows keyed by prompt length
-/// (the last one by the {{long}} parameter), the stall table across four servers, and values computed from the log.
+/// (the last one by "long", whatever its length), the stall table across four servers, and values computed from the log.
 /// </summary>
 public class LongContextReportTests
 {
-    static string Longctx(double t15k, int gap, int slow, int lost, double ttftLong, bool decode) => string.Join("\n", new[]
-    {
-        "warm-up done; prompts are random token ids, so the prefix cache can't help",
-        "kv per token: 28 layers x 8 KV heads x 128 dims x 2 (K and V) x 2 bytes = 114,688 bytes (112.0 KiB)",
-        "result kv: 112.0 KiB per token, 1.72 GB at 15000 tokens",
-        "result ttft 512: 50.2 ms", "result ttft 1024: 88.0 ms", "result ttft 2048: 173.0 ms",
-        "result ttft 4096: 366.8 ms", "result ttft 8192: 838.1 ms", $"result ttft 15000: {t15k:0.0} ms",
-        "result fit: a 11.9 ms, b 71.6 ms, c 3.577 ms, attention 43%, line 1334 ms",
-    }.Concat(decode ? ["result itl: short 9.52 ms, 4096 10.88 ms, long 13.60 ms, plus 4.09 ms, read 3.84 ms"] : [])
-     .Append($"result stall: itl 9.5 ms, max gap {gap} ms, slow steps {slow}, extra {lost} ms, long ttft {ttftLong:0} ms"));
+    static readonly (int N, double Ms)[] Ttft = [(512, 50.2), (1024, 88.0), (2048, 173.0), (4096, 366.8), (8192, 838.1)];
+
+    /// <summary>The client's result lines for a long prompt of <paramref name="len"/> tokens: lengths up to it, then it.</summary>
+    static string Longctx(int len, double tLong, int gap, int slow, int lost, double ttftLong, bool decode) => string.Join("\n",
+        new[] { $"result long: {len} tokens", "warm-up done; prompts are random token ids, so the prefix cache can't help",
+                "kv per token: 28 layers x 8 KV heads x 128 dims x 2 (K and V) x 2 bytes = 114,688 bytes (112.0 KiB)",
+                $"result kv: 112.0 KiB per token, {len * 114688 / 1e9:0.00} GB at {len} tokens" }
+        .Concat(Ttft.Where(t => t.N < len).Select(t => $"result ttft {t.N}: {t.Ms:0.0} ms"))
+        .Concat([$"result ttft {len}: {tLong:0.0} ms", $"result ttft long: {tLong:0.0} ms",
+                 "result fit: a 11.9 ms, b 71.6 ms, c 3.577 ms, attention 43%, line 1334 ms"])
+        .Concat(decode ? ["result itl: short 9.52 ms, 4096 10.88 ms, long 13.60 ms, plus 4.09 ms, read 3.84 ms"] : [])
+        .Append($"result stall: itl 9.5 ms, max gap {gap} ms, slow steps {slow}, extra {lost} ms, long ttft {ttftLong:0} ms"));
 
     static string Log(double gib, int tokens, double conc) => string.Join("\n",
         "free memory: 7363 MiB says nvidia-smi, 7100 MiB says CUDA",
@@ -47,9 +49,9 @@ public class LongContextReportTests
         ctx.Notebook.ReportOpened = true;
         foreach (var (step, text, log) in new[]
                  {
-                     ("chunked", Longctx(1891.4, 328, 8, 1784, 1904, true), Log(2.56, 23984, 1.46)),
-                     ("whole", Longctx(1789.7, 1765, 1, 1755, 1804, false), Log(2.35, 22016, 1.34)),
-                     ("chunk512", Longctx(2034.1, 92, 30, 1759, 2072, false), Log(2.53, 23680, 1.45)),
+                     ("chunked", Longctx(15000, 1891.4, 328, 8, 1784, 1904, true), Log(2.56, 23984, 1.46)),
+                     ("whole", Longctx(15000, 1789.7, 1765, 1, 1755, 1804, false), Log(2.35, 22016, 1.34)),
+                     ("chunk512", Longctx(15000, 2034.1, 92, 30, 1759, 2072, false), Log(2.53, 23680, 1.45)),
                  })
             ctx.Notebook.Runs.Add(new RunRecord { StepId = step, StartedUtc = DateTime.UtcNow, RunDir = Run(tmp.Dir, step, text, log) });
 
@@ -66,7 +68,7 @@ public class LongContextReportTests
         Assert.Contains("+4.1 ms, where reading its KV cache takes 3.8 ms", md);
         Assert.Contains("KV cache per token: 111.9 KiB", md);
         Assert.Contains("1.46 requests of 16,384 tokens fit at once", md);
-        // TTFT rows: keys 512 ... and the {{long}} parameter's value.
+        // TTFT rows: keys 512 ... and the long prompt, labelled with the length the client measured.
         Assert.Contains("| 2. 512 tokens | 50 ms |", md);
         Assert.Contains("| 2. 15,000 tokens | 1,891 ms |", md);
         // The stall table: one row per server; the optional step not run shows dashes.
@@ -81,6 +83,35 @@ public class LongContextReportTests
         Assert.DoesNotContain("{=", md);
         Assert.DoesNotContain("{{", md);
         Assert.DoesNotContain("{key}", md);
+        w.Close();
+    }
+
+    /// <summary>
+    /// A learner lowers the max model length to 8,192, so the client keeps the long prompt to 7,192 tokens: the report says
+    /// 7,192 wherever it names the long prompt, and the 8,192 row is empty, not the long prompt's.
+    /// </summary>
+    [AvaloniaFact]
+    public void A_shortened_long_prompt_is_labelled_with_its_real_length()
+    {
+        using var tmp = new TempRuns();
+        var lab = ContentLoader.LoadLabs().Single(l => l.Id == "lab11");
+        var ctx = new LabContext(lab, new AppState(new Glossary()));
+        ctx.Notebook.ReportOpened = true;
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "chunked", StartedUtc = DateTime.UtcNow,
+            RunDir = Run(tmp.Dir, "chunked", Longctx(7192, 702.5, 160, 4, 610, 715, true), Log(2.56, 23984, 2.91)) });
+
+        var view = new ReportView(ctx);
+        var w = new Window { Width = 1400, Height = 1000, Content = view };
+        w.Show();
+        Dispatcher.UIThread.RunJobs();
+        string md = view.Markdown();
+
+        Assert.Contains("TTFT, the long prompt: 703 ms", md);
+        Assert.Contains("| 2. 8,192 tokens | – |", md);
+        Assert.Contains("| 2. 7,192 tokens | 703 ms |", md);
+        Assert.Contains("at 7,192 tokens it was 43% of the TTFT", md);
+        Assert.Contains("to the first token of a 7,192-token prompt", md);
+        Assert.DoesNotContain("15,000 tokens |", md);
         w.Close();
     }
 }

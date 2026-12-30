@@ -84,16 +84,18 @@ public class SizingTests
         Assert.Equal(seconds, new Sizing(Chatbot with { InputTokens = 32_000, Tp = tp }).PrefillWithAttention, tolerance);
 
     /// <summary>
-    /// Lab 11 measured Qwen3 0.6B on an RTX 3070 with a 15,000-token prompt: attention was 59% of the TTFT. Attention works
-    /// at the query heads' width, 16 × 128 = 2,048, twice the 0.6B's hidden size; with the hidden size it would be 42%.
+    /// Attention works at the query heads' width: 16 × 128 = 2,048 for Qwen3 0.6B, twice its hidden size, which gave 42%.
+    /// The estimate at 15,000 tokens: 59% of prefill for the 0.6B and 34% for the 1.7B. Lab 11 measured 59% and 43%.
     /// </summary>
     [Fact]
-    public void Attention_uses_the_query_heads_width_as_Lab_11_measured()
+    public void Attention_uses_the_query_heads_width()
     {
         var w = Chatbot with { Model = M("Qwen3 0.6B"), InputTokens = 15_000 };
         var s = new Sizing(w);
         Assert.Equal(2048, w.Model.AttentionWidth);
         Assert.Equal(0.59, s.AttentionShare / (1 + s.AttentionShare), 2);
+        var big = new Sizing(w with { Model = M("Qwen3 1.7B") });
+        Assert.Equal(0.34, big.AttentionShare / (1 + big.AttentionShare), 2);
         // Without heads the hidden size is used, so a model entry without them still works.
         Assert.Equal(4096, new ModelSpec("M", 8, 8, 32, 8, 128, 4096).AttentionWidth);
         Assert.All(C.Models, m => Assert.True(m.Heads > 0, $"{m.Name} has no heads"));

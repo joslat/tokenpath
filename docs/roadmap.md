@@ -170,7 +170,9 @@ Also done: **vLLM could refuse to start while Windows' display was idle** (mediu
 about 7,100, so vLLM asked for more than it could get and stopped ("Free memory on device … is less than desired GPU
 memory utilization"). Every step that starts vLLM (in Labs 2–5 and 10, and Observe's local server, which runs Lab 5's)
 now also asks CUDA through PyTorch (`torch.cuda.mem_get_info`, what vLLM's own check reads), prints both readings and
-sizes the budget from the smaller. It adds about 2 s to each start.
+sizes the budget from the smaller. It adds about 2 s to each start. Part of the gap is the question itself: asking opens
+a CUDA context of about 150 MiB, as vLLM's check does too. When CUDA can't be read at all, the step says so and goes
+on with nvidia-smi's number, so vLLM's own error explains what is wrong.
 
 **Still open:**
 - (Low) After a walkthrough stop that opens another page, Back can't return to the tour's own page. No shipped tour has such
@@ -211,8 +213,10 @@ sizes the budget from the smaller. It adds about 2 s to each start.
   512-token prompt's first token came after 47 ms (Lab 11 measured 27) and a 15,000-token one's after 1,039 ms (Lab 11:
   1,183), counting the 9 ms Lab 11 spends outside the engine. It now has Lab 11's two parts for Qwen3-0.6B on
   the 3070: 29.7 µs a token through the weights, and attention, 3.12 ms per (1,000 tokens)², which grows with the
-  square of the context and counts cached tokens too. Both scale with the card's BF16 compute. A test checks the
-  simulated TTFT against Lab 11's at 512, 2,048, 8,192 and 15,000 tokens.
+  square of the context and counts cached tokens too. Both scale with the card's BF16 compute. A request also spends
+  8 ms in the HTTP request and vLLM's API server before the scheduler sees it, what Lab 11 measured beyond the
+  engine's steps; it isn't counted as waiting. A test checks the simulated TTFT against Lab 11's at 512, 2,048, 8,192
+  and 15,000 tokens.
 - **Card-aware narration:** a card fires "Memory sets the pace" only where reading the weights is most of a step
   (the 3070, the L40S), and "The fixed cost sets the pace" where it isn't (A100 and up, for a 0.6B model).
 
@@ -252,8 +256,10 @@ Each follows the same pattern: predict, measure on one GPU, explain the gap.
   close to the time to read 1.72 GB of KV cache); and the pause a decoding user feels while another's long prompt is
   prefilled, with chunking off (1,765 ms), at vLLM's 2,048-token chunks (328 ms) and at 512 (92 ms). The total wait
   stayed about 1.76 s each time; smaller chunks cost the long prompt up to 14% more TTFT. What it measured corrected
-  two tools: the Calculator now sizes attention by query heads × head size (Qwen3 0.6B's is 2,048 wide, twice its
-  hidden size, which gives Lab 11's 59% at 15,000 tokens), and Observe's simulator prefills as Lab 11 measured (item 6).
+  two tools. The Calculator now sizes attention by query heads × head size: Qwen3 0.6B's is 2,048 wide, twice its
+  hidden size, so its estimate at 15,000 tokens rose from 42% of prefill to 59%, what Lab 11 measured. It is still an
+  estimate: for the 1.7B it gives 34% against the measured 43%. And Observe's simulator prefills as Lab 11 measured
+  (item 6).
 - **Quantization (next, Lab 12):** BF16 against FP8 and 4-bit weights, and an FP8 KV cache. Bytes per token, decode
   speed and a small quality check. Written; waits for a 4.7 GB download of the quantized checkpoints to be measured.
 - **Engines compared:** SGLang's RadixAttention against vLLM's prefix cache on the same agent workload; llama.cpp for

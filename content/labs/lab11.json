@@ -116,12 +116,12 @@
           "group": "gpu",
           "explain": "Starts vLLM with room for 16,384-token requests, then: the KV cache per token from the model's config; TTFT at 512 to 15,000 tokens, three tries each; ITL with a short, a 4,096-token and a 15,000-token context; and one user decoding while another sends 15,000 tokens.",
           "watch": "The KV cache per token, then vLLM's own KV cache size in its log. TTFT growing faster than the prompt. ITL growing with the context. The decoding user's longest pause.",
-          "after": "In testing the KV cache needed 112 KiB per token, what the config predicts, and vLLM's log agreed: 2.56 GiB for 23,984 tokens. One 16,384-token request takes 1.75 GiB of it, so only 1.46 fit at once. TTFT went from 50 ms at 512 tokens to 1,891 ms at 15,000: about 11,800 prompt tokens a second up to 2,048 tokens, 7,900 at 15,000. A straight line through the short prompts predicted 1,334 ms; the fit's squared term, attention, was 43% of the long prompt's TTFT. Every later token paid too: ITL rose from 9.5 ms with a short prompt to 13.6 ms with 15,000 tokens of context, +4.1 ms, against the 3.8 ms that reading 1.72 GB of KV cache at 448 GB/s takes. And the user decoding beside the long prompt waited: its tokens normally came every 9.5 ms, but 8 steps, one per 2,048-token chunk, took up to 328 ms each, 1.8 s lost in all.",
-          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab11/longctx.py --port {{port}} --model {{model}} --long {{long}} --bandwidth {{bandwidth}} --parts kv,ttft,decode,stall --out {{run_dir}} | tee -a {{run_dir}}/longctx.txt",
+          "after": "In testing the KV cache needed 112 KiB per token, what the config predicts, and vLLM's log agreed: 2.56 GiB for 23,984 tokens. One 16,384-token request takes 1.75 GiB of it, so only 1.46 fit at once. TTFT went from 50 ms at 512 tokens to 1,891 ms at 15,000: about 11,800 prompt tokens a second up to 2,048 tokens, 7,900 at 15,000. A straight line through the short prompts predicted 1,334 ms; the fit's squared term, attention, was 43% of the long prompt's TTFT. Every later token paid too: ITL rose from 9.5 ms with a short prompt to 13.6 ms with 15,000 tokens of context, +4.1 ms, against the 3.8 ms that reading 1.72 GB of KV cache at 448 GB/s takes. And the user decoding beside the long prompt waited: its tokens normally came every 9.5 ms, but about one step per 2,048-token chunk (8 here) took up to 328 ms, 1.8 s lost in all.",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null || true)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab11/longctx.py --port {{port}} --model {{model}} --long {{long}} --bandwidth {{bandwidth}} --parts kv,ttft,decode,stall --out {{run_dir}} | tee -a {{run_dir}}/longctx.txt",
           "annotations": {
-            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. In WSL it can be several hundred MiB below nvidia-smi's, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
+            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. It comes out lower than nvidia-smi's, partly because asking opens a CUDA context (about 150 MiB, as vLLM's check does too), and in WSL by a few hundred MiB more, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
             "-c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)'": "python -c runs this one line: mem_get_info() returns (free, total) in bytes, and >> 20 divides by 2²⁰ to get MiB.",
-            "2>/dev/null)": "Hide PyTorch's warnings. If PyTorch can't load, CUDA stays empty and nvidia-smi's number is used.",
+            "true)": "After 2>/dev/null hides PyTorch's warnings: if PyTorch or CUDA can't start, || true keeps the step going (it runs with set -e, which stops at a failed command). CUDA stays empty, nvidia-smi's number is used, and vLLM's own start says what is wrong.",
             "\"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"": "Show both readings, so you see when they differ.",
             "FREE=$(awk": "Keep the smaller reading: ask vLLM for more than CUDA sees and it refuses to start.",
             "s=$FREE": "awk's s: nvidia-smi's free memory.",
@@ -160,7 +160,7 @@
             "-c1-160": "cut -c1-160: the first 160 characters of each line.",
             "1": "exit 1: end the step as failed.",
             "2": "sleep 2: wait two seconds between health checks.",
-            "python3": "Ubuntu's own Python: the script needs only its standard library.",
+            "python3": "The lab venv's Python (the runner activates ~/.venvs/inferencelabs): the script needs only the standard library.",
             "tools/lab11/longctx.py": "This lab's client. Its prompts are random token ids, so each one's length is exact and none shares a first block with another: the prefix cache never helps, and every prompt is prefilled from scratch.",
             "--model {{model}}": "The model the server loaded: requests name it.",
             "--long {{long}}": "The long prompt, in tokens. It must fit under the max model length with room for the answer.",
@@ -228,13 +228,19 @@
               "pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB says CUDA",
               "kind": "info",
               "title": "Free memory: {1} MiB, or {2}",
-              "text": "Two readings of the same card. Under WSL they can differ by a few hundred MiB, more while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
+              "text": "Two readings of the same card. CUDA's is lower partly because asking opens a CUDA context (about 150 MiB), as vLLM's own check does; under WSL it can be a few hundred MiB lower still while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
+            },
+            {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA",
+              "kind": "warn",
+              "title": "CUDA couldn't be read",
+              "text": "PyTorch couldn't open the GPU, so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
             },
             {
               "pattern": "kv per token: (\\d+) layers x (\\d+) KV heads x (\\d+) dims x 2 \\(K and V\\) x 2 bytes = ([\\d,]+) bytes \\(([\\d.]+) KiB\\)",
               "kind": "insight",
               "title": "KV cache: {5} KiB per token",
-              "text": "{1} layers × {2} KV heads × {3} numbers, for K and for V, 2 bytes each in BF16. Compare it with what vLLM's log says below: its KV cache memory divided by its tokens."
+              "text": "{1} layers × {2} KV heads × {3} numbers, for K and for V, 2 bytes each in BF16. Compare it with what vLLM's log said above: its KV cache memory divided by its tokens."
             },
             {
               "pattern": "ttft ([\\d,]+) tokens: p50 ([\\d,.]+) ms .*?, ([\\d,]+) prompt tokens/s",
@@ -276,6 +282,12 @@
               "text": "Its tokens normally come every few ms. While the long prompt was prefilled it waited: {2} slow steps, {3} ms lost in all. The long prompt's own first token took {4} ms."
             },
             {
+              "pattern": "the server takes at most ([\\d,]+) tokens per request: the long prompt is ([\\d,]+) tokens",
+              "kind": "warn",
+              "title": "The long prompt: {2} tokens",
+              "text": "The client keeps 1,000 tokens of the max model length for the answer. The report labels what was measured; a prediction made for a longer prompt will come out high."
+            },
+            {
               "pattern": "error: (.*)",
               "kind": "error",
               "title": "The client stopped",
@@ -296,12 +308,12 @@
           "group": "gpu",
           "explain": "Starts vLLM with chunked prefill off, so the step budget must hold a whole prompt, then measures TTFT and the other user's stall again. Decode doesn't change, so it's skipped.",
           "watch": "The longest pause: the whole prefill in one step. The long prompt's own TTFT against step 2's.",
-          "after": "With chunking off, the other user's 8 pauses became one: 1,765 ms without a token, against 328 ms with chunks. The total it lost was the same, 1.76 s against 1.78: chunking doesn't make the prefill cheaper, it spreads it so no single gap is long. The long prompt itself was a little faster in one piece (1,790 ms alone against 1,891), because every step reads all 3.4 GB of weights again, and 8 chunks are 8 steps. The bigger step budget also needs more working memory: the KV cache shrank from 23,984 to 22,016 tokens.",
-          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log --no-enable-chunked-prefill --max-num-batched-tokens {{max_len}} >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab11/longctx.py --port {{port}} --model {{model}} --long {{long}} --bandwidth {{bandwidth}} --parts kv,ttft,stall --out {{run_dir}} | tee -a {{run_dir}}/longctx.txt",
+          "after": "With chunking off, the other user's pauses became one: 1,765 ms without a token, against 328 ms with chunks. The total it lost was the same, 1.76 s against 1.78: chunking doesn't make the prefill cheaper, it spreads it so no single gap is long. The long prompt itself was a little faster in one piece (1,790 ms alone against 1,891). Not because of the extra steps: at 4,096 tokens two chunks cost only about 5 ms more than one. The difference grows with the prompt and sits in the fit's squared part (3.1 against 3.6 ms per (1,000 tokens)², while the per-token part is the same): each chunk's attention reads back the keys and values of every chunk before it from the KV cache, which one pass doesn't need. The bigger step budget also needs more working memory: the KV cache shrank from 23,984 to 22,016 tokens.",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null || true)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log --no-enable-chunked-prefill --max-num-batched-tokens {{max_len}} >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab11/longctx.py --port {{port}} --model {{model}} --long {{long}} --bandwidth {{bandwidth}} --parts kv,ttft,stall --out {{run_dir}} | tee -a {{run_dir}}/longctx.txt",
           "annotations": {
-            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. In WSL it can be several hundred MiB below nvidia-smi's, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
+            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. It comes out lower than nvidia-smi's, partly because asking opens a CUDA context (about 150 MiB, as vLLM's check does too), and in WSL by a few hundred MiB more, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
             "-c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)'": "python -c runs this one line: mem_get_info() returns (free, total) in bytes, and >> 20 divides by 2²⁰ to get MiB.",
-            "2>/dev/null)": "Hide PyTorch's warnings. If PyTorch can't load, CUDA stays empty and nvidia-smi's number is used.",
+            "true)": "After 2>/dev/null hides PyTorch's warnings: if PyTorch or CUDA can't start, || true keeps the step going (it runs with set -e, which stops at a failed command). CUDA stays empty, nvidia-smi's number is used, and vLLM's own start says what is wrong.",
             "\"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"": "Show both readings, so you see when they differ.",
             "FREE=$(awk": "Keep the smaller reading: ask vLLM for more than CUDA sees and it refuses to start.",
             "s=$FREE": "awk's s: nvidia-smi's free memory.",
@@ -340,7 +352,7 @@
             "-c1-160": "cut -c1-160: the first 160 characters of each line.",
             "1": "exit 1: end the step as failed.",
             "2": "sleep 2: wait two seconds between health checks.",
-            "python3": "Ubuntu's own Python: the script needs only its standard library.",
+            "python3": "The lab venv's Python (the runner activates ~/.venvs/inferencelabs): the script needs only the standard library.",
             "tools/lab11/longctx.py": "This lab's client. Its prompts are random token ids, so each one's length is exact and none shares a first block with another: the prefix cache never helps, and every prompt is prefilled from scratch.",
             "--model {{model}}": "The model the server loaded: requests name it.",
             "--long {{long}}": "The long prompt, in tokens. It must fit under the max model length with room for the answer.",
@@ -410,13 +422,19 @@
               "pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB says CUDA",
               "kind": "info",
               "title": "Free memory: {1} MiB, or {2}",
-              "text": "Two readings of the same card. Under WSL they can differ by a few hundred MiB, more while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
+              "text": "Two readings of the same card. CUDA's is lower partly because asking opens a CUDA context (about 150 MiB), as vLLM's own check does; under WSL it can be a few hundred MiB lower still while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
+            },
+            {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA",
+              "kind": "warn",
+              "title": "CUDA couldn't be read",
+              "text": "PyTorch couldn't open the GPU, so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
             },
             {
               "pattern": "kv per token: (\\d+) layers x (\\d+) KV heads x (\\d+) dims x 2 \\(K and V\\) x 2 bytes = ([\\d,]+) bytes \\(([\\d.]+) KiB\\)",
               "kind": "insight",
               "title": "KV cache: {5} KiB per token",
-              "text": "{1} layers × {2} KV heads × {3} numbers, for K and for V, 2 bytes each in BF16. Compare it with what vLLM's log says below: its KV cache memory divided by its tokens."
+              "text": "{1} layers × {2} KV heads × {3} numbers, for K and for V, 2 bytes each in BF16. Compare it with what vLLM's log said above: its KV cache memory divided by its tokens."
             },
             {
               "pattern": "ttft ([\\d,]+) tokens: p50 ([\\d,.]+) ms .*?, ([\\d,]+) prompt tokens/s",
@@ -458,10 +476,22 @@
               "text": "Its tokens normally come every few ms. While the long prompt was prefilled it waited: {2} slow steps, {3} ms lost in all. The long prompt's own first token took {4} ms."
             },
             {
+              "pattern": "the server takes at most ([\\d,]+) tokens per request: the long prompt is ([\\d,]+) tokens",
+              "kind": "warn",
+              "title": "The long prompt: {2} tokens",
+              "text": "The client keeps 1,000 tokens of the max model length for the answer. The report labels what was measured; a prediction made for a longer prompt will come out high."
+            },
+            {
               "pattern": "error: (.*)",
               "kind": "error",
               "title": "The client stopped",
               "text": "{1}"
+            },
+            {
+              "pattern": "does not officially support disabling chunked prefill",
+              "kind": "info",
+              "title": "vLLM's warning about chunking off",
+              "text": "vLLM prints it for any model when chunked prefill is off: on is the default it's tested with. One measurement here is fine; leave chunking on when you serve."
             }
           ]
         },
@@ -472,12 +502,12 @@
           "group": "gpu",
           "explain": "Starts vLLM with a 512-token step budget, then measures TTFT and the stall again.",
           "watch": "A shorter longest pause than step 2's, and a later first token for the long prompt.",
-          "after": "512-token chunks cut the longest pause to 92 ms (from 328 with 2,048 and 1,765 with none), spread over 30 slow steps; the total lost was again about 1.76 s. The long prompt paid for it: 2,034 ms alone, 14% more than in one piece. 30 steps read the 3.4 GB of weights 30 times, about 0.23 s at 448 GB/s, close to the 244 ms it lost. That's the dial: smaller chunks protect the users already decoding (their worst ITL), bigger chunks get new prompts their first token sooner.",
-          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log --max-num-batched-tokens 512 >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab11/longctx.py --port {{port}} --model {{model}} --long {{long}} --bandwidth {{bandwidth}} --parts kv,ttft,stall --out {{run_dir}} | tee -a {{run_dir}}/longctx.txt",
+          "after": "512-token chunks cut the longest pause to 92 ms (from 328 with 2,048 and 1,765 with none), spread over 30 slow steps; the total lost was again about 1.76 s. The long prompt paid for it: 2,034 ms alone, 14% more than in one piece: 30 steps each pay their fixed cost, each chunk's attention reads back the ones before it, and 512 tokens keep the GPU less busy than 2,048. That's the dial: smaller chunks protect the users already decoding (their worst ITL), bigger chunks get new prompts their first token sooner.",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null || true)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log --max-num-batched-tokens 512 >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab11/longctx.py --port {{port}} --model {{model}} --long {{long}} --bandwidth {{bandwidth}} --parts kv,ttft,stall --out {{run_dir}} | tee -a {{run_dir}}/longctx.txt",
           "annotations": {
-            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. In WSL it can be several hundred MiB below nvidia-smi's, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
+            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. It comes out lower than nvidia-smi's, partly because asking opens a CUDA context (about 150 MiB, as vLLM's check does too), and in WSL by a few hundred MiB more, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
             "-c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)'": "python -c runs this one line: mem_get_info() returns (free, total) in bytes, and >> 20 divides by 2²⁰ to get MiB.",
-            "2>/dev/null)": "Hide PyTorch's warnings. If PyTorch can't load, CUDA stays empty and nvidia-smi's number is used.",
+            "true)": "After 2>/dev/null hides PyTorch's warnings: if PyTorch or CUDA can't start, || true keeps the step going (it runs with set -e, which stops at a failed command). CUDA stays empty, nvidia-smi's number is used, and vLLM's own start says what is wrong.",
             "\"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"": "Show both readings, so you see when they differ.",
             "FREE=$(awk": "Keep the smaller reading: ask vLLM for more than CUDA sees and it refuses to start.",
             "s=$FREE": "awk's s: nvidia-smi's free memory.",
@@ -516,7 +546,7 @@
             "-c1-160": "cut -c1-160: the first 160 characters of each line.",
             "1": "exit 1: end the step as failed.",
             "2": "sleep 2: wait two seconds between health checks.",
-            "python3": "Ubuntu's own Python: the script needs only its standard library.",
+            "python3": "The lab venv's Python (the runner activates ~/.venvs/inferencelabs): the script needs only the standard library.",
             "tools/lab11/longctx.py": "This lab's client. Its prompts are random token ids, so each one's length is exact and none shares a first block with another: the prefix cache never helps, and every prompt is prefilled from scratch.",
             "--model {{model}}": "The model the server loaded: requests name it.",
             "--long {{long}}": "The long prompt, in tokens. It must fit under the max model length with room for the answer.",
@@ -585,13 +615,19 @@
               "pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB says CUDA",
               "kind": "info",
               "title": "Free memory: {1} MiB, or {2}",
-              "text": "Two readings of the same card. Under WSL they can differ by a few hundred MiB, more while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
+              "text": "Two readings of the same card. CUDA's is lower partly because asking opens a CUDA context (about 150 MiB), as vLLM's own check does; under WSL it can be a few hundred MiB lower still while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
+            },
+            {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA",
+              "kind": "warn",
+              "title": "CUDA couldn't be read",
+              "text": "PyTorch couldn't open the GPU, so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
             },
             {
               "pattern": "kv per token: (\\d+) layers x (\\d+) KV heads x (\\d+) dims x 2 \\(K and V\\) x 2 bytes = ([\\d,]+) bytes \\(([\\d.]+) KiB\\)",
               "kind": "insight",
               "title": "KV cache: {5} KiB per token",
-              "text": "{1} layers × {2} KV heads × {3} numbers, for K and for V, 2 bytes each in BF16. Compare it with what vLLM's log says below: its KV cache memory divided by its tokens."
+              "text": "{1} layers × {2} KV heads × {3} numbers, for K and for V, 2 bytes each in BF16. Compare it with what vLLM's log said above: its KV cache memory divided by its tokens."
             },
             {
               "pattern": "ttft ([\\d,]+) tokens: p50 ([\\d,.]+) ms .*?, ([\\d,]+) prompt tokens/s",
@@ -633,6 +669,12 @@
               "text": "Its tokens normally come every few ms. While the long prompt was prefilled it waited: {2} slow steps, {3} ms lost in all. The long prompt's own first token took {4} ms."
             },
             {
+              "pattern": "the server takes at most ([\\d,]+) tokens per request: the long prompt is ([\\d,]+) tokens",
+              "kind": "warn",
+              "title": "The long prompt: {2} tokens",
+              "text": "The client keeps 1,000 tokens of the max model length for the answer. The report labels what was measured; a prediction made for a longer prompt will come out high."
+            },
+            {
               "pattern": "error: (.*)",
               "kind": "error",
               "title": "The client stopped",
@@ -653,12 +695,12 @@
           "group": "gpu",
           "explain": "Repeats step 2 with the smaller model.",
           "watch": "The same KV cache per token as the 1.7B, a bigger KV cache in tokens, and ITL that grows faster with the context.",
-          "after": "Qwen3-0.6B needed exactly the same 112 KiB per token: the KV cache depends on layers, KV heads and head size, not on parameters, and those are the same. With 2.1 GiB less weights, its KV cache held 43,648 tokens: 2.66 requests of 16,384 against 1.46. Its ITL more than doubled with a long context, 3.9 to 8.3 ms: the same +4.3 ms of KV reads as the 1.7B, on a step less than half as long. And attention was 59% of its 15,000-token TTFT: the squared term was about the same as the 1.7B's (3.1 ms per (1,000 tokens)² against 3.1 to 3.6), because attention's work depends on the same layers and heads. Only the weights' part shrank.",
-          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model_small}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab11/longctx.py --port {{port}} --model {{model_small}} --long {{long}} --bandwidth {{bandwidth}} --parts kv,ttft,decode,stall --out {{run_dir}} | tee -a {{run_dir}}/longctx.txt",
+          "after": "Qwen3-0.6B needed exactly the same 112 KiB per token: the KV cache depends on layers, KV heads and head size, not on parameters, and those are the same. With 2.1 GiB less weights, its KV cache held 43,648 tokens: 2.66 requests of 16,384 against 1.46. Its ITL more than doubled with a long context, 3.9 to 8.3 ms: +4.3 ms of KV reads, about the 1.7B's +4.1, on a step less than half as long. And attention was 59% of its 15,000-token TTFT: the squared term was about the same as the 1.7B's (3.1 ms per (1,000 tokens)² against 3.1 to 3.6), because attention's work depends on the same layers and heads. Only the weights' part shrank.",
+          "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null || true)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model_small}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab11/longctx.py --port {{port}} --model {{model_small}} --long {{long}} --bandwidth {{bandwidth}} --parts kv,ttft,decode,stall --out {{run_dir}} | tee -a {{run_dir}}/longctx.txt",
           "annotations": {
-            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. In WSL it can be several hundred MiB below nvidia-smi's, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
+            "CUDA=$(~/.venvs/vllm/bin/python": "Ask CUDA itself how much memory is free, through PyTorch in vLLM's venv: the number vLLM's start-up check uses. It comes out lower than nvidia-smi's, partly because asking opens a CUDA context (about 150 MiB, as vLLM's check does too), and in WSL by a few hundred MiB more, for example while Windows' display is asleep. Takes a few seconds: PyTorch loads and opens the GPU.",
             "-c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)'": "python -c runs this one line: mem_get_info() returns (free, total) in bytes, and >> 20 divides by 2²⁰ to get MiB.",
-            "2>/dev/null)": "Hide PyTorch's warnings. If PyTorch can't load, CUDA stays empty and nvidia-smi's number is used.",
+            "true)": "After 2>/dev/null hides PyTorch's warnings: if PyTorch or CUDA can't start, || true keeps the step going (it runs with set -e, which stops at a failed command). CUDA stays empty, nvidia-smi's number is used, and vLLM's own start says what is wrong.",
             "\"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"": "Show both readings, so you see when they differ.",
             "FREE=$(awk": "Keep the smaller reading: ask vLLM for more than CUDA sees and it refuses to start.",
             "s=$FREE": "awk's s: nvidia-smi's free memory.",
@@ -697,7 +739,7 @@
             "-c1-160": "cut -c1-160: the first 160 characters of each line.",
             "1": "exit 1: end the step as failed.",
             "2": "sleep 2: wait two seconds between health checks.",
-            "python3": "Ubuntu's own Python: the script needs only its standard library.",
+            "python3": "The lab venv's Python (the runner activates ~/.venvs/inferencelabs): the script needs only the standard library.",
             "tools/lab11/longctx.py": "This lab's client. Its prompts are random token ids, so each one's length is exact and none shares a first block with another: the prefix cache never helps, and every prompt is prefilled from scratch.",
             "--model {{model_small}}": "The smaller model this server loaded: requests name it.",
             "--long {{long}}": "The long prompt, in tokens. It must fit under the max model length with room for the answer.",
@@ -765,13 +807,19 @@
               "pattern": "free memory: (\\d+) MiB says nvidia-smi, (\\d+) MiB says CUDA",
               "kind": "info",
               "title": "Free memory: {1} MiB, or {2}",
-              "text": "Two readings of the same card. Under WSL they can differ by a few hundred MiB, more while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
+              "text": "Two readings of the same card. CUDA's is lower partly because asking opens a CUDA context (about 150 MiB), as vLLM's own check does; under WSL it can be a few hundred MiB lower still while Windows' display sleeps. vLLM's start-up check reads CUDA's, so the budget below takes the smaller."
+            },
+            {
+              "pattern": "free memory: (\\d+) MiB says nvidia-smi, unknown MiB says CUDA",
+              "kind": "warn",
+              "title": "CUDA couldn't be read",
+              "text": "PyTorch couldn't open the GPU, so the budget uses nvidia-smi's {1} MiB. If vLLM then stops, its own message below says why; Setup's GPU checks are the place to start."
             },
             {
               "pattern": "kv per token: (\\d+) layers x (\\d+) KV heads x (\\d+) dims x 2 \\(K and V\\) x 2 bytes = ([\\d,]+) bytes \\(([\\d.]+) KiB\\)",
               "kind": "insight",
               "title": "KV cache: {5} KiB per token",
-              "text": "{1} layers × {2} KV heads × {3} numbers, for K and for V, 2 bytes each in BF16. Compare it with what vLLM's log says below: its KV cache memory divided by its tokens."
+              "text": "{1} layers × {2} KV heads × {3} numbers, for K and for V, 2 bytes each in BF16. Compare it with what vLLM's log said above: its KV cache memory divided by its tokens."
             },
             {
               "pattern": "ttft ([\\d,]+) tokens: p50 ([\\d,.]+) ms .*?, ([\\d,]+) prompt tokens/s",
@@ -813,6 +861,12 @@
               "text": "Its tokens normally come every few ms. While the long prompt was prefilled it waited: {2} slow steps, {3} ms lost in all. The long prompt's own first token took {4} ms."
             },
             {
+              "pattern": "the server takes at most ([\\d,]+) tokens per request: the long prompt is ([\\d,]+) tokens",
+              "kind": "warn",
+              "title": "The long prompt: {2} tokens",
+              "text": "The client keeps 1,000 tokens of the max model length for the answer. The report labels what was measured; a prediction made for a longer prompt will come out high."
+            },
+            {
               "pattern": "error: (.*)",
               "kind": "error",
               "title": "The client stopped",
@@ -836,7 +890,7 @@
     {
       "id": "ttft_long",
       "step": "chunked",
-      "label": "TTFT of a 15,000-token prompt (ms)",
+      "label": "TTFT of a {{long}}-token prompt (ms)",
       "metric": "file:longctx.txt:result ttft \\d+: ([\\d.]+) ms",
       "unit": "ms",
       "hint": "About 12,000 prompt tokens a second for short prompts on this card, and attention grows with the square of the length"
@@ -844,7 +898,7 @@
     {
       "id": "itl_long",
       "step": "chunked",
-      "label": "ITL with 15,000 tokens of context (ms)",
+      "label": "ITL with {{long}} tokens of context (ms)",
       "metric": "file:longctx.txt:result itl: .*long ([\\d.]+) ms",
       "unit": "ms",
       "hint": "About 9.5 ms with a short prompt, plus 1.72 GB of KV cache read at 448 GB/s at every step"
@@ -855,7 +909,7 @@
       "label": "The other user's longest pause, chunking off (ms)",
       "metric": "file:longctx.txt:result stall: .*max gap (\\d+) ms",
       "unit": "ms",
-      "hint": "The whole 15,000-token prefill in one step, while the other user's next token waits"
+      "hint": "The whole {{long}}-token prefill in one step, while the other user's next token waits"
     }
   ],
   "values": {
@@ -891,6 +945,10 @@
     "conc": {
       "step": "chunked",
       "metric": "file:server.log:Maximum concurrency for [\\d,]+ tokens per request: ([\\d.]+)x"
+    },
+    "longn": {
+      "step": "chunked",
+      "metric": "file:longctx.txt:result long: (\\d+) tokens"
     },
     "t512": {
       "step": "chunked",
@@ -970,7 +1028,7 @@
     {
       "type": "tiles",
       "title": "A long prompt, three costs",
-      "sub": "Qwen3-1.7B with vLLM's defaults: chunks of 2,048 tokens on this card. The long prompt is {{long}} tokens.",
+      "sub": "Qwen3-1.7B with vLLM's defaults: chunks of 2,048 tokens on this card. The long prompt is {=longn:#,0} tokens.",
       "tiles": [
         {
           "label": "TTFT, the long prompt",
@@ -1033,9 +1091,9 @@
           "key": "8192"
         },
         {
-          "label": "{{long}} tokens",
+          "label": "{=longn:#,0} tokens",
           "step": "chunked",
-          "key": "{{long}}"
+          "key": "long"
         }
       ],
       "cols": [
@@ -1116,14 +1174,14 @@
     {
       "type": "text",
       "title": "Why the line bends",
-      "text": "[[Prefill]] does two kinds of work. Multiplying every prompt token through the weights costs the same for each token, so it grows with the prompt: the b part of the fit. [[Attention]] compares each token with every token before it, so it grows with the square of the prompt: the c part. Short prompts hide it; at {{long}} tokens it was {=att:0}% of the TTFT. The 0.6B model, with a third of the weights but the same layers and heads, had about the same c: attention's work doesn't depend on the weights."
+      "text": "[[Prefill]] does two kinds of work. Multiplying every prompt token through the weights costs the same for each token, so it grows with the prompt: the b part of the fit. [[Attention]] compares each token with every token before it, so it grows with the square of the prompt: the c part. Short prompts hide it; at {=longn:#,0} tokens it was {=att:0}% of the TTFT. The 0.6B model, with a third of the weights but the same layers and heads, had about the same c: attention's work doesn't depend on the weights."
     }
   ],
-  "say": "\"On my {=gpu}, Qwen3-1.7B took {=tlong:#,0} ms to the first token of a {{long}}-token prompt, against {=t512:0} ms for 512 tokens; attention was {=att:0}% of it. Every later token cost {=plus:0.0} ms more than with a short prompt ({=itll:0.0} against {=itls:0.0} ms), about the time to read its {=kvgb:0.00} GB of KV cache at {=kvmeas:0} KiB per token. While it was prefilled, another user's longest pause was {=gapw:#,0} ms with chunking off, {=gapc:#,0} ms with vLLM's 2,048-token chunks and {=gap5:#,0} ms with 512-token chunks. The total wait stayed about {=lostc:#,0} ms: chunking spreads it, and costs the long prompt {=tcost5:0}% more TTFT at 512-token chunks.\"",
+  "say": "\"On my {=gpu}, Qwen3-1.7B took {=tlong:#,0} ms to the first token of a {=longn:#,0}-token prompt, against {=t512:0} ms for 512 tokens; attention was {=att:0}% of it. Every later token cost {=plus:0.0} ms more than with a short prompt ({=itll:0.0} against {=itls:0.0} ms), about the time to read its {=kvgb:0.00} GB of KV cache at {=kvmeas:0} KiB per token. While it was prefilled, another user's longest pause was {=gapw:#,0} ms with chunking off, {=gapc:#,0} ms with vLLM's 2,048-token chunks and {=gap5:#,0} ms with 512-token chunks. The total wait stayed about {=lostc:#,0} ms: chunking spreads it, and costs the long prompt {=tcost5:0}% more TTFT at 512-token chunks.\"",
   "cannotConclude": [
     "How a bigger card or model behaves: a data-centre GPU prefills many times faster, so the same prompt stalls others for less, but a 70B model needs 320 KiB of KV cache per token (80 layers × 8 KV heads × 128 × 2 × 2 bytes).",
     "Contexts longer than 15,000 tokens: Qwen3 accepts 40,960, but this card's KV cache holds about 24,000 tokens, so longer ones need a smaller model, an FP8 KV cache or a bigger card.",
     "How well the model uses a long context: these prompts are random tokens, which time the work exactly and say nothing about the answers.",
-    "Several long prompts at once: one at a time here. vLLM prefills one long prompt at a time by default (--max-num-partial-prefills 1), so others queue behind it."
+    "Several long prompts at once: one at a time here. A long prompt's chunk takes the whole step's token budget, so a second long prompt waits until the first is prefilled (--long-prefill-token-threshold caps one prompt's share; it's off by default)."
   ]
 }

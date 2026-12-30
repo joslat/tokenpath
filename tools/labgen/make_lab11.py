@@ -11,31 +11,34 @@ AFTER = {
         "straight line through the short prompts predicted 1,334 ms; the fit's squared term, attention, was 43% of the "
         "long prompt's TTFT. Every later token paid too: ITL rose from 9.5 ms with a short prompt to 13.6 ms with 15,000 "
         "tokens of context, +4.1 ms, against the 3.8 ms that reading 1.72 GB of KV cache at 448 GB/s takes. And the user "
-        "decoding beside the long prompt waited: its tokens normally came every 9.5 ms, but 8 steps, one per 2,048-token "
-        "chunk, took up to 328 ms each, 1.8 s lost in all."),
+        "decoding beside the long prompt waited: its tokens normally came every 9.5 ms, but about one step per 2,048-token "
+        "chunk (8 here) took up to 328 ms, 1.8 s lost in all."),
     "whole": (
-        "With chunking off, the other user's 8 pauses became one: 1,765 ms without a token, against 328 ms with chunks. "
+        "With chunking off, the other user's pauses became one: 1,765 ms without a token, against 328 ms with chunks. "
         "The total it lost was the same, 1.76 s against 1.78: chunking doesn't make the prefill cheaper, it spreads it so "
-        "no single gap is long. The long prompt itself was a little faster in one piece (1,790 ms alone against 1,891), "
-        "because every step reads all 3.4 GB of weights again, and 8 chunks are 8 steps. The bigger step budget also "
-        "needs more working memory: the KV cache shrank from 23,984 to 22,016 tokens."),
+        "no single gap is long. The long prompt itself was a little faster in one piece (1,790 ms alone against 1,891). "
+        "Not because of the extra steps: at 4,096 tokens two chunks cost only about 5 ms more than one. The difference "
+        "grows with the prompt and sits in the fit's squared part (3.1 against 3.6 ms per (1,000 tokens)², while the "
+        "per-token part is the same): each chunk's attention reads back the keys and values of every chunk before it from "
+        "the KV cache, which one pass doesn't need. The bigger step budget also needs more working memory: the KV cache "
+        "shrank from 23,984 to 22,016 tokens."),
     "chunk512": (
         "512-token chunks cut the longest pause to 92 ms (from 328 with 2,048 and 1,765 with none), spread over 30 slow "
         "steps; the total lost was again about 1.76 s. The long prompt paid for it: 2,034 ms alone, 14% more than in one "
-        "piece. 30 steps read the 3.4 GB of weights 30 times, about 0.23 s at 448 GB/s, close to the 244 ms it lost. "
-        "That's the dial: smaller chunks protect the users already decoding (their worst ITL), bigger chunks get new "
+        "piece: 30 steps each pay their fixed cost, each chunk's attention reads back the ones before it, and 512 tokens "
+        "keep the GPU less busy than 2,048. That's the dial: smaller chunks protect the users already decoding (their worst ITL), bigger chunks get new "
         "prompts their first token sooner."),
     "small": (
         "Qwen3-0.6B needed exactly the same 112 KiB per token: the KV cache depends on layers, KV heads and head size, not "
         "on parameters, and those are the same. With 2.1 GiB less weights, its KV cache held 43,648 tokens: 2.66 requests "
-        "of 16,384 against 1.46. Its ITL more than doubled with a long context, 3.9 to 8.3 ms: the same +4.3 ms of KV "
-        "reads as the 1.7B, on a step less than half as long. And attention was 59% of its 15,000-token TTFT: the squared "
+        "of 16,384 against 1.46. Its ITL more than doubled with a long context, 3.9 to 8.3 ms: +4.3 ms of KV reads, "
+        "about the 1.7B's +4.1, on a step less than half as long. And attention was 59% of its 15,000-token TTFT: the squared "
         "term was about the same as the 1.7B's (3.1 ms per (1,000 tokens)² against 3.1 to 3.6), because attention's "
         "work depends on the same layers and heads. Only the weights' part shrank."),
 }
 
 LONG_ANN = {
-    "python3": "Ubuntu's own Python: the script needs only its standard library.",
+    "python3": "The lab venv's Python (the runner activates ~/.venvs/inferencelabs): the script needs only the standard library.",
     "tools/lab11/longctx.py": "This lab's client. Its prompts are random token ids, so each one's length is exact and none shares a first block with another: the prefix cache never helps, and every prompt is prefilled from scratch.",
     "--port {{port}}": "The server this step started.",
     "--model {{model}}": "The model the server loaded: requests name it.",
@@ -51,7 +54,7 @@ LONG_ANN = {
 LONG_BUBBLES = [
     {"pattern": "kv per token: (\\d+) layers x (\\d+) KV heads x (\\d+) dims x 2 \\(K and V\\) x 2 bytes = ([\\d,]+) bytes \\(([\\d.]+) KiB\\)", "kind": "insight",
      "title": "KV cache: {5} KiB per token",
-     "text": "{1} layers × {2} KV heads × {3} numbers, for K and for V, 2 bytes each in BF16. Compare it with what vLLM's log says below: its KV cache memory divided by its tokens."},
+     "text": "{1} layers × {2} KV heads × {3} numbers, for K and for V, 2 bytes each in BF16. Compare it with what vLLM's log said above: its KV cache memory divided by its tokens."},
     {"pattern": "ttft ([\\d,]+) tokens: p50 ([\\d,.]+) ms .*?, ([\\d,]+) prompt tokens/s", "kind": "info", "once": False,
      "title": "{1} tokens: {2} ms", "text": "{3} prompt tokens a second. Watch the rate fall as prompts grow: each new token's attention looks at every token before it."},
     {"pattern": "at ([\\d,]+) tokens the squared part, attention, is (\\d+)% of the TTFT", "kind": "insight", "title": "Attention: {2}% of a {1}-token prefill",
@@ -64,11 +67,19 @@ LONG_BUBBLES = [
      "title": "The KV cache: +{5} ms a step", "text": "{2} GB of KV cache at {3} GB/s is {4} ms per step if read at full speed. The measured extra is what a long context costs every later token."},
     {"pattern": "its longest pause was ([\\d,]+) ms, (\\d+) slow steps, ([\\d,]+) ms lost; the long prompt's TTFT ([\\d,]+) ms", "kind": "insight", "once": False,
      "title": "The other user: a {1} ms pause", "text": "Its tokens normally come every few ms. While the long prompt was prefilled it waited: {2} slow steps, {3} ms lost in all. The long prompt's own first token took {4} ms."},
+    {"pattern": "the server takes at most ([\\d,]+) tokens per request: the long prompt is ([\\d,]+) tokens", "kind": "warn",
+     "title": "The long prompt: {2} tokens", "text": "The client keeps 1,000 tokens of the max model length for the answer. The report labels what was measured; a prediction made for a longer prompt will come out high."},
     {"pattern": "error: (.*)", "kind": "error", "title": "The client stopped", "text": "{1}"},
 ]
 
+# vLLM's warning whenever chunked prefill is turned off, whatever the model.
+WHOLE_BUBBLES = [
+    {"pattern": "does not officially support disabling chunked prefill", "kind": "info", "title": "vLLM's warning about chunking off",
+     "text": "vLLM prints it for any model when chunked prefill is off: on is the default it's tested with. One measurement here is fine; leave chunking on when you serve."},
+]
 
-def long_step(step_id, title, explain, watch, extra="", parts="kv,ttft,stall", model="{{model}}", optional=False):
+
+def long_step(step_id, title, explain, watch, extra="", parts="kv,ttft,stall", model="{{model}}", optional=False, bubbles=()):
     st = {
         "id": step_id,
         "title": title,
@@ -80,8 +91,8 @@ def long_step(step_id, title, explain, watch, extra="", parts="kv,ttft,stall", m
         "command": (self_serve(model, "{{max_len}}", extra)
                     + f"python3 tools/lab11/longctx.py --port {{{{port}}}} --model {model} --long {{{{long}}}} --bandwidth {{{{bandwidth}}}} --parts {parts} --out {{{{run_dir}}}} | tee -a {{{{run_dir}}}}/longctx.txt"),
         "annotations": {**UTIL_SELF, **SELF_ANN, **LONG_ANN, **EXTRA_ANN},
-        # By title, not position: the shared list grows. FREE_BUBBLE is in it.
-        "bubbles": [b for b in SERVER_BUBBLES if b["title"] != "Serving"] + LONG_BUBBLES,
+        # By title, not position: the shared list grows. FREE_BUBBLES are in it.
+        "bubbles": [b for b in SERVER_BUBBLES if b["title"] != "Serving"] + LONG_BUBBLES + list(bubbles),
     }
     st["annotations"] = {k: v for k, v in st["annotations"].items() if k in st["command"] or k in UTIL_SELF or k in SELF_ANN}
     if optional:
@@ -172,7 +183,7 @@ lab = {
                 long_step("whole", "Chunked prefill off: one prompt, one step",
                           "Starts vLLM with chunked prefill off, so the step budget must hold a whole prompt, then measures TTFT and the other user's stall again. Decode doesn't change, so it's skipped.",
                           "The longest pause: the whole prefill in one step. The long prompt's own TTFT against step 2's.",
-                          extra=" --no-enable-chunked-prefill --max-num-batched-tokens {{max_len}}"),
+                          extra=" --no-enable-chunked-prefill --max-num-batched-tokens {{max_len}}", bubbles=WHOLE_BUBBLES),
                 long_step("chunk512", "Smaller chunks: 512 tokens a step",
                           "Starts vLLM with a 512-token step budget, then measures TTFT and the stall again.",
                           "A shorter longest pause than step 2's, and a later first token for the long prompt.",
@@ -193,12 +204,12 @@ lab = {
     "predictions": [
         {"id": "kv_kib", "step": "chunked", "label": "KV cache per token, Qwen3-1.7B (KiB)", "metric": "file:longctx.txt:result kv: ([\\d.]+) KiB", "unit": "KiB",
          "hint": "28 layers, each with 8 KV heads of 128 numbers, for K and for V, 2 bytes each"},
-        {"id": "ttft_long", "step": "chunked", "label": "TTFT of a 15,000-token prompt (ms)", "metric": "file:longctx.txt:result ttft \\d+: ([\\d.]+) ms", "unit": "ms",
+        {"id": "ttft_long", "step": "chunked", "label": "TTFT of a {{long}}-token prompt (ms)", "metric": "file:longctx.txt:result ttft \\d+: ([\\d.]+) ms", "unit": "ms",
          "hint": "About 12,000 prompt tokens a second for short prompts on this card, and attention grows with the square of the length"},
-        {"id": "itl_long", "step": "chunked", "label": "ITL with 15,000 tokens of context (ms)", "metric": "file:longctx.txt:result itl: .*long ([\\d.]+) ms", "unit": "ms",
+        {"id": "itl_long", "step": "chunked", "label": "ITL with {{long}} tokens of context (ms)", "metric": "file:longctx.txt:result itl: .*long ([\\d.]+) ms", "unit": "ms",
          "hint": "About 9.5 ms with a short prompt, plus 1.72 GB of KV cache read at 448 GB/s at every step"},
         {"id": "gap_whole", "step": "whole", "label": "The other user's longest pause, chunking off (ms)", "metric": "file:longctx.txt:result stall: .*max gap (\\d+) ms", "unit": "ms",
-         "hint": "The whole 15,000-token prefill in one step, while the other user's next token waits"},
+         "hint": "The whole {{long}}-token prefill in one step, while the other user's next token waits"},
     ],
     "values": {
         "kvk": {"step": "chunked", "metric": "file:longctx.txt:result kv: ([\\d.]+) KiB"},
@@ -209,6 +220,7 @@ lab = {
         "kvkib": {"op": "mul", "a": "kvgib", "b": "gib_kib"},
         "kvmeas": {"op": "ratio", "a": "kvkib", "b": "kvtok"},
         "conc": {"step": "chunked", "metric": "file:server.log:Maximum concurrency for [\\d,]+ tokens per request: ([\\d.]+)x"},
+        "longn": {"step": "chunked", "metric": "file:longctx.txt:result long: (\\d+) tokens"},
         "t512": {"step": "chunked", "metric": "file:longctx.txt:result ttft 512: ([\\d.]+) ms"},
         "tlong": {"step": "chunked", "metric": "file:longctx.txt:result ttft \\d+: ([\\d.]+) ms"},
         "att": {"step": "chunked", "metric": "file:longctx.txt:result fit: .*attention (\\d+)%"},
@@ -230,7 +242,7 @@ lab = {
     },
     "report": [
         {"type": "tiles", "title": "A long prompt, three costs",
-         "sub": "Qwen3-1.7B with vLLM's defaults: chunks of 2,048 tokens on this card. The long prompt is {{long}} tokens.",
+         "sub": "Qwen3-1.7B with vLLM's defaults: chunks of 2,048 tokens on this card. The long prompt is {=longn:#,0} tokens.",
          "tiles": [
              {"label": "TTFT, the long prompt", "value": "tlong", "fmt": "#,0", "unit": "ms",
               "sub": "{=t512:0} ms at 512 tokens; a straight line through the short prompts predicts {=line:#,0} ms"},
@@ -244,7 +256,7 @@ lab = {
         {"type": "compare", "title": "TTFT against prompt length",
          "sub": "One user, the median of three tries, vLLM's default chunks. Twice the tokens takes more than twice the time once attention shows.",
          "rows": [keyed("chunked", "512 tokens", "512"), keyed("chunked", "1,024 tokens", "1024"), keyed("chunked", "2,048 tokens", "2048"),
-                  keyed("chunked", "4,096 tokens", "4096"), keyed("chunked", "8,192 tokens", "8192"), keyed("chunked", "{{long}} tokens", "{{long}}")],
+                  keyed("chunked", "4,096 tokens", "4096"), keyed("chunked", "8,192 tokens", "8192"), keyed("chunked", "{=longn:#,0} tokens", "long")],
          "cols": [{"label": "TTFT", "metric": "file:longctx.txt:result ttft {key}: ([\\d.]+) ms", "unit": "ms", "fmt": "#,0"}],
          "bar": {"label": "TTFT (ms)", "metric": "file:longctx.txt:result ttft {key}: ([\\d.]+) ms", "unit": "ms", "fmt": "#,0"}},
         {"type": "compare", "title": "Chunked prefill: what the other user felt",
@@ -260,9 +272,9 @@ lab = {
          ],
          "bar": {"label": "The other user's longest pause (ms)", "metric": "file:longctx.txt:result stall: .*max gap (\\d+) ms", "unit": "ms", "fmt": "#,0"}},
         {"type": "text", "title": "Why the line bends",
-         "text": "[[Prefill]] does two kinds of work. Multiplying every prompt token through the weights costs the same for each token, so it grows with the prompt: the b part of the fit. [[Attention]] compares each token with every token before it, so it grows with the square of the prompt: the c part. Short prompts hide it; at {{long}} tokens it was {=att:0}% of the TTFT. The 0.6B model, with a third of the weights but the same layers and heads, had about the same c: attention's work doesn't depend on the weights."},
+         "text": "[[Prefill]] does two kinds of work. Multiplying every prompt token through the weights costs the same for each token, so it grows with the prompt: the b part of the fit. [[Attention]] compares each token with every token before it, so it grows with the square of the prompt: the c part. Short prompts hide it; at {=longn:#,0} tokens it was {=att:0}% of the TTFT. The 0.6B model, with a third of the weights but the same layers and heads, had about the same c: attention's work doesn't depend on the weights."},
     ],
-    "say": ("\"On my {=gpu}, Qwen3-1.7B took {=tlong:#,0} ms to the first token of a {{long}}-token prompt, against {=t512:0} ms "
+    "say": ("\"On my {=gpu}, Qwen3-1.7B took {=tlong:#,0} ms to the first token of a {=longn:#,0}-token prompt, against {=t512:0} ms "
             "for 512 tokens; attention was {=att:0}% of it. Every later token cost {=plus:0.0} ms more than with a short prompt "
             "({=itll:0.0} against {=itls:0.0} ms), about the time to read its {=kvgb:0.00} GB of KV cache at {=kvmeas:0} KiB per "
             "token. While it was prefilled, another user's longest pause was {=gapw:#,0} ms with chunking off, {=gapc:#,0} ms "
@@ -272,7 +284,7 @@ lab = {
         "How a bigger card or model behaves: a data-centre GPU prefills many times faster, so the same prompt stalls others for less, but a 70B model needs 320 KiB of KV cache per token (80 layers × 8 KV heads × 128 × 2 × 2 bytes).",
         "Contexts longer than 15,000 tokens: Qwen3 accepts 40,960, but this card's KV cache holds about 24,000 tokens, so longer ones need a smaller model, an FP8 KV cache or a bigger card.",
         "How well the model uses a long context: these prompts are random tokens, which time the work exactly and say nothing about the answers.",
-        "Several long prompts at once: one at a time here. vLLM prefills one long prompt at a time by default (--max-num-partial-prefills 1), so others queue behind it.",
+        "Several long prompts at once: one at a time here. A long prompt's chunk takes the whole step's token budget, so a second long prompt waits until the first is prefilled (--long-prefill-token-threshold caps one prompt's share; it's off by default).",
     ],
 }
 

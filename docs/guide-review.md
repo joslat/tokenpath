@@ -497,3 +497,20 @@ nine round-15 findings held, except one gap in the simulator (R16-10). One mediu
 | R16-12 | low | "Decode speed barely moved" used ±15%, beside a sentence saying 12% higher. | The same 5% as "about the same", with a test either side. |
 
 The flaky replay test didn't fail in 20 runs, alone or beside the other suites.
+
+Round 17 checked the memory-budget change, the round-16 fixes, Lab 11 (long context) and the prefill corrections in
+Observe and the Calculator. It reran Lab 11's main step on the RTX 3070 and reproduced its numbers within 1–2%
+(1,874 ms at 15,000 tokens, attention 41%, a 327 ms pause), and checked every model's head count. All twelve round-16
+fixes held. Two medium findings and seven lows, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R17-1 | medium | When CUDA couldn't start but nvidia-smi worked, every step that starts vLLM ended silently: under `set -e`, the failed probe stopped the step before the promised fallback to nvidia-smi, and before vLLM could say what was wrong. | `\|\| true` after the probe; the content check requires it. Tested with CUDA hidden: the step prints "unknown MiB says CUDA", budgets from nvidia-smi and starts vLLM. A new bubble says CUDA couldn't be read. |
+| R17-2 | medium | With a lower max model length, the client shortens the long prompt, but Lab 11's report still called it a 15,000-token prompt, in the tile, the table and the say-it sentence, and left the 15,000 row empty. | The client prints the length it used and the long prompt's TTFT under a fixed key; the report labels both with the measured length. A bubble says when the prompt was shortened. A test covers a 7,192-token prompt. |
+| R17-3 | low | The no-chunking text said one piece was faster because every chunk reads the weights again. At 4,096 tokens two chunks cost only 5 ms more than one, and the difference sits in the fit's squared part. | The text says so: each chunk's attention reads back the chunks before it. The 512-token text no longer adds up weight reads either. |
+| R17-4 | low | "8 steps, one per 2,048-token chunk": the slow-step count includes any slow step, and came out 9 in some runs. | "About one step per 2,048-token chunk (8 here)". |
+| R17-5 | low | The cannot-conclude list blamed `--max-num-partial-prefills`, which vLLM 0.19's V1 scheduler doesn't read. | A long prompt's chunk takes the whole step budget, so a second waits; `--long-prefill-token-threshold` caps one prompt's share. |
+| R17-6 | low | The texts put the whole gap between the two free-memory readings down to WSL; about 150 MiB of it is the probe's own CUDA context. | The comment, the annotation and the bubble say both. |
+| R17-7 | low | Nits: "vLLM's log below" (it's above), "Ubuntu's own Python" (it's the lab venv's, in Labs 5, 10, 11 and 12), "the same +4.3 ms as the 1.7B" (4.1), vLLM's warning when chunking is off had no bubble, and recall r3 sent learners to Lab 8 for disaggregation (Lab 6 compares it). | All corrected; the warning has a bubble. |
+| R17-8 | low | The Calculator's 59% matched Lab 11 partly by luck: for the 1.7B it gives 34% against the measured 43%. | Called an estimate wherever it's quoted, with both models' numbers; the test pins both as the formula's values. |
+| R17-9 | low | Simulated TTFT came out about 8 ms below Lab 11's for short prompts: the simulator had no time outside the engine. | A request spends 8 ms in the HTTP request and the API server before the scheduler sees it, not counted as waiting; the TTFT test no longer adds it by hand. |

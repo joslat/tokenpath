@@ -71,6 +71,7 @@ def main() -> int:
                     continue
                 missing = [what for what, ok in (
                     ("CUDA's reading (torch.cuda.mem_get_info)", "torch.cuda.mem_get_info" in cmd),
+                    ("|| true after CUDA's reading (the steps run with set -e)", "2>/dev/null || true)\necho \"free memory:" in cmd),
                     ("the smaller of the two readings", "FREE=$(awk -v s=$FREE" in cmd and cmd.index("FREE=$(awk -v s=$FREE") < cmd.index("UTIL=$(awk")),
                     ("the bubble on the two readings", any("says nvidia-smi" in b.get("pattern", "") for b in st.get("bubbles", []))),
                 ) if not ok]

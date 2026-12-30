@@ -35,7 +35,7 @@ AFTER = {
 }
 
 STRUCT_ANN = {
-    "python3": "Ubuntu's own Python: the script needs only its standard library.",
+    "python3": "The lab venv's Python (the runner activates ~/.venvs/inferencelabs): the script needs only the standard library.",
     "tools/lab10/structured.py": "This lab's client: 20 order messages, each sent five ways (schema in the prompt only, response_format json_schema, a new schema every time, then free and with the schema sampled at temperature 1), at one user and at eight, with every answer checked.",
     "--port {{port}}": "The server this step started.",
     "--model {{model}}": "The model the server loaded: requests name it.",
@@ -84,7 +84,7 @@ def struct_step(step_id, title, backend, explain, watch, optional=False, model="
                             "guidance": "Compile schemas with llguidance, Microsoft's Rust engine behind the guidance library, which computes each mask on the fly instead of precomputing tables.",
                             "outlines": "Compile schemas with Outlines, which turns the schema into a regular expression and that into a state machine ahead of time.",
                         }[backend]},
-        "bubbles": [SERVER_BUBBLES[i] for i in (0, 1, 2, 5, 6, 7, 8, 9)] + [FREE_BUBBLE] + STRUCT_BUBBLES,
+        "bubbles": [SERVER_BUBBLES[i] for i in (0, 1, 2, 5, 6, 7, 8, 9)] + FREE_BUBBLES + STRUCT_BUBBLES,
     }
     if optional:
         st["optional"] = True

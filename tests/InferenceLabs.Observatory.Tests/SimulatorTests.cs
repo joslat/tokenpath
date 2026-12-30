@@ -31,9 +31,8 @@ public class SimulatorTests
     }
 
     /// <summary>
-    /// Lab 11's optional step: Qwen3-0.6B on the RTX 3070, one random prompt at a time, the median of three tries. The
-    /// measured TTFT also holds about 9 ms outside the engine (the fit's intercept: the request and the client), which the
-    /// simulator doesn't model, so it's added here.
+    /// Lab 11's optional step: Qwen3-0.6B on the RTX 3070, one random prompt at a time, the median of three tries,
+    /// measured at the client: the simulator's time outside the engine (the HTTP request, the API server) is in it.
     /// </summary>
     [Theory]
     [InlineData(512, 26.7)]
@@ -45,7 +44,7 @@ public class SimulatorTests
         var e = new SimEngine();
         var r = e.Submit(tokens, Unique(tokens, 3), 1, Forever, new CountingSink(), 0);
         RunToEnd(e);
-        double ms = (r.FirstTokenAt!.Value - r.ArrivedAt) * 1000 + 9.0;
+        double ms = (r.FirstTokenAt!.Value - r.ArrivedAt) * 1000;
         Assert.InRange(ms, measuredMs * 0.9, measuredMs * 1.1);
     }
 

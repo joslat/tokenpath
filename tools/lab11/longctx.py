@@ -155,6 +155,7 @@ def ttft_part(port, model, long, out, seed):
         medians.append((n / 1000, p50))
         print(f"ttft {n:,} tokens: p50 {p50:,.1f} ms (tries: {', '.join(f'{t:,.1f}' for t in tries)}), {n / p50 * 1000:,.0f} prompt tokens/s")
         print(f"result ttft {n}: {p50:.1f} ms")
+    print(f"result ttft long: {dict(medians)[long / 1000]:.1f} ms")   # the report's last row, whatever the length
     a, b, c = fit(medians)
     xl = long / 1000
     whole = a + b * xl + c * xl * xl
@@ -248,6 +249,7 @@ def main():
         a.long = limit - 1000
         print(f"the server takes at most {limit:,} tokens per request: the long prompt is {a.long:,} tokens")
     out["long"] = a.long
+    print(f"result long: {a.long} tokens")
     for n in (256, 4096):                                   # warm-up: the first requests pay one-time costs
         stream(a.port, request(a.model, ids(min(n, a.long), a.seed - n), 8))
     print(f"warm-up done; prompts are random token ids, so the prefix cache can't help")

@@ -49,8 +49,8 @@ public class Sizing
     public double PrefillSeconds { get; }
     /// <summary>
     /// Extra work of attention itself, as a share of <see cref="PrefillSeconds"/>: attention width × layers × input tokens ÷
-    /// parameters. Small until prompts get long. Lab 11 measured Qwen3 0.6B on an RTX 3070 at 15,000 tokens: attention was
-    /// 59% of the TTFT, and this gives 1.43, so 59% of prefill with attention.
+    /// parameters. Small until prompts get long. An estimate: at 15,000 tokens it gives 59% of prefill for Qwen3 0.6B and 34%
+    /// for Qwen3 1.7B, where Lab 11 measured 59% and 43% on an RTX 3070 (attention kernels run below the matrix ones' speed).
     /// </summary>
     public double AttentionShare { get; }
     public double PrefillWithAttention => PrefillSeconds * (1 + AttentionShare);

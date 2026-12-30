@@ -771,7 +771,7 @@
           "step": "chunked",
           "when": "after",
           "to": "calculator",
-          "text": "The Calculator's KV per token step does this sum for any model, and the steps after it turn it into how many requests fit. Try Llama 3.1 70B: 320 KiB a token, so one 128,000-token context needs about 39 GiB. Its Prefill step adds attention as a share: Qwen3 0.6B with 15,000 input tokens gets +143%, 59% of the total, as this lab's optional step measures."
+          "text": "The Calculator's KV per token step does this sum for any model, and the steps after it turn it into how many requests fit. Try Llama 3.1 70B: 320 KiB a token, so one 128,000-token context needs about 39 GiB. Its Prefill step estimates attention's share: at 15,000 input tokens, 59% of prefill for Qwen3 0.6B and 34% for the 1.7B, where this lab measures about 59% and 43%."
         }
       ],
       "recall": [
@@ -792,7 +792,7 @@
         {
           "id": "r3",
           "question": "A team's users say their streams freeze for a second or two whenever someone pastes a long document. What do you tell them?",
-          "answer": "The long prompt's prefill is taking whole steps that their decode tokens wait for. Chunked prefill splits it: a smaller step budget (--max-num-batched-tokens) shortens the worst pause (1,765 ms with no chunking, 328 ms with 2,048-token chunks and 92 ms with 512 here). It doesn't shrink the total wait, and the long prompt's own first token comes later, so pick the chunk from the ITL target. To remove the interference entirely, separate prefill and decode onto different GPUs (disaggregated serving, Lab 8).",
+          "answer": "The long prompt's prefill is taking whole steps that their decode tokens wait for. Chunked prefill splits it: a smaller step budget (--max-num-batched-tokens) shortens the worst pause (1,765 ms with no chunking, 328 ms with 2,048-token chunks and 92 ms with 512 here). It doesn't shrink the total wait, and the long prompt's own first token comes later, so pick the chunk from the ITL target. To remove the interference entirely, separate prefill and decode onto different GPUs: disaggregated serving, which Lab 6 compares on paper.",
           "value": "gapc",
           "unit": "ms"
         }

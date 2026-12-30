@@ -44,7 +44,7 @@ public static class ImaginaryCard
         // Prefill in chunks of the scheduler's token budget: each chunk is a step, with its fixed cost and weight read.
         int chunks = (int)Math.Ceiling(LongPrompt / (double)s.MaxBatchedTokens);
         double attention = s.PrefillSeconds(0, LongPrompt) * 1000 - LongPrompt / s.PrefillTokensPerSecond * 1000;
-        double ttft = chunks * (s.FixedStepSeconds + s.WeightsReadSeconds) * 1000 + s.PrefillSeconds(0, LongPrompt) * 1000;
+        double ttft = (s.RequestOverheadSeconds + chunks * (s.FixedStepSeconds + s.WeightsReadSeconds) + s.PrefillSeconds(0, LongPrompt)) * 1000;
         int kvTokens = s.KvBlocks * s.BlockSize;
         int byKv = kvTokens / LongPrompt;
         return
