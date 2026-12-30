@@ -97,6 +97,7 @@ public class ScenarioTests
         {
             Assert.False(c.Simulator!.Spec.PrefixCaching);
             Assert.Equal(0, c.Simulator.Inspect(e => e.PrefixHits));
+            Assert.Equal(0, c.Simulator.Inspect(e => e.PrefixQueries));   // as vLLM: no cache, no lookups, so a replay reads "off"
             Assert.True(c.Simulator.Inspect(e => e.PromptTokensTotal) > 16 * 1000);
         }
     }

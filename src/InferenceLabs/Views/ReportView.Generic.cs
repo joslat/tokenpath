@@ -133,7 +133,9 @@ public sealed partial class ReportView
         if (times) pre = "×";
         if (plus && v > 0) pre += "+";
         if (fmt.Length == 0) fmt = Math.Abs(v) >= 100 ? "#,0" : Math.Abs(v) >= 10 ? "0.0" : "0.00";
-        var s = pre + v.ToString(fmt, Inv) + post;
+        var num = v.ToString(fmt, Inv);
+        if (num.StartsWith('-') && !num.Any(ch => ch is >= '1' and <= '9')) num = num[1..];   // -0.4 at "0" is "-0": show "0"
+        var s = pre + num + post;
         return unit.Length > 0 ? $"{s} {unit}" : s;
     }
 
@@ -142,6 +144,11 @@ public sealed partial class ReportView
 
     /// <summary>Fills a report text: {{param}} with the parameter's value, {=name} and {=name:format} with a computed value;
     /// a missing value becomes X, as in Labs 1 and 2.</summary>
+    /// <summary>A compare row's key with its parameters as the step ran with them and as the script printed them:
+    /// 15000, not the 15,000 prose shows.</summary>
+    string RawKey(string key, string step) =>
+        Regex.Replace(key, @"\{\{(\w+)\}\}", m => _ctx.Lab.Params.Any(p => p.Id == m.Groups[1].Value) ? _ctx.ParamAtRun(m.Groups[1].Value, step) : m.Value);
+
     string Fill(string template) =>
         Regex.Replace(_ctx.Prose(template ?? ""), @"\{=([\w-]+)(?::([^}]+))?\}", m =>
         {
@@ -187,7 +194,7 @@ public sealed partial class ReportView
         foreach (var r in b.Rows)
         {
             var hasRun = _ctx.Notebook.Latest(r.Step) != null;
-            string? key = r.Key is null ? null : Fill(r.Key);       // a key may name a parameter: "schema c{{users}}"
+            string? key = r.Key is null ? null : RawKey(r.Key, r.Step);   // a key may name a parameter: "schema c{{users}}"
             rows.Add(new[] { $"{_ctx.StepNumber(r.Step)}. {Fill(r.Label)}" }
                 .Concat(b.Cols.Select(c => hasRun ? Cell(c, r.Step, key) : "–")).ToArray());
         }
@@ -197,7 +204,7 @@ public sealed partial class ReportView
         {
             var chart = new BarChart { Title = Fill(bar.Label), Unit = bar.Unit, EmptyText = "Run the steps above first." };
             foreach (var r in b.Rows)
-                if (_ctx.Notebook.Latest(r.Step) != null && _ctx.Measure(Keyed(bar.Metric ?? "", r.Key is null ? null : Fill(r.Key)), r.Step) is double v)
+                if (_ctx.Notebook.Latest(r.Step) != null && _ctx.Measure(Keyed(bar.Metric ?? "", r.Key is null ? null : RawKey(r.Key, r.Step)), r.Step) is double v)
                     chart.Bars.Add(new BarItem($"{_ctx.StepNumber(r.Step)}. {Fill(r.Label)}", v, FmtNum(v, bar.Fmt, bar.Unit)));
             parts.Add(Ui.Card(chart, 14));
         }

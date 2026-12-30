@@ -719,7 +719,7 @@
         {
           "id": "r1",
           "question": "The model already wrote valid JSON when greedy. Why use a schema at all?",
-          "answer": "Greedy decoding follows the model's best guess, and here that guess was valid JSON. In production, answers are usually sampled, models are smaller or prompts sloppier, and one answer in twenty wrapped in a code fence breaks a strict parser. The grammar masks every token that would break the schema before sampling, so the shape holds whatever is picked, for about a percent of ITL.",
+          "answer": "Greedy decoding follows the model's best guess, and here that guess was valid JSON. In production, answers are usually sampled, models are smaller or prompts sloppier, and one answer in twenty wrapped in a code fence breaks a strict parser. The grammar masks every token that would break the schema before sampling, so the shape holds whatever is picked, for 1 to 3% of ITL.",
           "value": "fh",
           "unit": ""
         },
@@ -733,7 +733,7 @@
         {
           "id": "r3",
           "question": "What would you tell a team whose first structured request after each deployment is slow?",
-          "answer": "The first request pays for the grammar engine's set-up for the model's vocabulary (half a second with xgrammar here, two with llguidance), and a new schema pays for its own compile. Send one structured request with each schema you use when the server starts, before traffic arrives, and reuse schemas: compiled grammars are cached by the schema's text.",
+          "answer": "The first request pays for the grammar engine's set-up for the model's vocabulary (half a second with xgrammar here, 1.6 to 2 seconds with llguidance), and a new schema pays for its own compile. Send one structured request with each schema you use when the server starts, before traffic arrives, and reuse schemas: compiled grammars are cached by the schema's text.",
           "value": "first",
           "unit": "ms"
         }

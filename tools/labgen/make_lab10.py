@@ -8,28 +8,30 @@ AFTER = {
     "xgr": (
         "Greedy, a 1.7B model may not need the help: in testing all 20 free answers parsed and matched the schema, and "
         "the grammar changed not one token (the same answers, the same fields right). It's insurance, and cheap: ITL rose "
-        "under 1% at one user and 1.5 to 3% at eight in two runs, because the mask is computed on the CPU while the GPU runs the "
-        "step. A new schema cost about 2 ms. The first structured request after start-up cost about half a second, and "
-        "the first ever on this machine several (4.8 s in testing) while xgrammar built and cached what it needs for the "
-        "vocabulary. Sampled at temperature 1, one free answer in 20 came wrapped in a ```json code fence: valid JSON "
-        "inside, but not as sent, so a strict parser rejects it. With the schema all 20 matched. And the cut-off test "
-        "shows the limit: an answer stopped by max_tokens is cut mid-object, grammar or not."),
+        "1 to 3% in two runs, because the mask is computed on the CPU while the GPU runs the step. A new schema cost about "
+        "2 ms. The first structured request after start-up cost about half a second, once per server; the first ever on "
+        "this machine took several seconds (4.8 s in testing), one-time work that is then cached on disk. Sampled at "
+        "temperature 1, one free answer in 20 came wrapped in a ```json code fence: valid JSON inside, but not as sent, so "
+        "a strict parser rejects it. With the schema all 20 matched. And the cut-off test shows the limit: an answer "
+        "stopped by max_tokens is cut mid-object, grammar or not."),
     "guid": (
-        "llguidance compiled a new schema in no measurable time (0 ms in testing, against xgrammar's 2), because it works "
-        "out each mask as it goes. Its first structured request took longer (about 2 s against xgrammar's 0.5), and it "
-        "added a little more per token (about 1% at one user and 3% at eight). Both costs are small next to the model's "
-        "own step, and both engines matched every answer. Many different schemas favour llguidance; a few reused ones "
-        "favour xgrammar."),
+        "Per token, llguidance and xgrammar cost the same within this lab's noise: 1 to 3% of ITL in two runs each, and "
+        "which one came out ahead swapped between the runs. With 20 to 24 requests a run, differences that small can't be "
+        "told apart. What clearly differs is when the work happens. llguidance compiled a new schema in no measurable time "
+        "(0 ms in testing, against xgrammar's 2), because it works out each mask as it goes. Its first structured request "
+        "after start-up took longer: 1.6 to 2 s, against xgrammar's 0.5. With many different schemas, llguidance's zero "
+        "compile adds up; with a few reused ones, both cost the same once warm."),
     "outlines": (
         "Outlines built a new state machine for every new schema: about 0.85 s each in testing, against 2 ms for xgrammar "
-        "and none for llguidance. Once built, its masks cost one user little (+1.4%), but at eight users ITL rose about "
-        "43%: each sequence's mask is put together on the CPU, and the GPU waits for all of them before it can sample. "
+        "and none for llguidance. Once built, its masks cost one user little (about 1%), but at eight users ITL rose 40 to "
+        "50%: each sequence's mask is put together on the CPU, and the GPU waits for all of them before it can sample. "
         "That's why vLLM's default moved to xgrammar."),
     "small": (
         "The 0.6B model's step takes about 3.8 ms against the 1.7B's 9.4, so the same CPU work per mask is a bigger share "
-        "of it: in testing ITL rose 1.7% at one user and 3.6% at eight, and a new schema cost 6 ms. It still wrote valid "
-        "JSON greedily, 20 of 20, but got fewer fields right (48 of 60 against 51): a smaller model knows less, and a "
-        "grammar can't add that."),
+        "of a shorter step: in testing ITL rose about 2% at one user and about 3% at eight. A new schema's compile and the "
+        "first request cost about the same as with the 1.7B: both models share Qwen3's tokenizer, which the grammar is "
+        "compiled against. It still wrote valid JSON greedily, 20 of 20, but got fewer fields right (48 of 60 against 51): "
+        "a smaller model knows less, and a grammar can't add that."),
 }
 
 STRUCT_ANN = {
@@ -132,12 +134,13 @@ lab = {
                     "id": "check",
                     "title": "Check vLLM, its grammar engines and the model",
                     "kind": "setup",
-                    "explain": "Confirms Lab 2's vLLM install and the two grammar engines it brought, then makes sure Qwen3-1.7B is in your cache (Lab 2 downloaded it).",
+                    "explain": "Confirms Lab 2's vLLM install and the two grammar engines it brought, then makes sure Qwen3-1.7B, and Qwen3-0.6B for the optional last step, are in your cache (Lab 2 downloaded both).",
                     "watch": "The vLLM version, the engines' versions, then the model's folder.",
                     "command": (CHECK_VLLM
                                 + "~/.venvs/vllm/bin/python -c \"import importlib.metadata as m; print('xgrammar', m.version('xgrammar'), '· llguidance', m.version('llguidance'), '· outlines_core', m.version('outlines_core'))\"\n"
                                 + "export HF_HUB_DISABLE_TELEMETRY=1\n"
-                                + "HF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model}} --quiet"),
+                                + "HF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model}} --quiet\n"
+                                + "HF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model_small}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model_small}} --quiet"),
                     "annotations": {**CHECK_ANN,
                                     "-c \"import importlib.metadata as m; print('xgrammar', m.version('xgrammar'), '· llguidance', m.version('llguidance'), '· outlines_core', m.version('outlines_core'))\"":
                                         "Print the installed versions of the three grammar engines vLLM can use."},
@@ -199,7 +202,7 @@ lab = {
         {"id": "json_free", "step": "xgr", "label": "Free answers that parse as JSON (of 20)", "metric": "file:structured.txt:result free c1: json (\\d+)/", "unit": "",
          "hint": "A 1.7B model, a clear instruction, temperature 0"},
         {"id": "itl_change", "step": "xgr", "label": "ITL change with the schema, one user (%)", "metric": "file:structured.txt:result change: itl1 ([-+][\\d.]+)%", "unit": "%",
-         "hint": "A CPU mask per step against a GPU step of about 5 ms"},
+         "hint": "A CPU mask per step against a GPU step of about 9 ms"},
         {"id": "compile_ms", "step": "xgr", "label": "What a new schema adds to TTFT (ms)", "metric": "file:structured.txt:result change: .*compile ([-+][\\d.]+) ms", "unit": "ms",
          "hint": "Compiling a small schema, once"},
         {"id": "hot_free", "step": "xgr", "label": "Sampled free answers that match the schema (of 20)", "metric": "file:structured.txt:result free hot c1: .*schema (\\d+)/", "unit": "",
@@ -254,7 +257,7 @@ lab = {
          ],
          "bar": {"label": "ITL change at {{users}} users: what the masks cost a batch", "metric": "file:structured.txt:result {key}: .*itl\\d+ ([-+][\\d.]+)%, compile", "fmt": "+%0.0"}},
         {"type": "compare", "title": "Every kind of request, xgrammar",
-         "sub": "p50 times. Fields right: priority, refund and total quantity, three per answer.",
+         "sub": "p50 times. Parse, Match and Fields right are counts: of 20 answers (60 fields) at one user, and at {{users}} users of the next multiple of {{users}} (24 answers and 72 fields at 8), because the first messages are sent again to keep every user busy. Fields right: priority, refund and total quantity, three per answer.",
          "rows": [keyed("xgr", "Free, 1 user", "free c1"), keyed("xgr", "Schema, 1 user", "schema c1"), keyed("xgr", "Fresh schema, 1 user", "fresh c1"),
                   keyed("xgr", "Free, sampled, 1 user", "free hot c1"), keyed("xgr", "Schema, sampled, 1 user", "schema hot c1"),
                   keyed("xgr", "Free, {{users}} users", "free c{{users}}"), keyed("xgr", "Schema, {{users}} users", "schema c{{users}}"),

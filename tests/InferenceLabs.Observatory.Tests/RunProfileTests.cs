@@ -92,6 +92,17 @@ public class RunProfileTests
         Assert.Contains(sameLoad, l => l.Contains("Same load, different speed per token: the cards differ."));
     }
 
+    [Theory]
+    [InlineData(10.0, 10.3, "barely moved")]                       // 3%: about the same
+    [InlineData(10.0, 11.2, "Same load, different speed per token")] // 12%: a real difference, not "barely moved"
+    public void Decode_speed_barely_moved_only_within_five_percent(double itlA, double itlB, string expected)
+    {
+        var lines = RunProfile.Compare(Run(4, "RTX 3070", 200, 50, itlA, 300), Run(4, "RTX 3070", 200, 50, itlB, 300), "A", "B");
+        var itl = Assert.Single(lines, l => l.StartsWith("Inter-token latency", StringComparison.Ordinal));
+        Assert.Contains(expected, itl);
+        if (itlB / itlA > 1.05) Assert.DoesNotContain("barely moved", itl);
+    }
+
     [Fact]
     public void Caching_off_failures_and_several_batches_are_said()
     {
@@ -99,7 +110,7 @@ public class RunProfileTests
         var off = Run(4, "RTX 3070", 260, 190, 6, 280) with { PrefixCachingOff = true, Failed = 2, Batches = 3 };
         var lines = RunProfile.Compare(off, on, "off", "on");
         Assert.Contains("Prefix caching was off in off (the server looked nothing up) and found 64% of the prompt tokens in on: off prefilled every prompt in full.", lines);
-        Assert.Contains("Failed calls: 2 in off, 0 in on. They have no first token, so the times above leave them out.", lines);
+        Assert.Contains("Failed calls: 2 in off, 0 in on. Calls that failed before their first token are left out of the times above.", lines);
         Assert.Contains("Batches: 3 in off, 1 in on. Times and rates count only while agents ran.", lines);
     }
 }

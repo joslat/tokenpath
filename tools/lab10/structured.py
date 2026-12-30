@@ -176,9 +176,11 @@ def ask(port, model, message, schema=None, max_tokens=400, timeout=180, sampling
         error = f"{type(e).__name__}: {e}"
     finally:
         conn.close()
+    # Gaps between text chunks: one fewer than the tokens with text. A stop token is counted in usage but streams none.
+    gaps = (tokens - (2 if finish == "stop" else 1)) if tokens else 0
     out = {"text": "".join(text), "tokens": tokens, "finish": finish, "error": error,
            "ttft_ms": (first - t0) * 1000 if first else None,
-           "itl_ms": (last - first) * 1000 / (tokens - 1) if first and last and tokens and tokens > 1 else None}
+           "itl_ms": (last - first) * 1000 / gaps if first and last and gaps > 0 else None}
     return out
 
 
@@ -201,6 +203,7 @@ def run(port, model, orders, kind, users):
         schema = None if base == "free" else SCHEMA if base == "schema" else fresh_schema(n)
         r = ask(port, model, orders[k]["text"], schema, sampling=HOT if hot else None, seed=1000 + n if hot else None)
         r["order"] = k
+        r["sent"] = schema
         return r
     with concurrent.futures.ThreadPoolExecutor(max_workers=users) as pool:
         return list(pool.map(one, range(len(jobs))))
@@ -227,7 +230,7 @@ def judge(results, orders):
         loose = obj if obj is not None else lenient(r["text"])
         lenient_ok += loose is not None
         r["json"] = obj is not None
-        r["schema_ok"] = obj is not None and matches(obj, SCHEMA)
+        r["schema_ok"] = obj is not None and matches(obj, r.get("sent") or SCHEMA)   # a fresh schema allows its own note_ field
         valid += r["schema_ok"]
         r["right"] = fields_right(loose, orders[r["order"]])
         right += r["right"]
@@ -238,7 +241,10 @@ def judge(results, orders):
 
 
 def fmt(x, f):
-    return format(x, f) if x is not None else "n/a"
+    if x is None:
+        return "n/a"
+    s = format(x, f)
+    return format(0.0, f) if float(s) == 0 else s     # -0.04 rounds to "-0.0": print "+0.0" or "0.0" instead
 
 
 def main():

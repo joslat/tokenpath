@@ -433,8 +433,11 @@ public sealed class SimEngine
         r.PrefillRemaining = context - cached;
         r.State = SimState.Running;
         r.AdmitOrder = ++_admitCounter;
-        _prefixQueries += r.PromptTokens;
-        _prefixHits += Math.Min(cached, r.PromptTokens);
+        if (Spec.PrefixCaching)            // vLLM counts lookups only when it has a prefix cache to look in
+        {
+            _prefixQueries += r.PromptTokens;
+            _prefixHits += Math.Min(cached, r.PromptTokens);
+        }
         if (r.AdmittedAt is null)
         {
             r.AdmittedAt = now;

@@ -477,3 +477,23 @@ sentence. Two medium findings and seven lows, all fixed:
 | R15-7 | low | The view read sessions on the UI thread, read the same file again on every change, and kept the old charts when a session couldn't be read. | Sessions load in the background and are cached by path; a stale load is ignored; the charts clear. |
 | R15-8 | low | The charts had no legend, and A and B differed only in colour. | A legend inside each chart; B is dashed (lines) or hollow (points). |
 | R15-9 | low | ITL divided by streamed chunks, not tokens, so a server that sends several tokens per chunk looked slow. | ITL uses the usage count when the server reports it. |
+
+Round 16 checked the round-15 fixes and Lab 10, structured output, running all four of its steps on the RTX 3070. All
+nine round-15 findings held, except one gap in the simulator (R16-10). One medium finding and eleven lows, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R16-1 | medium | Lab 10 ranked xgrammar against llguidance per token on noise: the review's run came out the other way round (+1.2%/+2.7% against +1.0%/+1.5%). | Both are described as 1 to 3% of ITL, too close to tell apart in 20–24 requests. The text compares what clearly differs: a new schema's compile and the first request. |
+| R16-2 | low | The 0.6B's new-schema cost was put down to its shorter step. Both models share Qwen3's tokenizer, which the grammar is compiled against. | The compile and the first request are described as about the same as with the 1.7B. |
+| R16-3 | low | The first-ever structured request's seconds were put down to the vocabulary, without evidence. | Described as one-time work cached on disk. |
+| R16-4 | low | A hint said a GPU step takes about 5 ms; the 1.7B's takes 9. | About 9 ms. |
+| R16-5 | low | The per-kind table counted out of 20 at one user and 24 at eight, without saying so. | Its sub-line gives both denominators and why. |
+| R16-6 | low | ITL divided by tokens − 1 when a stop token, which streams no text, was counted: about 1.5% low. | One gap fewer when the answer ends with a stop token. |
+| R16-7 | low | Answers with a fresh schema were checked against the base schema, which forbids the extra field the fresh one allows. | Each answer is checked against the schema it was sent. |
+| R16-8 | low | The check step cached only the main model, though the optional step's message says it downloads anything missing. | It caches the smaller model too. |
+| R16-9 | low | A change of −0.4 printed as "-0". | The script and the reports print 0 without a sign. |
+| R16-10 | low | In the simulator's prefix-caching-off scenario the comparison read 0% hits, not "off": the simulator counted lookups that vLLM doesn't make without a cache. | No lookups are counted when caching is off; the scenario test checks it. |
+| R16-11 | low | "They have no first token" was wrong for a call that failed mid-answer. | "Calls that failed before their first token are left out of the times above." |
+| R16-12 | low | "Decode speed barely moved" used ±15%, beside a sentence saying 12% higher. | The same 5% as "about the same", with a test either side. |
+
+The flaky replay test didn't fail in 20 runs, alone or beside the other suites.

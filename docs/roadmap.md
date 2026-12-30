@@ -297,8 +297,9 @@ The order follows demand and testers: whoever has the card and runs the labs mak
 
 - **Two recordings side by side (built, as data):** **Replay ▾ → Compare two runs…** reads two session files and
   puts them on the same axes, timed from each run's start: tokens per second, requests waiting, KV cache used and
-  each call's TTFT, with a table (TTFT and ITL p50, tokens per second, most waiting, prefix hits, preemptions) and
-  sentences on what differs and why. Two full scenes playing in step is still to do.
+  each call's TTFT, with a table (card, agents, run time, calls, TTFT p50 for plan and for answer calls, ITL, tokens
+  per second, most waiting, prefix hits, failures) and sentences on what differs and why, naming the cards when they
+  differ. Two full scenes playing in step is still to do.
 - **A replay exported as a GIF (built):** **● GIF**, during a replay, records the scene (not the toolbar) at 8 frames
   a second, up to 90 s, 1,200 px wide. Each frame is encoded as it comes: one palette with the app's colours, only
   the rectangle that changed, and unchanged pixels inside it transparent. A busy scene costs about 20–40 KB a frame:

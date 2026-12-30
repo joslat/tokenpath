@@ -194,7 +194,7 @@ public sealed record RunProfile
         if (a.ItlP50Ms is double ia && b.ItlP50Ms is double ib)
         {
             string why;
-            if (Math.Abs(ib / ia - 1) <= 0.15) why = " Decode speed per user barely moved.";
+            if (Math.Abs(ib / ia - 1) <= 0.05) why = " Decode speed per user barely moved.";     // the same 5% as "about the same"
             else if (a.Agents == b.Agents) why = cardsDiffer ? " Same load, different speed per token: the cards differ." : " Same load, different speed per token: compare the servers.";
             else if (more.ItlP50Ms > fewer.ItlP50Ms) why = $" {mName} carries more sequences in each step, so each user's tokens come slower.";
             else why = $" {mName} is faster per token although it carries more sequences" + (cardsDiffer ? $": its card ({more.Card}) is faster." : ".");
@@ -217,7 +217,7 @@ public sealed record RunProfile
         if (b.Preemptions is > 0 || a.Preemptions is > 0)
             lines.Add(F($"Preemptions: {a.Preemptions ?? 0:0} in {nameA}, {b.Preemptions ?? 0:0} in {nameB}: a preempted request frees its KV blocks and is recomputed later."));
         if (a.Failed > 0 || b.Failed > 0)
-            lines.Add(F($"Failed calls: {a.Failed} in {nameA}, {b.Failed} in {nameB}. They have no first token, so the times above leave them out."));
+            lines.Add(F($"Failed calls: {a.Failed} in {nameA}, {b.Failed} in {nameB}. Calls that failed before their first token are left out of the times above."));
         if (a.Batches > 1 || b.Batches > 1)
             lines.Add(F($"Batches: {a.Batches} in {nameA}, {b.Batches} in {nameB}. Times and rates count only while agents ran."));
         return lines;
