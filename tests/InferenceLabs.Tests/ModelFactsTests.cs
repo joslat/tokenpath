@@ -26,11 +26,17 @@ public class ModelFactsTests
     public void The_floor_divides_the_weights_by_the_bandwidth_and_an_unknown_model_says_so()
     {
         var f = Facts;
-        Assert.Equal("7.6", f.Fact("Qwen/Qwen3-1.7B", "floor_ms", 448));
+        Assert.Equal("7.7", f.Fact("Qwen/Qwen3-1.7B", "floor_ms", 448));            // 1.72B parameters: vLLM's 3.2 GiB
+        Assert.Equal("3.4", f.Fact("qwen/qwen3-1.7b", "weights_gb"));               // ids match whatever their case
         Assert.Equal("2.7", f.Fact("Qwen/Qwen3-0.6B", "floor_ms", 448));
         Assert.Equal(ModelFacts.Unknown, f.Fact("Qwen/Qwen3-1.7B", "floor_ms", null));
         Assert.Equal("Qwen3-14B", f.Fact("Qwen/Qwen3-14B", "name"));
         Assert.Equal(ModelFacts.Unknown, f.Fact("Qwen/Qwen3-14B", "weights_gb"));
+        // What an unlisted id says: its size and its format.
+        Assert.Equal(["14B", "4"], new[] { "params", "bits" }.Select(x => f.Fact("Qwen/Qwen3-14B-AWQ", x)));
+        Assert.Equal(["235B", "8"], new[] { "params", "bits" }.Select(x => f.Fact("Qwen/Qwen3-235B-A22B-FP8", x)));
+        Assert.Equal(["30B", ModelFacts.Unknown], new[] { "params", "bits" }.Select(x => f.Fact("nvidia/nemotron-3.5-lightning-30b-a3b", x)));
+        Assert.Equal(["8B", ModelFacts.Unknown], new[] { "params", "bits" }.Select(x => f.Fact("meta-llama/Llama-3.1-8B-Instruct", x)));
         Assert.Equal("4", f.Fact("Qwen/Qwen3-4B-AWQ", "bits"));
     }
 
@@ -99,7 +105,8 @@ public class ModelFactsTests
         var section = lab.Sections.Single(s => s.Steps.Any(x => x.Id == "serve-big"));
         string Hint(string id) => ctx.Prose(lab.Predictions.Single(p => p.Id == id).Hint);
         string Following() => string.Join("\n", ctx.Prose(section.Intro), ctx.Prose(steps["serve-big"].Explain), Hint("kv_big"), Hint("itl_big"),
-            ctx.Prose(lab.Params.Single(p => p.Id == "max_len_big").Help), ctx.Prose(steps["q4"].Explain));
+            ctx.Prose(lab.Params.Single(p => p.Id == "max_len_big").Help), ctx.Prose(steps["q4"].Explain), ctx.Prose(steps["weights"].Watch),
+            string.Join("\n", lab.CannotConclude.Select(ctx.Prose)));
 
         // The default model, on the 4090's bandwidth.
         Assert.Contains("The 1.7B stores 112 KiB of KV per token (28 layers", ctx.Prose(steps["serve-big"].Explain));
@@ -113,6 +120,30 @@ public class ModelFactsTests
         Assert.DoesNotContain("1.7B", Following());
         Assert.DoesNotContain(ModelFacts.Unknown, Following());
         Assert.DoesNotContain("{{", Following());
+    }
+
+    /// <summary>Clicking a chip shows its annotation or its parameter's help: every one, in every lab, reads with its
+    /// values filled in, as the page shows it.</summary>
+    [Fact]
+    public void Every_chip_explanation_in_every_lab_has_its_placeholders_filled()
+    {
+        using var tmp = new TempRuns();
+        var app = new AppState(new Glossary());
+        var raw = new List<string>();
+        int chips = 0;
+        foreach (var lab in ContentLoader.LoadLabs())
+        {
+            var ctx = new LabContext(lab, app);
+            foreach (var step in lab.AllSteps.Where(s => s.Command is { Length: > 0 }))
+                foreach (var chip in CommandTokenizer.Tokenize(step.Command).SelectMany(l => l))
+                {
+                    chips++;
+                    var (_, shown) = CommandView.Explanation(ctx, step, chip);
+                    if (Regex.IsMatch(shown, @"\{\{\w+(\.\w+)?\}\}")) raw.Add($"{lab.Id}/{step.Id} {chip.Raw}: {shown}");
+                }
+        }
+        Assert.True(chips > 500, $"only {chips} chips");
+        Assert.Empty(raw);
     }
 
     [Fact]

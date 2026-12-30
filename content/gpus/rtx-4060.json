@@ -15,5 +15,5 @@
   "match": [
     "RTX 4060"
   ],
-  "source": "NVIDIA's published specifications for the card; NVIDIA publishes no tensor rate for this card: dense BF16 (FP32 accumulate) is 2 × its FP32 rate and FP8 4 ×, as for every GeForce card in NVIDIA's whitepapers (FP32: 15.1 TFLOPS, 3,072 cores × 2 × 2.46 GHz)"
+  "source": "NVIDIA's published specifications for the card; NVIDIA publishes no dense tensor rate for this card: dense BF16 (FP32 accumulate) is 2 × its FP32 rate and FP8 4 ×, as for every GeForce card in NVIDIA's whitepapers (FP32: 15.1 TFLOPS, 3,072 cores × 2 × 2.46 GHz)"
 }

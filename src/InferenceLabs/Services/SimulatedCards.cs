@@ -22,8 +22,9 @@ public static class SimulatedCards
                 "The labs' card, with the numbers Lab 2 and Lab 5 measured: 1.05 ms fixed per step, 20,000 KV tokens, 15,000 prefill tokens/s."),
         };
         if (own is not null && own.Kind == "consumer" && Simulatable(own))
-            list.Add(new(own.Id, Label(own) + " (your card, from Setup)", For(own),
-                $"Your card's published numbers, scaled from the 3070's measurements, not measured on yours. {own.Source}. KV cache: vLLM's default 90% of memory, less the weights. Prefill scales with BF16 throughput."));
+            list.Add(new(own.Id, Label(own) + " (your card)", For(own),
+                "Your card's published numbers on the 3070's measurements, not measured on yours: the 3070's 20,000 KV tokens " +
+                "plus 90% of each GiB beyond its 8, prefill scaled by BF16 throughput, and power up to 85% of the board's limit. " + own.Source + "."));
         foreach (var g in cards.All.Where(g => g.Kind != "consumer" && Simulatable(g)).OrderBy(g => g.BandwidthGbs))
             list.Add(new(g.Id, Label(g), For(g), $"{g.Source}. KV cache: vLLM's default 90% of memory, less the weights. Prefill scales with BF16 throughput."));
         if (cards.ById("b200") is { } b200 && Simulatable(b200))

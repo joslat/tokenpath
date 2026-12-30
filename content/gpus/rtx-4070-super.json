@@ -15,5 +15,5 @@
   "match": [
     "RTX 4070 SUPER"
   ],
-  "source": "NVIDIA's published specifications for the card; NVIDIA publishes no tensor rate for this card: dense BF16 (FP32 accumulate) is 2 × its FP32 rate and FP8 4 ×, as for every GeForce card in NVIDIA's whitepapers (FP32: 35.6 TFLOPS, 7,168 cores × 2 × 2.48 GHz)"
+  "source": "NVIDIA's published specifications for the card; NVIDIA publishes no dense tensor rate for this card: dense BF16 (FP32 accumulate) is 2 × its FP32 rate and FP8 4 ×, as for every GeForce card in NVIDIA's whitepapers (FP32: 35.6 TFLOPS, 7,168 cores × 2 × 2.48 GHz)"
 }

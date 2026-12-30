@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 
 namespace InferenceLabs;
 
@@ -43,7 +44,7 @@ public sealed class ModelFacts
             foreach (var m in cat.RootElement.GetProperty("models").EnumerateArray())
                 arch[m.GetProperty("name").GetString() ?? ""] = (m.GetProperty("totalB").GetDouble(), m.GetProperty("layers").GetInt32(),
                     m.GetProperty("kvHeads").GetInt32(), m.GetProperty("headDim").GetInt32());
-        var byId = new Dictionary<string, Entry>(StringComparer.Ordinal);
+        var byId = new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase);   // Hugging Face ids aren't case-sensitive
         using var doc = JsonDocument.Parse(File.ReadAllText(facts));
         foreach (var e in doc.RootElement.GetProperty("models").EnumerateObject())
         {
@@ -58,13 +59,24 @@ public sealed class ModelFacts
     }
 
     /// <summary>
-    /// One fact about a model, as text: "3.4" for weights_gb. A model the file doesn't list gives its id's last part
-    /// for its name and "?" for the rest; floor_ms needs the bandwidth in GB/s.
+    /// One fact about a model, as text: "3.4" for weights_gb. A model the file doesn't list gives what its id says: its
+    /// last part for its name, the size in it for params ("Qwen3-14B-AWQ": 14B) and the format for bits (AWQ, GPTQ,
+    /// w4a16 or int4: 4; FP8, int8 or w8a8: 8), and "?" for the rest. floor_ms needs the bandwidth in GB/s.
     /// </summary>
     public string Fact(string modelId, string fact, double? bandwidthGbs = null)
     {
         if (!_byId.TryGetValue(modelId, out var m))
-            return fact == "name" ? modelId[(modelId.LastIndexOf('/') + 1)..] : Unknown;
+        {
+            string last = modelId[(modelId.LastIndexOf('/') + 1)..];
+            return fact switch
+            {
+                "name" => last,
+                "params" when Regex.Match(last, @"(?<![\w.])(\d+(?:\.\d+)?)[Bb](?![A-Za-z0-9])") is { Success: true } p => p.Groups[1].Value + "B",
+                "bits" when Regex.IsMatch(last, @"(?i)awq|gptq|w4a16|int4|4bit|nvfp4") => "4",
+                "bits" when Regex.IsMatch(last, @"(?i)fp8|int8|w8a8|8bit") => "8",
+                _ => Unknown,
+            };
+        }
         return fact switch
         {
             "name" => m.Name,

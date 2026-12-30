@@ -22,6 +22,8 @@ namespace InferenceLabs;
 public sealed class MainWindow : Window
 {
     readonly AppState? _app;
+    /// <summary>The app's state (cards, keys, labs' shared values), for tests that change it while a page is open.</summary>
+    public AppState? State => _app;
     readonly List<LabDef> _labs = new();
     readonly List<string> _pages = new();
     readonly Dictionary<string, Control> _views = new();
@@ -406,6 +408,8 @@ public sealed class MainWindow : Window
                     SimulatedCards = SimulatedCards.From(_app.Gpus, _app.Gpu),
                     LiveBandwidth = () => _app.Gpu is { BandwidthGbs: > 0 } g ? g.BandwidthGbs * 1e9 : null,
                 });
+                // The menu lists your own card: follow Setup and the card you pick, while the page stays open.
+                _app.GpuChanged += () => ov.Options.SimulatedCards = SimulatedCards.From(_app.Gpus, _app.Gpu);
                 // Narration cards are drawn by the walkthrough overlay, next to the part they explain.
                 ov.CueInStatusLine = false;
                 ov.CueChanged += cue => ShowObserveCue(ov, cue);

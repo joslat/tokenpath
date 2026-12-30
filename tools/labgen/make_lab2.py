@@ -211,7 +211,7 @@ lab = {
                     "title": "Download the weights and weigh them",
                     "kind": "setup",
                     "explain": "Downloads both models into the Hugging Face cache in your Linux home, then adds up their [[safetensors]] files. Predict it first: parameters × 2 bytes in [[BF16]]. For Qwen3 the files hold more than the GPU will read: they store the output matrix separately, but it is the same tensor as the input embedding (tied weights), so vLLM loads it once. Step 4's 'Model loading took' line is the number the floor uses.",
-                    "watch": "The two sizes at the end: about {{model_small.weights_gb}} GB and {{model_big.weights_gb}} GB, the parameters ({{model_small.params}} and {{model_big.params}}) × 2 bytes.",
+                    "watch": "The two sizes at the end: a bit more than the {{model_small.weights_gb}} GB and {{model_big.weights_gb}} GB that vLLM will load (the parameters, {{model_small.params}} and {{model_big.params}}, × 2 bytes), because the files store the output matrix too.",
                     "command": (
                         "export HF_HUB_DISABLE_TELEMETRY=1\n"
                         "HF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model_small}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model_small}} --quiet\n"
@@ -412,8 +412,8 @@ lab = {
          "hint": "≈ {{model_q4.weights_gb}} GB on your line"},
     ],
     "cannotConclude": [
-        "What an H100 would do: it reads 3,350 GB/s to your card's {{bandwidth}}, with different overheads. Your method transfers; your numbers don't.",
-        "Anything about a model you didn't run, such as the original lab's 8B: in BF16 its weights alone take 16.4 GB.",
+        "What an H100 would do: it reads 3,350 GB/s to your card's {{bandwidth}} GB/s, with different overheads. Your method transfers; your numbers don't.",
+        "Anything about a model too big for your card: in BF16 an 8B's weights alone take 16.4 GB, more than a 12 GB card has. Measure it where it fits.",
         "Compute-bound limits: these models are too small to keep the GPU's math units busy, so the curve bends at KV capacity, not compute.",
         "Production capacity: Windows shares the GPU, its memory use moves between runs, and 20 seconds per level is a short sample.",
     ],

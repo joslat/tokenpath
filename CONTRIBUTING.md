@@ -36,7 +36,8 @@ the bandwidth equals data rate × bus width ÷ 8, and that no two cards share a 
 Give `powerW` (the board power, TGP) and `bf16Tflops` (dense BF16 tensor throughput with FP32 accumulate, without
 sparsity) too, as every card file does. Many spec sheets quote the sparse rate, or the FP16-accumulate rate, which is
 twice as high on GeForce cards; NVIDIA's architecture whitepapers list the dense FP32-accumulate one. For a card they
-don't list, dense BF16 is 2 × the card's FP32 rate on Ampere, Ada and Blackwell: say so in `source`. Add `fp8Tflops`
+don't list, dense BF16 is 2 × the card's FP32 rate on GeForce Ampere, Ada and Blackwell cards (not on workstation
+or data-center ones): say so in `source`. Add `fp8Tflops`
 (Ada and newer) and `fp4Tflops` (Blackwell) the same way, and leave them out when the card has no such format.
 
 With those numbers the card is listed in the Calculator, unless its own catalog already has one with the same memory
@@ -66,7 +67,7 @@ A story is a recording that Observe replays with its own narration cards: a sess
 1. Record the run: **● Record** in Observe, or a test like `RecordTheLongPromptStory` in
    `tests/InferenceLabs.Observatory.Tests/RealServerTests.cs` for a run that needs exact timing. Keep the GPU busy until
    the recorded run starts: an idle RTX 3070 drops its clocks after about 2 s, and a run that starts from idle measures
-   them coming back up (180–310 ms more to a first token in the long-prompt story). The test sends a warm-up run first
+   them coming back up (150–310 ms more to a first token in the long-prompt story). The test sends a warm-up run first
    and starts recording as it ends; recording by hand usually leaves the GPU idle longer. Check that the recording's
    first `gpu` event shows the card busy (utilisation near 100%), not idle.
 2. Copy the session to `content/observe/recordings/` with a name that sorts where it should go in the menu

@@ -31,7 +31,8 @@ public sealed record ObservatoryOptions
     /// <summary>
     /// The cards the GPU ▾ menu offers for Simulated mode, first the default. Empty: only <see cref="Simulation"/>.
     /// </summary>
-    public IReadOnlyList<SimCard> SimulatedCards { get; init; } = [];
+    /// <summary>The cards Simulated can model. Settable: the app replaces it when the card in the PC changes.</summary>
+    public IReadOnlyList<SimCard> SimulatedCards { get; set; } = [];
     /// <summary>How long a scenario's opening card shows before its agents start, so it can be read first.</summary>
     public TimeSpan ScenarioLead { get; init; } = TimeSpan.FromSeconds(3);
     /// <summary>

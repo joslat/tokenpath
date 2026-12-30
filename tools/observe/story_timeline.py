@@ -16,6 +16,7 @@ its first token and its end. Fill in the title, the about line and the texts, ad
 something worth saying, and see CONTRIBUTING.md, "Writing a story".
 """
 import json
+import math
 import sys
 from pathlib import Path
 
@@ -48,8 +49,11 @@ def timeline(events):
                     text += f"; +{dp:,.0f} prompt tokens"
                 if dq > 0:
                     pct = 100 * dh / dq
-                    text += f"; prefix cache: {dh:,.0f} of {dq:,.0f} looked up were hits ({pct:.0f}%)" if pct in (0, 100) or 1 <= pct <= 99 \
-                        else f"; prefix cache: {dh:,.0f} of {dq:,.0f} looked up were hits ({pct:.1f}%)"
+                    # Never round a miss up to 100% or a hit down to 0%: 8,208 of 8,248 is 99.5%, 9,999 of 10,000 99.9%.
+                    shown = ("100%" if dh == dq else "0%" if dh == 0
+                             else f"{math.floor(pct * 10) / 10:.1f}%" if pct > 99 else f"{math.ceil(pct * 10) / 10:.1f}%" if pct < 1
+                             else f"{pct:.0f}%")
+                    text += f"; prefix cache: {dh:,.0f} of {dq:,.0f} looked up were hits ({shown})"
             if m.get("pre"):
                 text += f"; {m['pre']:.0f} preemptions so far"
             prev = m

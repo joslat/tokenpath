@@ -561,3 +561,21 @@ times from ¼× to 4×, and probed the replay races. No medium or high findings;
 
 Left as they are: a bad file picked after a good one cancels the good one (the latest pick is the one wanted), and the
 recordings' first poll window carries the warm-up's last request (no card reads it).
+
+Round 21 reviewed the round-20 fixes and the card tensor rates with lab text that follows its models. It checked all 25
+card files against NVIDIA's whitepapers and spec pages, rendered Lab 2 on 8 to 32 GB cards with each plan idea, simulated
+GeForce cards in Observe, and found one medium and six lows, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R21-1 | medium | Clicking a command chip showed raw `{{model_big.weights_gb}}`: chip explanations (annotations and parameter help) never went through the page's prose. 21 chips in Lab 2. | One method builds what a chip shows, with its values filled in; a test explains every chip of every lab and fails without the fix. |
+| R21-2 | low | "Anything about a model you didn't run, such as the original lab's 8B" was false on a 24 GB card that ran the 8B. | "Anything about a model too big for your card". |
+| R21-3 | low | The download step said the files are about the weights' size; they hold the output matrix twice (1.50 and 4.06 GB). | "A bit more than … that vLLM will load". |
+| R21-4 | low | The roadmap counted 15 whitepaper cards and 9 derived (14 and 11), and the derived cards' sources said NVIDIA publishes no tensor rate, though Ada's and Blackwell's give a sparse "AI TOPS". | Counts fixed; "no dense tensor rate". |
+| R21-5 | low | CONTRIBUTING's "BF16 = 2 × FP32" rule holds for GeForce cards only (an RTX A6000 is 4×, an A100 16×). | It says so. |
+| R21-6 | low | Observe's own-card entry: the note described the data-center KV sizing, the label said "from Setup" for a picked card, and the menu was built once, so picking a card later left it stale. | An accurate note, "(your card)", and the menu follows card changes while Observe is open (tested in a window). |
+| R21-7 | low | An unlisted model read "? parameters in ? bits", and ids were case-sensitive. | Ids match in any case; an unlisted model's size and format come from its id. |
+| R21-8 | nit | "To your card's 448" without GB/s; the 1.7B's floor 7.6 ms where its 1.72B parameters give 7.7; 99.95% printed as 100.0%; the warm-up cost 150–310 ms, not 180–310; Surprise me picked GeForce cards at cloud prices and TP 8. | Each fixed; Surprise me keeps to data-center GPUs (tested). |
+
+Left as it is: the simulator's full-load power is 85% of the board's limit for any model, which overstates energy per
+token for a small model on a big card. The own-card note now says so.

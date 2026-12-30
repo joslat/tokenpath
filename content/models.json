@@ -1,5 +1,5 @@
 {
-  "_doc": "What lab text can say about the model a parameter names: {{model_big.weights_gb}} quotes the model in the lab's model_big parameter, so the text follows a model you or a card's plan picked. 'arch' names a model in content/calculator/catalog.json, which gives the parameter count, layers and KV heads. 'weightsGb' is the weights' size when it isn't 2 bytes per parameter: a quantized build, from vLLM's 'Model loading took' line. The facts: name, params, weights_gb, weights_gib, kv_kib (the BF16 KV cache per token), layers, kv_heads, head_dim, bits, and floor_ms (weights_gb ÷ the lab's bandwidth parameter, or the card's). A model not listed here shows its id's last part for its name and ? for the rest.",
+  "_doc": "What lab text can say about the model a parameter names: {{model_big.weights_gb}} quotes the model in the lab's model_big parameter, so the text follows a model you or a card's plan picked. 'arch' names a model in content/calculator/catalog.json, which gives the parameter count, layers and KV heads. 'weightsGb' is the size vLLM loads (its 'Model loading took' line) when 2 bytes × the catalog's rounded parameter count is off: a quantized build, or the 1.7B's 1.72B parameters. The facts: name, params, weights_gb, weights_gib, kv_kib (the BF16 KV cache per token), layers, kv_heads, head_dim, bits, and floor_ms (weights_gb ÷ the lab's bandwidth parameter, or the card's). A model not listed here shows its id's last part for its name, the size in its id (\"14B\") for params, and ? for the rest. Ids are matched case-insensitively.",
   "models": {
     "Qwen/Qwen3-0.6B": {
       "name": "0.6B",
@@ -7,7 +7,8 @@
     },
     "Qwen/Qwen3-1.7B": {
       "name": "1.7B",
-      "arch": "Qwen3 1.7B"
+      "arch": "Qwen3 1.7B",
+      "weightsGb": 3.44
     },
     "Qwen/Qwen3-4B": {
       "name": "4B",

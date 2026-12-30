@@ -164,7 +164,8 @@ public class ObserveButtonTests
         var mine = registry.ById("rtx-4090")!;
         var cards = SimulatedCards.From(registry, mine);
         Assert.Equal(["rtx-3070", "rtx-4090", "l40s"], cards.Take(3).Select(c => c.Id));
-        Assert.EndsWith("(your card, from Setup)", cards[1].Label);
+        Assert.EndsWith("(your card)", cards[1].Label);
+        Assert.Contains("not measured on yours: the 3070's 20,000 KV tokens plus 90% of each GiB beyond its 8", cards[1].Note);
         Assert.Equal(1008e9, cards[1].Spec.BandwidthBytesPerSecond);
         Assert.Equal(450, cards[1].Spec.PowerLimitW);
         Assert.DoesNotContain(cards, c => c.Id.StartsWith("rtx-") && c.Id is not ("rtx-3070" or "rtx-4090"));
@@ -172,6 +173,25 @@ public class ObserveButtonTests
         Assert.Single(SimulatedCards.From(registry, registry.ById("rtx-3070")), c => c.Id.StartsWith("rtx-"));
         // Every GeForce card file now gives what the simulator and the Calculator need.
         Assert.All(registry.All.Where(g => g.Kind == "consumer"), g => Assert.True(SimulatedCards.Simulatable(g) || g.Id == "rtx-3070", g.Id));
+    }
+
+    [AvaloniaFact]
+    public void The_GPU_menu_lists_the_card_Setup_found_and_follows_a_card_you_pick()
+    {
+        using var tmp = new TempRuns();
+        File.WriteAllText(Path.Combine(tmp.Dir, "setup.json"),
+            System.Text.Json.JsonSerializer.Serialize(new ReadyReport { Gpu = "NVIDIA GeForce RTX 4090, 24564 MiB, 572.16, 8.9" }));
+        var (w, ov) = OpenObserve(1500, 1000);
+        Assert.Contains(ov.GpuChoices(), c => c.StartsWith("RTX 4090", StringComparison.Ordinal) && c.EndsWith("(your card)", StringComparison.Ordinal));
+        w.State!.PickGpu("rtx-4060");                       // Observe stays open: its menu follows the card
+        Pump(50);
+        var choices = ov.GpuChoices();
+        Assert.Contains(choices, c => c.StartsWith("RTX 4060", StringComparison.Ordinal) && c.EndsWith("(your card)", StringComparison.Ordinal));
+        Assert.DoesNotContain(choices, c => c.StartsWith("RTX 4090", StringComparison.Ordinal));
+        w.State.PickGpu("rtx-3070");                        // the 3070 is listed once, as the labs measured it
+        Pump(50);
+        Assert.Single(ov.GpuChoices(), c => c.Contains("RTX 3070", StringComparison.Ordinal));
+        w.Close();
     }
 
     [AvaloniaFact]

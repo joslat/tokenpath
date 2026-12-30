@@ -44,6 +44,22 @@ public class CardCatalogTests
                                             && Math.Abs(x.Bf16Tflops - g.Bf16Tflops) <= 0.1 * x.Bf16Tflops);
     }
 
+    /// <summary>"Surprise me" prices GPUs at $2–6 an hour and splits models over up to 8: a cloud's data-center cards,
+    /// even now that every GeForce card file is in the list.</summary>
+    [Fact]
+    public void Surprise_me_picks_only_data_center_GPUs()
+    {
+        string root = AppContext.BaseDirectory;
+        while (!Directory.Exists(Path.Combine(root, "content", "gpus"))) root = Path.GetDirectoryName(root)!;
+        var cards = GpuRegistry.Load(Path.Combine(root, "content", "gpus"));
+        var merged = Catalog.Parse(File.ReadAllText(Path.Combine(root, "content", "calculator", "catalog.json")))
+            .WithGpus(cards.All.Select(g => g.ToGpuSpec()).OfType<GpuSpec>());
+        Assert.True(merged.Gpus.Count(g => g.Name.StartsWith("RTX ", StringComparison.Ordinal)) >= 25);
+        var surprise = InferenceLabs.Calculator.Guide.Presets.All.Single(p => p.Name.StartsWith("Surprise", StringComparison.Ordinal));
+        for (int i = 0; i < 40; i++)
+            if (surprise.Create(merged) is { } w) Assert.True(w.Gpu.MemoryGb >= 40, $"Surprise me picked {w.Gpu.Name}");
+    }
+
     [Fact]
     public void Card_files_with_the_same_memory_and_bandwidth_are_all_listed()
     {
