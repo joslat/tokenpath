@@ -84,6 +84,39 @@ public class RenderShotsTests
     }
 
     /// <summary>
+    /// Two replicas behind a KV-aware router, sixteen agents: both engines draw their own requests in their own slots,
+    /// and the layout holds at the smallest canvas, the usual one and a large one. The PNGs are for a human to look at.
+    /// </summary>
+    [Theory]
+    [InlineData(829, 558)]
+    [InlineData(1330, 860)]
+    [InlineData(1429, 893)]
+    public async Task TwoReplicasBehindTheRouter(int w, int h)
+    {
+        using var rig = new ShotRig(width: w, height: h);
+        rig.Controller.SelectSimulatedReplicas(2, Simulation.SimRouting.KvAware);
+        await rig.Controller.ConnectAsync(mode: ObservatoryMode.Simulated, ct: TestContext.Current.CancellationToken);
+        rig.RunFor(0.6);
+        _ = rig.Controller.RunAgentsAsync(16);
+        // Both replicas busy: requests of ours in each one's slots, and the metrics' series for each.
+        bool both = rig.RunUntil(() =>
+            Enumerable.Range(0, 16).Any(i => rig.Scene.SlotOwner[i] is not null) && Enumerable.Range(16, 16).Any(i => rig.Scene.SlotOwner[i] is not null)
+            && rig.Hub.Metrics?.Engines is { Count: 2 }, 20);
+        Assert.True(both, "both replicas should run requests");
+        var L = rig.Scene.Layout!;
+        Assert.Equal(2, L.Replicas);
+        LayoutTests.AssertHoldsTogether(L);
+        LayoutTests.AssertReplicasHoldTogether(L);
+        // Every request in a slot sits on the replica the router sent it to.
+        for (int i = 0; i < Rendering.ObservatoryLayout.SlotCount; i++)
+            if (rig.Scene.SlotOwner[i] is { Replica: >= 0 } r) Assert.Equal(r.Replica, L.ReplicaOfSlot(i));
+        rig.Save($"17-two-replicas-{w}x{h}");
+        bool answers = rig.RunUntil(() => rig.Hub.Metrics?.Engines is { } e && e.All(x => x.PrefixHitRate is > 0), 20);
+        Assert.True(answers, "both replicas should report prefix hits");
+        rig.Save($"17b-two-replicas-hits-{w}x{h}");
+    }
+
+    /// <summary>
     /// 829x558 is the canvas a 1100x720 window (the app's minimum) leaves the page; 1429x893 a 1700x1020 window.
     /// The rectangles must hold together (see <see cref="LayoutTests"/>); the PNGs are for a human to look at.
     /// </summary>

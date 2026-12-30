@@ -202,6 +202,9 @@ public sealed class SessionPlayer : IDisposable
             case CallFailEvent f:
                 if (_ids.Remove(f.Id, out id)) _hub.CallFailed(id, f.Error, f.Cancelled, at); else { Interlocked.Increment(ref _ignored); return; }
                 break;
+            case RouteEvent ro:
+                if (_ids.TryGetValue(ro.Id, out id)) _hub.RequestRouted(id, ro.Replica, at); else { Interlocked.Increment(ref _ignored); return; }
+                break;
             case ToolStartEvent ts: _hub.ToolStarted(ts.Agent, at); break;
             case ToolEndEvent te: _hub.ToolFinished(te.Agent, te.Result, at); break;
             case AgentEndEvent ae: _hub.AgentFinished(ae.Agent, ae.Status, ae.Error, at); break;

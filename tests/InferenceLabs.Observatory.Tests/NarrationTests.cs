@@ -244,6 +244,51 @@ public class NarrationTests
         Assert.Equal("1 done", Assert.Single(narrator.Evaluate(hub)).Text);
     }
 
+    /// <summary>
+    /// The shipped router cards: silent with one engine; with two, the router card at the first request and, at the
+    /// end of the run, each replica's hit rate and how many agents the router split across both.
+    /// </summary>
+    [Fact]
+    public void TheRouterCardsSpeakOnlyWithTwoReplicasAndCountTheSplitAgents()
+    {
+        var shipped = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(Path.Combine(ContentFolder(), "narration.json")))!["cues"]!.AsArray();
+        string cues = string.Join(",", shipped.Where(c => (string?)c!["id"] is "router" or "router-hits").Select(c => c!.ToJsonString()));
+        var narrator = new Narrator(Rules(cues));
+        Assert.Equal(2, cues.Split("\"id\"").Length - 1);
+
+        // One engine: neither card.
+        var one = new ObservatoryHub(new HubClock(() => 0));
+        narrator.Reset(one);
+        one.BeginBatch(1, 0);
+        one.CallStarted(0, AgentStep.Plan, 100, 10, 0.0);
+        Assert.Empty(narrator.Evaluate(one));
+        one.EndBatch(1);
+        Assert.Empty(narrator.Evaluate(one));
+
+        // Two replicas: agent 1's calls go to both, agent 2's to one.
+        var hub = new ObservatoryHub(new HubClock(() => 0));
+        hub.Server = hub.Server with { Replicas = 2, Routing = "round-robin" };
+        narrator.Reset(hub);
+        hub.BeginBatch(2, 0);
+        long a = hub.CallStarted(0, AgentStep.Plan, 100, 10, 0.0);
+        long b = hub.CallStarted(1, AgentStep.Plan, 100, 10, 0.0);
+        hub.RequestRouted(a, 0, 0.0);
+        hub.RequestRouted(b, 1, 0.0);
+        Assert.Equal("router", Assert.Single(narrator.Evaluate(hub)).Id);
+        hub.CallFinished(a, null, "x", 0.5);
+        long a2 = hub.CallStarted(0, AgentStep.Answer, 100, 10, 0.6);
+        hub.RequestRouted(a2, 1, 0.6);
+        hub.OnMetrics(new MetricsSnapshot
+        {
+            At = 0.7,
+            Engines = [new EngineMetrics { Engine = "0", PrefixQueries = 1000, PrefixHits = 800 }, new EngineMetrics { Engine = "1", PrefixQueries = 1000, PrefixHits = 500 }],
+        });
+        hub.EndBatch(1);
+        var hits = Assert.Single(narrator.Evaluate(hub));
+        Assert.Equal("Replica 1 hits 80%, replica 2 50%", hits.Title);
+        Assert.Contains("1 of 2 agents had calls on both replicas", hits.Text);
+    }
+
     [Fact]
     public void TheEndOfRunSplitAddsUp()
     {

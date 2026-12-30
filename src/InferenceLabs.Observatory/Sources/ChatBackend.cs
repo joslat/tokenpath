@@ -5,7 +5,14 @@ namespace InferenceLabs.Observatory.Sources;
 public sealed record ChatMessage(string Role, string Content);
 
 /// <summary>A streaming chat request. <see cref="Tag"/> is free text for logs and the simulator.</summary>
-public sealed record ChatRequest(string Model, IReadOnlyList<ChatMessage> Messages, int MaxTokens, string Tag = "");
+public sealed record ChatRequest(string Model, IReadOnlyList<ChatMessage> Messages, int MaxTokens, string Tag = "")
+{
+    /// <summary>
+    /// The page's id for this call (<see cref="ObservatoryHub.CallStarted(int, AgentStep, int, int)"/>), or 0.
+    /// Never sent to a server: a simulator with two replicas uses it to say which one served the call.
+    /// </summary>
+    public long CallId { get; init; }
+}
 
 /// <summary>One thing that came back on a stream.</summary>
 public abstract record StreamEvent;

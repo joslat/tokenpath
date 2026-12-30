@@ -93,7 +93,31 @@ public sealed record MetricsSnapshot
     /// <summary>Which metric names were found (normalised, without the "vllm:" prefix).</summary>
     public IReadOnlySet<string> Found { get; init; } = new HashSet<string>();
 
+    /// <summary>
+    /// Each engine's own numbers, in engine order, when the series name two engines or more (the simulator's two
+    /// replicas, say); null for one. The fields above are then the whole server's: sums, and the fullest KV cache.
+    /// </summary>
+    public IReadOnlyList<EngineMetrics>? Engines { get; init; }
+
     public double? KvCapacityTokens => NumGpuBlocks is int b && BlockSize is int s ? (double)b * s : null;
+}
+
+/// <summary>One engine's share of a <see cref="MetricsSnapshot"/>: the numbers the page shows per replica.</summary>
+public sealed record EngineMetrics
+{
+    /// <summary>The series' engine label ("0", "1"…).</summary>
+    public string Engine { get; init; } = "0";
+    public double? Running { get; init; }
+    public double? Waiting { get; init; }
+    /// <summary>KV-cache usage as a fraction 0..1.</summary>
+    public double? KvUsage { get; init; }
+    public double? PrefixQueries { get; init; }
+    public double? PrefixHits { get; init; }
+    public double? Preemptions { get; init; }
+    public int? NumGpuBlocks { get; init; }
+
+    /// <summary>Hits ÷ queries since the engine started, in tokens (null before its first lookup).</summary>
+    public double? PrefixHitRate => PrefixQueries is double q && q > 0 && PrefixHits is double h ? Math.Clamp(h / q, 0, 1) : null;
 }
 
 /// <summary>Rates and window statistics derived from two consecutive snapshots.</summary>

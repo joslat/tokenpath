@@ -22,7 +22,7 @@ public class ScenarioTests
     {
         using var c = new ObservatoryController(Options());
         Assert.Null(c.ScenarioError);
-        Assert.Equal(["kv-pressure", "no-prefix-cache", "long-prompt", "burst"], c.Scenarios.Select(s => s.Id));
+        Assert.Equal(["kv-pressure", "no-prefix-cache", "long-prompt", "burst", "two-replicas-round-robin", "two-replicas-kv-aware"], c.Scenarios.Select(s => s.Id));
         Assert.All(c.Scenarios, s => Assert.Contains(s.Target, ObserveRegions.All));
     }
 
@@ -33,6 +33,11 @@ public class ScenarioTests
     [InlineData("""{ "scenarios": [ { "id": "a", "title": "t", "setup": "s", "watch": "w", "target": "Nowhere" } ] }""", "not a region")]
     [InlineData("""{ "scenarios": [ { "id": "a", "title": "t", "setup": "s", "watch": "w" }, { "id": "a", "title": "t", "setup": "s", "watch": "w" } ] }""", "used twice")]
     [InlineData("""{ "scenarios": [ { "id": "a", "title": "t", "setup": "s", "watch": "w", "prefixCaching": "no" } ] }""", "true or false")]
+    [InlineData("""{ "scenarios": [ { "id": "a", "title": "t", "setup": "s", "watch": "w", "replicas": 3 } ] }""", "\"replicas\" must be a whole number from 1 to 2")]
+    [InlineData("""{ "scenarios": [ { "id": "a", "title": "t", "setup": "s", "watch": "w", "replicas": 2, "routing": "random" } ] }""", "\"routing\" must be \"round-robin\" or \"kv-aware\"")]
+    [InlineData("""{ "scenarios": [ { "id": "a", "title": "t", "setup": "s", "watch": "w", "replicas": 2, "routing": 1 } ] }""", "\"routing\" must be")]
+    [InlineData("""{ "scenarios": [ { "id": "a", "title": "t", "setup": "s", "watch": "w", "routing": "kv-aware" } ] }""", "\"routing\" needs \"replicas\": 2")]
+    [InlineData("""{ "scenarios": [ { "id": "a", "title": "t", "setup": "s", "watch": "w", "rounds": 0 } ] }""", "\"rounds\" must be a whole number from 1 to 10")]
     public void A_mistake_in_the_file_names_the_scenario_and_the_field(string json, string message)
     {
         var e = Assert.Throws<ScenarioException>(() => ScenarioFile.Parse(json));
@@ -48,6 +53,34 @@ public class ScenarioTests
         Assert.Equal(6000, applied.KvCapacityTokens);
         Assert.False(applied.PrefixCaching);
         Assert.Equal(card with { KvCapacityTokens = 6000, PrefixCaching = false }, applied);
+    }
+
+    [Fact]
+    public void Replicas_routing_and_rounds_are_read_and_default_to_one_engine_and_one_run()
+    {
+        var all = ScenarioFile.Parse("""
+            { "scenarios": [
+              { "id": "a", "title": "t", "setup": "s", "watch": "w", "replicas": 2, "routing": "kv-aware", "rounds": 3 },
+              { "id": "b", "title": "t", "setup": "s", "watch": "w", "replicas": 2 },
+              { "id": "c", "title": "t", "setup": "s", "watch": "w" }
+            ] }
+            """);
+        Assert.Equal((2, SimRouting.KvAware, 3), (all[0].Replicas, all[0].Routing, all[0].Rounds));
+        Assert.Equal((2, (SimRouting?)null, 1), (all[1].Replicas, all[1].Routing, all[1].Rounds));   // the page's routing then
+        Assert.Equal((null, (SimRouting?)null, 1), (all[2].Replicas, all[2].Routing, all[2].Rounds));
+        // Replicas aren't a card setting: the spec is the card's either way.
+        Assert.Equal(new SimSpec(), all[0].Apply(new SimSpec()));
+    }
+
+    [Fact]
+    public void The_two_router_scenarios_differ_in_the_routing_alone()
+    {
+        using var c = new ObservatoryController(Options());
+        var rr = c.Scenarios.Single(s => s.Id == "two-replicas-round-robin");
+        var kv = c.Scenarios.Single(s => s.Id == "two-replicas-kv-aware");
+        Assert.Equal((2, SimRouting.RoundRobin), (rr.Replicas, rr.Routing));
+        Assert.Equal((2, SimRouting.KvAware), (kv.Replicas, kv.Routing));
+        Assert.Equal(rr with { Id = "", Title = "", Setup = "", Watch = "", Routing = null }, kv with { Id = "", Title = "", Setup = "", Watch = "", Routing = null });
     }
 
     /// <summary>Runs a scenario to its end, sampling the engine; returns the peaks.</summary>
@@ -127,6 +160,54 @@ public class ScenarioTests
         }
     }
 
+    /// <summary>
+    /// The two router scenarios run for real, through the controller, the agents and the simulated server's metrics:
+    /// two replicas, every call routed, a series per engine, and KV-aware routing's hit rate clearly higher.
+    /// </summary>
+    [Fact]
+    public async Task Two_replicas_with_KV_aware_routing_hit_the_cache_more_than_with_round_robin()
+    {
+        var rates = new Dictionary<string, (double[] Replica, double All, int Split)>();
+        foreach (var id in new[] { "two-replicas-round-robin", "two-replicas-kv-aware" })
+        {
+            var (c, _, preemptions, _, _) = await Run(id);
+            using (c)
+            {
+                var sim = c.Simulator!;
+                Assert.Equal(2, sim.Replicas);
+                Assert.Equal(12_000, sim.Spec.KvCapacityTokens);
+                Assert.Equal(2, c.Hub.Server.Replicas);
+                Assert.Equal(id.EndsWith("kv-aware", StringComparison.Ordinal) ? "kv-aware" : "round-robin", c.Hub.Server.Routing);
+                var counters = sim.InspectReplicas(es => es.Select(e => (e.PrefixHits, e.PrefixQueries, e.PromptTokensTotal)).ToArray());
+                Assert.All(counters, x => Assert.True(x.PromptTokensTotal > 0));          // both replicas served agents
+                int split;
+                lock (c.Hub.Sync)
+                {
+                    Assert.All(c.Hub.Lanes, l => Assert.NotNull(l.Replica));
+                    split = c.Hub.Lanes.Count(l => l.ReplicasUsed == 3);
+                }
+                Assert.True(PumpMetrics(c), "the metrics never showed both engines");
+                rates[id] = (counters.Select(x => x.PrefixHits / x.PrefixQueries).ToArray(), counters.Sum(x => x.PrefixHits) / counters.Sum(x => x.PrefixQueries), split);
+            }
+        }
+        var rr = rates["two-replicas-round-robin"];
+        var kv = rates["two-replicas-kv-aware"];
+        string all = $"round-robin {rr.All:P1} ({rr.Replica[0]:P0} / {rr.Replica[1]:P0}, {rr.Split} split), KV-aware {kv.All:P1} ({kv.Replica[0]:P0} / {kv.Replica[1]:P0}, {kv.Split} split)";
+        Assert.True(kv.All >= rr.All + 0.10, all);
+        Assert.True(kv.Split < rr.Split, all);
+
+        // The page's metrics carry each engine: what the KV meters' captions and the narration read.
+        static bool PumpMetrics(ObservatoryController c)
+        {
+            for (int i = 0; i < 50; i++)
+            {
+                if (c.Hub.Metrics?.Engines is { Count: 2 } e && e.All(x => x.PrefixHitRate is > 0)) return true;
+                Thread.Sleep(20);
+            }
+            return false;
+        }
+    }
+
     [Fact]
     public async Task A_scenario_leaves_the_users_own_other_client_as_it_was()
     {
@@ -152,5 +233,32 @@ public class ScenarioTests
         Assert.Null(c.ActiveScenario);
         Assert.Equal(new SimSpec().KvCapacityTokens, c.Simulator!.Spec.KvCapacityTokens);
         Assert.DoesNotContain("Scenario", c.Hub.Server.Message);
+
+        // A router scenario's replicas end with it too: the page's own choice (one engine) comes back.
+        Assert.True(await c.PrepareScenarioAsync(c.Scenarios.Single(s => s.Id == "two-replicas-kv-aware"), ct));
+        Assert.Equal(2, c.Simulator!.Replicas);
+        await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
+        Assert.Equal(1, c.Simulator!.Replicas);
+        Assert.Equal(1, c.Hub.Server.Replicas);
+        Assert.Null(c.Hub.Server.Routing);
+    }
+
+    [Fact]
+    public async Task The_page_can_pick_two_replicas_and_a_routing_policy_for_Simulated()
+    {
+        using var c = new ObservatoryController(Options());
+        var ct = TestContext.Current.CancellationToken;
+        c.SelectSimulatedReplicas(2, SimRouting.KvAware);
+        await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
+        Assert.Equal((2, SimRouting.KvAware), (c.Simulator!.Replicas, c.Simulator.Routing));
+        Assert.Equal((2, "kv-aware"), (c.Hub.Server.Replicas, c.Hub.Server.Routing));
+        Assert.Contains("2 RTX 3070 replicas behind a KV-aware router", c.Hub.Server.Message);
+        // A scenario that names no replicas runs on the page's choice.
+        Assert.True(await c.PrepareScenarioAsync(c.Scenarios.Single(s => s.Id == "kv-pressure"), ct));
+        Assert.Equal(2, c.Simulator!.Replicas);
+        c.SelectSimulatedReplicas(1, SimRouting.RoundRobin);
+        await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
+        Assert.Equal(1, c.Simulator!.Replicas);
+        Assert.Contains("one RTX 3070 replica", c.Hub.Server.Message);
     }
 }

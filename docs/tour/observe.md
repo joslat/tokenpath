@@ -13,8 +13,13 @@ An agent on the left, the server it calls on the right: requests go down, tokens
    0.36 ms, so the fixed ~1 ms per step becomes most of each token: a bigger card helps a small model less than its
    bandwidth suggests.
    **Scenario ▾** runs a classic situation on that card, after a card that says what to watch: KV cache pressure and
-   preemption, prefix caching off, one long prompt holding up everyone's first token, a burst of 64 requests. They're
-   in `content/observe/scenarios.json`, so adding one is adding an entry.
+   preemption, prefix caching off, one long prompt holding up everyone's first token, a burst of 64 requests, and two
+   replicas behind a round-robin or a KV-aware router. They're in `content/observe/scenarios.json`, so adding one is
+   adding an entry.
+   **1 replica ▾** (Simulated only) puts two engines behind a router, as in Lab 7: each with its own batch, KV cache
+   and prefix-cache hit rate, shown under its KV meter. Round-robin sends requests in turn; KV-aware sends each to the
+   replica that already caches the longest start of its prompt. With 12,000-token caches and 16 agents run three
+   times, the simulator gives about 68% hits with round-robin and 89% with KV-aware routing.
    **Assist** slows the simulator (0.1×, ¼× or ½×; a replay keeps its speed), turns narration on, and adds a
    **Now:** line that explains every moment, not only first occurrences: why requests wait, what a step reads, when
    a preemption happens.

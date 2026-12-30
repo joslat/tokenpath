@@ -51,6 +51,7 @@ public sealed class ObservatoryPainter : IDisposable
         public double CallStartedAt, StartedAt;
         public double? FirstTokenAt, FinishedAt, ToolStartedAt;
         public string? Error;
+        public int? Replica;
     }
     LaneView[] _lanes = [];
     List<AgentSpan>[] _spans = [];
@@ -86,6 +87,7 @@ public sealed class ObservatoryPainter : IDisposable
         DrawWaterfall(c, s, L, now);
         DrawSplit(c, s, L, now);
         DrawStack(c, s, L);
+        if (L.Replicas > 1) DrawRouterBar(c, s, L);
         DrawWiring(c, s, L);
         DrawEngine(c, s, L, now);
         DrawGpu(c, s, L);
@@ -118,6 +120,7 @@ public sealed class ObservatoryPainter : IDisposable
                 {
                     Step = l.Step, Status = l.Status, CallTokens = l.CallTokens, CallStartedAt = l.CallStartedAt, StartedAt = l.StartedAt,
                     FirstTokenAt = l.FirstTokenAt, FinishedAt = l.FinishedAt, ToolStartedAt = l.ToolStartedAt, Error = l.Error,
+                    Replica = l.Replica,
                 };
                 if (_spans[i].Count != l.Spans.Count) { _spans[i].Clear(); _spans[i].AddRange(l.Spans); }
             }
@@ -173,7 +176,7 @@ public sealed class ObservatoryPainter : IDisposable
         string line1 = connecting
             ? $"Looking for a server at {server.Endpoint} · nothing is known about it yet"
             : sim
-            ? $"No server: a model of one replica · {server.Model} on the simulated {SimulatedGpu(hub)}{(hub.Clock.Speed < 0.999 ? " · slow time, " + SpeedText(hub.Clock.Speed) : "")} · tokens, metrics and GPU numbers all come from the model"
+            ? $"No server: a model of {(server.Replicas > 1 ? $"two replicas behind a {RouterName(server.Routing)} router" : "one replica")} · {server.Model} on the simulated {SimulatedGpu(hub)}{(server.Replicas > 1 ? ", one each" : "")}{(hub.Clock.Speed < 0.999 ? " · slow time, " + SpeedText(hub.Clock.Speed) : "")} · tokens, metrics and GPU numbers all come from the model"
             : $"{server.Kind}{(server.Version is null ? "" : " " + server.Version)} · {server.Model} · {server.Endpoint} · {server.MetricsStatus}";
         _t.DrawFit(c, line1, x, 18f, maxW, _fSmallBold, Palette.Ink);
         string line2 = connecting ? "Asking it for /v1/models: Live if it answers, otherwise the simulator." : server.Message;
@@ -378,9 +381,15 @@ public sealed class ObservatoryPainter : IDisposable
                 cx += w + 3f;
             }
 
-            // state: an icon and a label, never colour alone
+            // state: an icon and a label, never colour alone; with two replicas, where its call went
             var (label, color) = StatusText(lv, now, pause);
             float room = L.GanttLeft - statusX - 20;
+            if (L.Replicas > 1 && lv.Replica is int rp && lv.Status is LaneStatus.WaitingFirstToken or LaneStatus.Streaming)
+            {
+                string brief = StatusText(lv, now, pause, brief: true).Item1;
+                label = FirstFit(room, font, string.Create(Inv, $"{label} · replica {rp + 1}"), string.Create(Inv, $"{brief} · replica {rp + 1}"),
+                    string.Create(Inv, $"{brief} · R{rp + 1}"), brief);
+            }
             if (_t.Measure(label, font) > room) label = StatusText(lv, now, pause, brief: true).Item1;
             Icon(c, lv.Status, statusX + 5, cy, 9f, color);
             _t.DrawFit(c, label, statusX + 14, base_, room, font, color);
@@ -980,9 +989,26 @@ public sealed class ObservatoryPainter : IDisposable
                     string says = server.IsReplay ? "server said" : "server says";
                     DrawEither(c, string.Create(Inv, $"{says} ({m.Path}, {age:0.0} s ago):"), string.Create(Inv, $"{says} ({age:0.0} s ago):"), lz.Left, ly - 16, lz.Width, _fTiny, Palette.Dim);
                     _t.DrawFit(c, string.Create(Inv, $"running {m.Running ?? 0:0} · waiting {m.Waiting ?? 0:0}"), lz.Left, ly, lz.Width, _fSmallBold, (m.Waiting ?? 0) > 0 ? Palette.Warn : Palette.G);
-                    string kv = m.KvUsage is double k ? string.Create(Inv, $"KV {k * 100:0}%") : "KV not reported";
                     // ITL of this poll window only: an idle server has none, rather than an old value shown as current.
                     string itl = win?.ItlMean is double it ? string.Create(Inv, $" · ITL {it * 1000:0.0} ms") : "";
+                    if (L.Replicas > 1 && m.Engines is { } engines && engines.Count >= L.Replicas)
+                    {
+                        // Each replica's cache and its prefix hits so far: what the router's policy changes.
+                        for (int k = 0; k < L.Replicas; k++)
+                        {
+                            var e = engines[k];
+                            string ekv = e.KvUsage is double u ? string.Create(Inv, $"KV {u * 100:0}%") : "KV ?";
+                            string hit = e.PrefixHitRate is double h ? string.Create(Inv, $"hits {h * 100:0}%") : "no lookups yet";
+                            _t.DrawFit(c, FirstFit(lz.Width, _fSmall, string.Create(Inv, $"replica {k + 1}: {ekv} · {hit}"), string.Create(Inv, $"R{k + 1}: {ekv} · {hit}"), string.Create(Inv, $"R{k + 1}: {hit}")),
+                                lz.Left, ly + 15 + 15 * k, lz.Width, _fSmall, (e.KvUsage ?? 0) > 0.9 ? Palette.Warn : Palette.Soft);
+                        }
+                        float py = ly + 15 + 15 * L.Replicas;
+                        string pre2 = m.Preemptions is double pp2 ? string.Create(Inv, $"preemptions {pp2:0}") : "preemptions not reported";
+                        if (py <= slab.Bottom - 4)
+                            _t.DrawFit(c, pre2 + itl, lz.Left, py, lz.Width, _fTiny, (m.Preemptions ?? 0) > 0 ? Palette.Warn : Palette.Dim);
+                        break;
+                    }
+                    string kv = m.KvUsage is double k0 ? string.Create(Inv, $"KV {k0 * 100:0}%") : "KV not reported";
                     _t.DrawFit(c, kv + itl, lz.Left, ly + 15, lz.Width, _fSmall, Palette.Soft);
                     string pre = m.Preemptions is double pp ? string.Create(Inv, $"preemptions {pp:0}") : "preemptions not reported";
                     _t.DrawFit(c, pre, lz.Left, ly + 30, lz.Width, _fTiny, (m.Preemptions ?? 0) > 0 ? Palette.Warn : Palette.Dim);
@@ -1057,6 +1083,16 @@ public sealed class ObservatoryPainter : IDisposable
                 else { col = baseColor.WithAlpha(110); width = 1.8f; }                          // an agent, idle
             }
             else if (i == L.KernelRoute) { col = Palette.G.WithAlpha(120); width = 1.8f; }
+            else if (i > L.KernelRoute)
+            {
+                // The router's branches (prompts) and returns (tokens): brighter while one of our requests is on that replica.
+                bool ret = L.IsReturnRoute(i);
+                int k = ret ? i - L.ReturnRoute(0) : i - L.BranchRoute(0);
+                bool used = false;
+                foreach (var r in s.Requests) if (r.Phase != VisPhase.Done && Math.Max(0, r.Replica) == k) { used = true; break; }
+                col = (ret ? Palette.S1 : Palette.S2).WithAlpha(used ? (byte)185 : (byte)110);
+                width = used ? 2.2f : 1.8f;
+            }
             else { col = Palette.External.WithAlpha(s.Hub.External.Active ? (byte)150 : (byte)0); width = 2f; }
             if (col.Alpha == 0) continue;
             _stroke.Color = col;
@@ -1100,6 +1136,7 @@ public sealed class ObservatoryPainter : IDisposable
 
     void DrawEngine(SKCanvas c, ObservatoryScene s, ObservatoryLayout L, double now)
     {
+        if (L.Replicas > 1) { DrawReplicas(c, s, L); return; }
         var hub = s.Hub;
         var m = hub.Metrics;
         var ext = hub.External;
@@ -1113,17 +1150,148 @@ public sealed class ObservatoryPainter : IDisposable
         float qRoom = q.Width - countW - 6;
         _t.DrawFit(c, m is null ? FirstFit(qRoom, _fTiny, "waiting or prefill", "queue/prefill", "queue") : FirstFit(qRoom, _fTiny, "waiting queue", "queue"),
             q.Left, q.Top - 7, qRoom, _fTiny, Palette.Soft);
+        DrawQueue(c, s, L, 0, extWaiting);
+
+        // Batch slots.
+        int extRunning = ext.Active ? ext.Running : 0;
+        int ourRunning = 0;
+        foreach (var r in s.Requests) if (r.Phase is VisPhase.Running || (r.Phase == VisPhase.Pending && !r.InQueue)) ourRunning++;
+        int running = m?.Running is double mr ? Math.Max((int)mr, ourRunning) : ourRunning + extRunning;
+        float runW = _t.Draw(c, string.Create(Inv, $"{running} running"), L.SlotGrid.Right, L.SlotGrid.Top - 7, _fSmallBold, running > 0 ? Palette.G : Palette.Dim, SKTextAlign.Right);
+        DrawEither(c, "running batch · one slot per sequence", "running batch", L.SlotGrid.Left, L.SlotGrid.Top - 7, L.SlotGrid.Width - runW - 8, _fTiny, Palette.Soft);
+        DrawSlots(c, s, L, 0, extRunning, ourRunning, s.Overflowing);
+
+        // KV meter under the slots: a track with an outline, so an empty cache still reads as a meter.
+        var kvr = L.KvMeter;
+        DrawKvTrack(c, kvr, m?.KvUsage);
+        if (m?.KvUsage is double kv2)
+        {
+            var col = kv2 > 0.9 ? Palette.Warn : Palette.Soft;
+            string used = string.Create(Inv, $"KV cache {kv2 * 100:0}% used");
+            string of = m.KvCapacityTokens is double t ? string.Create(Inv, $" of {t:#,0} tokens") : "";
+            string blocks = m.KvCapacityTokens is not null ? string.Create(Inv, $" ({m.NumGpuBlocks:#,0} blocks of {m.BlockSize})") : "";
+            _t.DrawFit(c, FirstFit(kvr.Width, _fTiny, used + of + blocks, used + of, used), kvr.Left, kvr.Bottom + 12, kvr.Width, _fTiny, col);
+        }
+        else _t.DrawFit(c, "KV cache usage not reported", kvr.Left, kvr.Bottom + 12, kvr.Width, _fTiny, Palette.Dim);
+        _ = now;
+    }
+
+    /// <summary>
+    /// Two replicas behind the router: the router bar with its policy, then each replica's own queue, batch and KV meter,
+    /// its counts in its header and its prefix-cache hit rate under its meter (the number the two policies differ in).
+    /// Each replica's numbers are its engine's series; the other client's share of them is what ours don't account for.
+    /// </summary>
+    void DrawReplicas(SKCanvas c, ObservatoryScene s, ObservatoryLayout L)
+    {
+        var hub = s.Hub;
+        var m = hub.Metrics;
+        var ext = hub.External;
+        var engines = m?.Engines is { } es && es.Count >= L.Replicas ? es : null;
+
+        // The router's policy, in its bar under the wires, where none crosses it; the long form when there is room.
+        var place = L.RouterLabel;
+        string policy = RouterName(hub.Server.Routing);
+        string why = hub.Server.Routing == "kv-aware" ? ": to the replica caching the prompt's start" : ": the replicas in turn";
+        string label = FirstFit(place.Width, _fTiny, "router · " + policy + why, "router · " + policy, policy);
+        _t.DrawFit(c, label, place.Left, place.Bottom - 3f, place.Width, _fTiny, Palette.Ink2);
+
+        // The captions under the KV meters are read side by side: both take the longest form that fits each.
+        int form = 0;
+        for (int k = 0; k < L.Replicas; k++)
+        {
+            var forms = KvCaption(engines?[k], engines?[k].KvUsage ?? (engines is null ? m?.KvUsage : null));
+            var (_, capW) = CaptionPlace(L, k);
+            int f = 0;
+            while (f < forms.Length - 1 && _t.Measure(forms[f], _fTiny) > capW) f++;
+            form = Math.Max(form, f);
+        }
+
+        for (int k = 0; k < L.Replicas; k++)
+        {
+            var q = L.QueueBoxes[k];
+            var grid = L.SlotGrids[k];
+            var e = engines?[k];
+            int ourQueued = 0, ourRunning = 0;
+            foreach (var r in s.Requests)
+            {
+                if (Math.Max(0, r.Replica) != k) continue;
+                if (r.Phase == VisPhase.Pending && r.InQueue) ourQueued++;
+                else if (r.Phase is VisPhase.Running || r.Phase == VisPhase.Pending) ourRunning++;
+            }
+            // Without per-engine numbers (none yet), the other client is drawn split evenly.
+            int extWaiting = !ext.Active ? 0 : e?.Waiting is double ew ? Math.Max(0, (int)Math.Round(ew) - ourQueued) : ext.Waiting / L.Replicas;
+            int extRunning = !ext.Active ? 0 : e?.Running is double er ? Math.Max(0, (int)Math.Round(er) - ourRunning) : ext.Running / L.Replicas;
+            int waiting = ourQueued + extWaiting;
+            int running = e?.Running is double rr ? Math.Max((int)Math.Round(rr), ourRunning) : ourRunning + extRunning;
+
+            // Header: which replica, and its queue and batch.
+            float hy = L.ReplicaHeaderY;
+            float nameW = _t.Draw(c, string.Create(Inv, $"replica {k + 1}"), q.Left, hy, _fSmallBold, Palette.Ink);
+            float room = grid.Right - q.Left - nameW - 8;
+            string counts = FirstFit(room, _fTiny,
+                string.Create(Inv, $"{waiting} waiting · {running} running"), string.Create(Inv, $"{waiting} wait · {running} run"), string.Create(Inv, $"{running} run"));
+            _t.DrawFit(c, counts, grid.Right, hy, room, _fTiny, waiting > 0 ? Palette.Warn : running > 0 ? Palette.G : Palette.Dim, SKTextAlign.Right);
+
+            DrawQueue(c, s, L, k, extWaiting);
+            DrawSlots(c, s, L, k, extRunning, ourRunning, s.OverflowingOn[k]);
+
+            // KV meter and the hit rate so far (hits ÷ queries since this replica started, in tokens).
+            var kvr = L.KvMeters[k];
+            double? kv = e?.KvUsage ?? (engines is null ? m?.KvUsage : null);
+            DrawKvTrack(c, kvr, kv);
+            var (capLeft, capW) = CaptionPlace(L, k);
+            _t.DrawFit(c, KvCaption(e, kv)[form], capLeft, kvr.Bottom + 12, capW, _fTiny, (kv ?? 0) > 0.9 ? Palette.Warn : Palette.Soft);
+        }
+    }
+
+    /// <summary>Where a replica's caption goes: under its KV meter, from its queue's left edge if the meter is below the queue.</summary>
+    static (float Left, float Width) CaptionPlace(ObservatoryLayout L, int replica)
+    {
+        var kvr = L.KvMeters[replica];
+        float left = kvr.Bottom + 2 >= L.QueueBoxes[replica].Bottom ? L.QueueBoxes[replica].Left : kvr.Left;
+        return (left, kvr.Right - left);
+    }
+
+    /// <summary>A replica's caption, longest form first: its KV usage and its prefix-cache hit rate so far.</summary>
+    static string[] KvCaption(EngineMetrics? engine, double? kv)
+    {
+        string kvText = kv is double u ? string.Create(Inv, $"KV {u * 100:0}%") : "KV ?";
+        return engine?.PrefixHitRate is double hit
+            ? [string.Create(Inv, $"{kvText} · prefix hits {hit * 100:0}% so far"), string.Create(Inv, $"{kvText} · hits {hit * 100:0}%"), string.Create(Inv, $"hits {hit * 100:0}%")]
+            : [kvText + " · no prefix lookups yet", kvText, kvText];
+    }
+
+    /// <summary>
+    /// The router's bar, under the wires: the prompts come down into it and branch to their replica along it, and the
+    /// tokens come back along it to the wire up to the lanes. It lights up while our requests are in flight.
+    /// </summary>
+    void DrawRouterBar(SKCanvas c, ObservatoryScene s, ObservatoryLayout L)
+    {
+        var bar = L.RouterBar;
+        _fill.Color = Palette.Panel;
+        c.DrawRoundRect(bar, 5, 5, _fill);
+        _stroke.Color = s.Requests.Count > 0 ? Palette.Nv.WithAlpha(170) : Palette.Outline; _stroke.StrokeWidth = 1f;
+        c.DrawRoundRect(bar, 5, 5, _stroke);
+    }
+
+    /// <summary>A replica's queue: the box, our requests' capsules (orange, numbered) first, then other clients' (grey).</summary>
+    void DrawQueue(SKCanvas c, ObservatoryScene s, ObservatoryLayout L, int replica, int extWaiting)
+    {
+        var q = L.QueueBoxes[replica];
+        bool two = L.Replicas > 1;
+        int ourQueued = 0;
+        foreach (var r in s.Requests) if (r.Phase == VisPhase.Pending && r.InQueue && (!two || Math.Max(0, r.Replica) == replica)) ourQueued++;
+        int queued = ourQueued + extWaiting;
         _fill.Color = Palette.Panel;
         c.DrawRoundRect(q, 6, 6, _fill);
         _stroke.Color = queued > 0 ? Palette.S2.WithAlpha(190) : Palette.Outline; _stroke.StrokeWidth = 1f;
         c.DrawRoundRect(q, 6, 6, _stroke);
 
-        // Capsules: ours (orange, with the agent number) first, then other clients' (grey).
         int cols = L.QueueColumns;
         float cg = 3f, cw = (q.Width - 10 - cg * (cols - 1)) / cols, ch = 12f;
         int capacity = Math.Max(1, (int)((q.Height - 10 + cg) / (ch + cg))) * cols;
         int k = 0;
-        var mine = s.Requests.Where(r => r.Phase == VisPhase.Pending && r.InQueue).OrderBy(r => r.SentAt);
+        var mine = s.Requests.Where(r => r.Phase == VisPhase.Pending && r.InQueue && (!two || Math.Max(0, r.Replica) == replica)).OrderBy(r => r.SentAt);
         foreach (var r in mine)
         {
             if (k >= capacity - 1 && queued > capacity) break;
@@ -1133,21 +1301,23 @@ public sealed class ObservatoryPainter : IDisposable
         if (queued > k) _t.Draw(c, "+" + (queued - k).ToString(Inv), q.Right - 6, q.Bottom - 5, _fTiny, Palette.Warn, SKTextAlign.Right);
 
         // Arrow: admitted when there is room.
+        var grid = L.SlotGrids[replica];
         float ay = q.MidY;
         _stroke.Color = Palette.Dim; _stroke.StrokeWidth = 1.2f;
-        c.DrawLine(q.Right + 4, ay, L.SlotGrid.Left - 5, ay, _stroke);
-        c.DrawLine(L.SlotGrid.Left - 9, ay - 4, L.SlotGrid.Left - 5, ay, _stroke);
-        c.DrawLine(L.SlotGrid.Left - 9, ay + 4, L.SlotGrid.Left - 5, ay, _stroke);
+        c.DrawLine(q.Right + 4, ay, grid.Left - 5, ay, _stroke);
+        c.DrawLine(grid.Left - 9, ay - 4, grid.Left - 5, ay, _stroke);
+        c.DrawLine(grid.Left - 9, ay + 4, grid.Left - 5, ay, _stroke);
+    }
 
-        // Batch slots.
-        int extRunning = ext.Active ? ext.Running : 0;
-        int ourRunning = 0;
-        foreach (var r in s.Requests) if (r.Phase is VisPhase.Running || (r.Phase == VisPhase.Pending && !r.InQueue)) ourRunning++;
-        int running = m?.Running is double mr ? Math.Max((int)mr, ourRunning) : ourRunning + extRunning;
-        float runW = _t.Draw(c, string.Create(Inv, $"{running} running"), L.SlotGrid.Right, L.SlotGrid.Top - 7, _fSmallBold, running > 0 ? Palette.G : Palette.Dim, SKTextAlign.Right);
-        DrawEither(c, "running batch · one slot per sequence", "running batch", L.SlotGrid.Left, L.SlotGrid.Top - 7, L.SlotGrid.Width - runW - 8, _fTiny, Palette.Soft);
+    /// <summary>
+    /// A replica's batch slots: ours by agent (prefill pulsing orange, decode filling blue), then the other client's
+    /// running requests (grey) from the end, and "+N more" for what the grid can't show.
+    /// </summary>
+    void DrawSlots(SKCanvas c, ObservatoryScene s, ObservatoryLayout L, int replica, int extRunning, int ourRunning, int overflowing)
+    {
+        int per = L.SlotsPerReplica, first = replica * per;
         int freeFromEnd = extRunning;
-        for (int i = L.Slots.Length - 1; i >= 0; i--)
+        for (int i = first + per - 1; i >= first; i--)
         {
             var slot = L.Slots[i];
             var owner = i < s.SlotOwner.Length ? s.SlotOwner[i] : null;
@@ -1190,31 +1360,26 @@ public sealed class ObservatoryPainter : IDisposable
                 _t.Draw(c, (owner.Agent + 1).ToString(Inv), slot.MidX, slot.MidY + (digits == _fTiny ? 3.6f : 3.5f), digits, bright ? Palette.Bg : Palette.Ink, SKTextAlign.Center);
             }
         }
-        int hidden = s.Overflowing + Math.Max(0, extRunning - Math.Max(0, L.Slots.Length - ourRunning));
-        if (hidden > 0) _t.Draw(c, "+" + hidden.ToString(Inv) + " more", L.SlotGrid.Right, L.Slots[^1].Bottom + 1, _fTiny, Palette.Soft, SKTextAlign.Right);
+        int hidden = overflowing + Math.Max(0, extRunning - Math.Max(0, per - ourRunning));
+        if (hidden > 0) _t.Draw(c, "+" + hidden.ToString(Inv) + " more", L.SlotGrids[replica].Right, L.Slots[first + per - 1].Bottom + 1, _fTiny, Palette.Soft, SKTextAlign.Right);
+    }
 
-        // KV meter under the slots: a track with an outline, so an empty cache still reads as a meter.
-        var kvr = L.KvMeter;
+    /// <summary>A KV meter: a track with an outline, so an empty cache still reads as a meter, filled to the usage.</summary>
+    void DrawKvTrack(SKCanvas c, SKRect kvr, double? usage)
+    {
         _fill.Color = Palette.Panel;
         c.DrawRoundRect(kvr, 3, 3, _fill);
-        if (m?.KvUsage is double kv)
+        if (usage is double kv)
         {
             _fill.Color = kv > 0.9 ? Palette.Warn : Palette.S1;
             c.DrawRoundRect(new SKRect(kvr.Left, kvr.Top, kvr.Left + (float)Math.Clamp(kv, 0, 1) * kvr.Width, kvr.Bottom), 3, 3, _fill);
         }
         _stroke.Color = Palette.Outline; _stroke.StrokeWidth = 1f;
         c.DrawRoundRect(kvr, 3, 3, _stroke);
-        if (m?.KvUsage is double kv2)
-        {
-            var col = kv2 > 0.9 ? Palette.Warn : Palette.Soft;
-            string used = string.Create(Inv, $"KV cache {kv2 * 100:0}% used");
-            string of = m.KvCapacityTokens is double t ? string.Create(Inv, $" of {t:#,0} tokens") : "";
-            string blocks = m.KvCapacityTokens is not null ? string.Create(Inv, $" ({m.NumGpuBlocks:#,0} blocks of {m.BlockSize})") : "";
-            _t.DrawFit(c, FirstFit(kvr.Width, _fTiny, used + of + blocks, used + of, used), kvr.Left, kvr.Bottom + 12, kvr.Width, _fTiny, col);
-        }
-        else _t.DrawFit(c, "KV cache usage not reported", kvr.Left, kvr.Bottom + 12, kvr.Width, _fTiny, Palette.Dim);
-        _ = now;
     }
+
+    /// <summary>The router's policy as the page names it.</summary>
+    static string RouterName(string? routing) => routing == "kv-aware" ? "KV-aware" : "round-robin";
 
     void Capsule(SKCanvas c, SKRect q, int index, int cols, float cw, float ch, float cg, SKColor color, string? text)
     {
@@ -1254,6 +1419,8 @@ public sealed class ObservatoryPainter : IDisposable
         else
         {
             string name = g.Name + (g.Simulated ? " (simulated)" : "");
+            // Two replicas run on two cards of this kind: the gauges are their mean, the memory bar one card's.
+            if (L.Replicas > 1) name = FirstFit(lz.Width, _fTiny, string.Create(Inv, $"{L.Replicas} × {name}, one per replica"), string.Create(Inv, $"{L.Replicas} × {name}"));
             if (stale) name = string.Create(Inv, $"stale ({hub.Now - g.At:0} s old): {hub.GpuStatus}");
             _t.DrawFit(c, name, lz.Left, y, lz.Width, _fTiny, stale ? Palette.Warn : Palette.Soft);
             // "busy" is nvidia-smi's utilization: the share of time a kernel was running (hover the slab for more).
@@ -1261,8 +1428,8 @@ public sealed class ObservatoryPainter : IDisposable
             string pw = g.PowerW is double p ? string.Create(Inv, $"{p:0} W") + (g.PowerLimitW is double pl ? string.Create(Inv, $" of {pl:0} W") : "") : "not reported";
             if (L.GpuPowerGauge)
             {
-                Gauge(c, lz.Left, y + 8, lz.Width, "GPU busy (a kernel running)", util, (g.UtilizationPercent ?? 0) / 100.0, valueColor);
-                Gauge(c, lz.Left, y + 36, lz.Width, "power", pw, g.PowerW is double p2 && g.PowerLimitW is double pl2 && pl2 > 0 ? p2 / pl2 : 0, valueColor);
+                Gauge(c, lz.Left, y + 8, lz.Width, L.Replicas > 1 ? "GPUs busy (their mean)" : "GPU busy (a kernel running)", util, (g.UtilizationPercent ?? 0) / 100.0, valueColor);
+                Gauge(c, lz.Left, y + 36, lz.Width, L.Replicas > 1 ? "power, each" : "power", pw, g.PowerW is double p2 && g.PowerLimitW is double pl2 && pl2 > 0 ? p2 / pl2 : 0, valueColor);
             }
             else
             {
@@ -1284,7 +1451,9 @@ public sealed class ObservatoryPainter : IDisposable
         // The weights of the model actually served when the hub knows them (from the labs' list of models), else the
         // scene's own model. KV bytes per token are known for the scene's model only (Qwen3-0.6B by default).
         double weights = (hub.WeightsBytes > 0 ? hub.WeightsBytes : s.WeightsBytes) / MiB;
-        double? kvRes = m?.KvCapacityTokens is double cap ? cap * s.KvBytesPerToken / MiB : null;
+        // With several engines the bar is one card's: its own engine's KV cache, not the sum of them all.
+        double? kvTokens = m?.Engines is { Count: > 1 } per && per[0].NumGpuBlocks is int b0 && m.BlockSize is int bs0 ? (double)b0 * bs0 : m?.KvCapacityTokens;
+        double? kvRes = kvTokens is double cap ? cap * s.KvBytesPerToken / MiB : null;
         bool serving = hub.Server.Connected && m is not null;
         bool sized = hub.Server.Source == ObservatoryMode.Simulated || string.Equals(hub.Server.Model, s.SizedModel, StringComparison.OrdinalIgnoreCase);
         if (!sized) { kvRes = null; }
@@ -1713,6 +1882,14 @@ public sealed class ObservatoryPainter : IDisposable
                     list.Add("TTFT p50    " + string.Create(Inv, $"{lo * 1000:0}–{(double.IsPositiveInfinity(hi) ? "∞" : (hi * 1000).ToString("0", Inv))} ms bucket"));
                 list.Add("prefix hit  " + Held(w?.PrefixHitRate, hub.LastHitRate, hub.LastHitAt, "0", "%", 100));
                 list.Add("preempted   " + Or(m?.Preemptions, "0"));
+                // Two replicas: each engine's own numbers, its hit rate since it started.
+                if (m?.Engines is { Count: > 1 } engines)
+                {
+                    list.Add("router      " + RouterName(hub.Server.Routing));
+                    for (int k = 0; k < engines.Count; k++)
+                        list.Add(string.Create(Inv, $"replica {k + 1}   {engines[k].Running ?? 0:0} run · {engines[k].Waiting ?? 0:0} wait · KV ") + Or(engines[k].KvUsage * 100, "0", "%")
+                            + (engines[k].PrefixHitRate is double h ? string.Create(Inv, $" · hits {h * 100:0}%") : " · no lookups yet"));
+                }
                 break;
             case StackLayers.Docker:
             case StackLayers.Wsl:

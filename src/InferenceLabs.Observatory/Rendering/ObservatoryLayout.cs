@@ -13,6 +13,11 @@ namespace InferenceLabs.Observatory.Rendering;
 /// waterfall and the split, then hides the transcript, and last shows only as many lanes as fit, with a "+N more" row.
 /// The stack keeps the engine and the GPU slabs readable and thins the pass-through layers to one line.
 /// </para>
+/// <para>
+/// With two replicas (the simulator's model of Lab 7's router) the engine slab holds a router bar across its top and
+/// two engines side by side under it, each with its own queue, half the batch slots and its own KV meter. Requests
+/// come down to the router and branch to the replica it picks; tokens go up from that replica through the router.
+/// </para>
 /// </summary>
 public sealed class ObservatoryLayout
 {
@@ -26,6 +31,8 @@ public sealed class ObservatoryLayout
     public float Width { get; }
     public float Height { get; }
     public int Lanes { get; }
+    /// <summary>Engines drawn: 1, or 2 behind a router.</summary>
+    public int Replicas { get; }
 
     public SKRect Banner { get; }
     public SKRect Left { get; }
@@ -55,13 +62,34 @@ public sealed class ObservatoryLayout
     public SKRect[] ContentZones { get; } = new SKRect[8];
     /// <summary>Pass-through slabs this thin hold one line: the label, and a short note beside it.</summary>
     public const float ThinSlab = 30f;
+    /// <summary>The first replica's queue, batch and KV meter (the only ones with one replica).</summary>
     public SKRect QueueBox { get; }
     public int QueueColumns { get; }
     public SKRect SlotGrid { get; }
+    /// <summary>Slot columns and rows of one replica's grid.</summary>
     public int SlotColumns { get; }
     public int SlotRows { get; }
+    /// <summary>Every replica's slots, replica by replica: <see cref="SlotsPerReplica"/> each.</summary>
     public SKRect[] Slots { get; }
     public SKRect KvMeter { get; }
+    /// <summary>Each replica's queue, batch and KV meter, in replica order.</summary>
+    public SKRect[] QueueBoxes { get; }
+    public SKRect[] SlotGrids { get; }
+    public SKRect[] KvMeters { get; }
+    /// <summary>The router across the top of the engine slab, with two replicas; <see cref="SKRect.Empty"/> with one.</summary>
+    public SKRect RouterBar { get; }
+    /// <summary>
+    /// Where the router's policy is written: the lower half of its bar, between the wire that comes up from replica 1
+    /// and the one that goes down to replica 2's queue, so no wire crosses the words (the wires along the bar run above).
+    /// </summary>
+    public SKRect RouterLabel { get; }
+    /// <summary>The engine's drawn parts: the router and every replica's queue and batch.</summary>
+    public SKRect EngineArea { get; }
+    public int SlotsPerReplica => SlotCount / Replicas;
+    /// <summary>The replica a batch slot belongs to.</summary>
+    public int ReplicaOfSlot(int slot) => Math.Clamp(slot / SlotsPerReplica, 0, Replicas - 1);
+    /// <summary>Baseline of a replica's header line ("replica 1", its counts), above its queue and batch.</summary>
+    public float ReplicaHeaderY => QueueBox.Top - 6f;
     public SKRect MemoryBar { get; }
     /// <summary>Baseline of the GPU card's name in the GPU slab's label zone; the gauges follow it.</summary>
     public float GpuInfoY { get; }
@@ -83,9 +111,10 @@ public sealed class ObservatoryLayout
     public SKRect Strip { get; }
     public SKRect[] Cards { get; } = new SKRect[5];
 
-    public ObservatoryLayout(float width, float height, int lanes)
+    public ObservatoryLayout(float width, float height, int lanes, int replicas = 1)
     {
         Width = width; Height = height; Lanes = Math.Max(1, lanes);
+        Replicas = Math.Clamp(replicas, 1, ServerInfo.MaxReplicas);
         float p = Pad;
         Banner = new SKRect(0, 0, width, BannerH);
         float stripH = Math.Clamp(height * 0.125f, 92f, 118f);
@@ -163,25 +192,53 @@ public sealed class ObservatoryLayout
             y += h[i] + gap;
         }
 
+        // ---- the engine: one queue and batch, or a router over two side by side ----
         var eng3 = ContentZones[3];
-        float qw = Math.Clamp(eng3.Width * 0.25f, 56f, 140f);
-        QueueColumns = qw >= 100f ? 4 : 2;
-        QueueBox = new SKRect(eng3.Left + 4f, eng3.Top + 24f, eng3.Left + 4f + qw, eng3.Bottom - 34f);
-        SlotGrid = new SKRect(QueueBox.Right + 22f, eng3.Top + 24f, eng3.Right - 4f, eng3.Bottom - 34f);
-        const float sg = 3f;
-        SlotColumns = SlotGrid.Width >= 16 * 14f + 15 * sg ? 16 : 8;
-        SlotRows = SlotCount / SlotColumns;
+        bool two = Replicas > 1;
+        // Two replicas: the router bar takes the top (its wires along its upper edge, its label under them, see
+        // RouterLabel), and each column's header line sits under it.
+        // Their KV meters are a little thinner than the one replica's, to leave the slots the height the bar takes.
+        RouterBar = two ? new SKRect(eng3.Left + 4f, eng3.Top + 4f, eng3.Right - 4f, eng3.Top + 26f) : SKRect.Empty;
+        float colTop = two ? RouterBar.Bottom + 19f : eng3.Top + 24f, colBottom = eng3.Bottom - (two ? 30f : 34f);
+        float meterGap = two ? 6f : 8f;
+        const float sg = 3f, colGap = 14f;
+        float colW = (eng3.Width - 8f - colGap * (Replicas - 1)) / Replicas;
+        int per = SlotCount / Replicas, wideCols = per / 2;
+        QueueBoxes = new SKRect[Replicas];
+        SlotGrids = new SKRect[Replicas];
+        KvMeters = new SKRect[Replicas];
         Slots = new SKRect[SlotCount];
-        float sw = (SlotGrid.Width - sg * (SlotColumns - 1)) / SlotColumns;
-        float sh = MathF.Min(34f, (SlotGrid.Height - sg * (SlotRows - 1)) / SlotRows);
-        for (int r = 0; r < SlotRows; r++)
-            for (int c = 0; c < SlotColumns; c++)
-            {
-                float sx = SlotGrid.Left + c * (sw + sg), sy = SlotGrid.Top + r * (sh + sg);
-                Slots[r * SlotColumns + c] = new SKRect(sx, sy, sx + sw, sy + sh);
-            }
-        float slotsBottom = Slots[^1].Bottom;
-        KvMeter = new SKRect(SlotGrid.Left, slotsBottom + 8f, SlotGrid.Right, slotsBottom + 16f);
+        for (int k = 0; k < Replicas; k++)
+        {
+            float x0 = eng3.Left + 4f + k * (colW + colGap);
+            float qw = two ? Math.Clamp(colW * 0.32f, 34f, 100f) : Math.Clamp(eng3.Width * 0.25f, 56f, 140f);
+            var q = new SKRect(x0, colTop, x0 + qw, colBottom);
+            var grid = new SKRect(q.Right + (two ? 14f : 22f), colTop, x0 + colW, colBottom);
+            int cols = grid.Width >= wideCols * 14f + (wideCols - 1) * sg ? wideCols : wideCols / 2, gridRows = per / cols;
+            float sw = (grid.Width - sg * (cols - 1)) / cols;
+            float sh = MathF.Min(34f, (grid.Height - sg * (gridRows - 1)) / gridRows);
+            for (int r = 0; r < gridRows; r++)
+                for (int c = 0; c < cols; c++)
+                {
+                    float sx = grid.Left + c * (sw + sg), sy = grid.Top + r * (sh + sg);
+                    Slots[k * per + r * cols + c] = new SKRect(sx, sy, sx + sw, sy + sh);
+                }
+            float slotsBottom = Slots[k * per + per - 1].Bottom;
+            QueueBoxes[k] = q;
+            SlotGrids[k] = grid;
+            KvMeters[k] = new SKRect(grid.Left, slotsBottom + meterGap, grid.Right, slotsBottom + 2 * meterGap);
+            if (k == 0) { SlotColumns = cols; SlotRows = gridRows; QueueColumns = qw >= 100f ? 4 : 2; }
+        }
+        QueueBox = QueueBoxes[0];
+        SlotGrid = SlotGrids[0];
+        KvMeter = KvMeters[0];
+        // One replica: its queue and batch. Two: the router, and each replica's queue, batch and KV meter with its
+        // caption (where its hit rate is).
+        var area = two ? RouterBar : QueueBox;
+        foreach (var r in QueueBoxes.Concat(SlotGrids)) area = SKRect.Union(area, r);
+        if (two)
+            foreach (var kv in KvMeters) area = SKRect.Union(area, new SKRect(kv.Left, kv.Top, kv.Right, MathF.Min(kv.Bottom + 14f, Slabs[3].Bottom)));
+        EngineArea = area;
 
         var gpu = ContentZones[7];
         MemoryBar = new SKRect(gpu.Left + 4f, gpu.Top + 26f, gpu.Right - 4f, gpu.Top + 26f + Math.Clamp(gpu.Height * 0.2f, 16f, 26f));
@@ -197,6 +254,7 @@ public sealed class ObservatoryLayout
         ClientReqY = Slabs[0].Top + Slabs[0].Height * 0.32f;
         ClientTokY = Slabs[0].Top + Slabs[0].Height * 0.72f;
         NoteX = MathF.Min(SlotGrid.Left + 72f, ExtTokX + 14f);
+        RouterLabel = two ? new SKRect(TokX + 6f, RouterBar.Top + 11f, QueueBoxes[1].MidX - 6f, RouterBar.Bottom - 1f) : SKRect.Empty;
 
         // ---- bottom strip ----
         float cw = (Strip.Width - 4 * 10f) / 5f;
@@ -210,19 +268,31 @@ public sealed class ObservatoryLayout
 
     public Vector2 LanePort(int lane) => new(Left.Right, RowOf(Math.Clamp(lane, 0, Lanes - 1)).MidY);
 
-    // ---- routes (index order: 0..L-1 requests, L..2L-1 tokens, then external request, external token, kernel) ----
+    // ---- routes (index order: 0..L-1 requests, L..2L-1 tokens, then external request, external token, kernel;
+    //      with two replicas, then the router's branch to each replica's queue and each replica's return to it) ----
 
     public int RequestRoute(int lane) => lane;
     public int TokenRoute(int lane) => Lanes + lane;
     public int ExternalRequestRoute => 2 * Lanes;
     public int ExternalTokenRoute => 2 * Lanes + 1;
     public int KernelRoute => 2 * Lanes + 2;
+    /// <summary>With two replicas: from the router to <paramref name="replica"/>'s queue.</summary>
+    public int BranchRoute(int replica) => 2 * Lanes + 3 + replica;
+    /// <summary>With two replicas: from <paramref name="replica"/>'s batch up to the router, where the tokens join the wire to the lanes.</summary>
+    public int ReturnRoute(int replica) => 2 * Lanes + 3 + Replicas + replica;
+    /// <summary>Whether a route is one replica's return to the router (its particle goes on up to its lane).</summary>
+    public bool IsReturnRoute(int route) => Replicas > 1 && route >= ReturnRoute(0) && route < ReturnRoute(Replicas);
+    /// <summary>Whether a route ends at the router (a request that still has to branch to its replica).</summary>
+    public bool EndsAtRouter(int route) => Replicas > 1 && route < Lanes;
 
     public Engine.SampledRoute[] BuildRoutes()
     {
-        var routes = new Engine.SampledRoute[2 * Lanes + 3];
-        float queueTop = QueueBox.Top + 4f;
-        float tokStart = SlotGrid.Top - 2f;
+        bool two = Replicas > 1;
+        var routes = new Engine.SampledRoute[2 * Lanes + 3 + (two ? 2 * Replicas : 0)];
+        // With two replicas the requests end in the router bar (just above its middle) and the tokens leave it from
+        // just below, so the branches and the returns along the bar don't share a wire.
+        float queueTop = two ? RouterBar.Top + 3.5f : QueueBox.Top + 4f;
+        float tokStart = two ? RouterBar.Top + 8.5f : SlotGrid.Top - 2f;
         for (int i = 0; i < Lanes; i++)
         {
             var port = LanePort(i);
@@ -243,8 +313,20 @@ public sealed class ObservatoryLayout
         routes[ExternalRequestRoute] = Engine.SampledRoute.Polyline([new Vector2(ExtReqX, Stack.Top + 1f), new Vector2(ExtReqX, queueTop)], 10f);
         routes[ExternalTokenRoute] = Engine.SampledRoute.Polyline([new Vector2(ExtTokX, tokStart), new Vector2(ExtTokX, Stack.Top + 1f)], 10f);
         routes[KernelRoute] = Engine.SampledRoute.Polyline([new Vector2(KernelX, Slabs[3].Bottom - 4f), new Vector2(KernelX, MemoryBar.Top)], 10f);
+        if (two)
+            for (int k = 0; k < Replicas; k++)
+            {
+                var q = QueueBoxes[k];
+                routes[BranchRoute(k)] = Branch(new Vector2(ReqX, queueTop), new Vector2(q.MidX, queueTop), new Vector2(q.MidX, q.Top + 4f));
+                float x = SlotGrids[k].Left + 18f;
+                routes[ReturnRoute(k)] = Branch(new Vector2(x, SlotGrids[k].Top - 2f), new Vector2(x, tokStart), new Vector2(TokX, tokStart));
+            }
         return routes;
     }
+
+    /// <summary>A three-point wire whose middle point may coincide with an end (the first replica sits under the wires).</summary>
+    static Engine.SampledRoute Branch(Vector2 a, Vector2 b, Vector2 c) =>
+        Engine.SampledRoute.Polyline(Vector2.DistanceSquared(a, b) < 0.25f ? [a, c] : Vector2.DistanceSquared(b, c) < 0.25f ? [a, b] : [a, b, c], 8f);
 
     // ---- hit testing ----
 

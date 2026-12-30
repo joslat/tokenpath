@@ -41,6 +41,7 @@ public sealed class VisRequest
     public float StartedAt;          // scene time when it started running
     public bool CacheResolved;
     public int CachedExact = -1;     // cached_tokens from the usage chunk, when the server reports it
+    public int Replica = -1;         // with two replicas: the one the router sent it to (−1 until it says)
 }
 
 /// <summary>A short-lived effect at the engine: a prefill pulse, or a prefix-cache shortcut.</summary>
@@ -71,9 +72,10 @@ public sealed class ObservatoryScene : ISkiaScene, IArrivalSink, IDisposable
     readonly List<VisRequest> _scratch = [];
     readonly List<Pulse> _pulses = [];
     volatile ObservatoryLayout? _layout;
-    int _layoutLanes = -1;
+    int _layoutLanes = -1, _layoutReplicas = 1;
     float _layoutW, _layoutH;
     float _extReqCarry, _extTokCarry, _kernelCarry;
+    readonly float[] _extBranchCarry = new float[ServerInfo.MaxReplicas], _extReturnCarry = new float[ServerInfo.MaxReplicas];
     int _selected;
     volatile int _hoverLayer = -1;
 
@@ -106,6 +108,8 @@ public sealed class ObservatoryScene : ISkiaScene, IArrivalSink, IDisposable
     public VisRequest?[] SlotOwner { get; } = new VisRequest?[ObservatoryLayout.SlotCount];
     /// <summary>Running requests that have no visible slot (more than the grid shows).</summary>
     public int Overflowing { get; private set; }
+    /// <summary>The same, per replica (with one replica, all of them are the first's).</summary>
+    public int[] OverflowingOn { get; } = new int[ServerInfo.MaxReplicas];
     public float[] Activity { get; } = new float[8];
     /// <summary>Model weights in bytes, for the GPU memory bar (the server doesn't report them).</summary>
     public double WeightsBytes { get; set; } = 1.2e9;
@@ -160,13 +164,16 @@ public sealed class ObservatoryScene : ISkiaScene, IArrivalSink, IDisposable
         int lanes;
         lock (Hub.Sync) lanes = Hub.Lanes.Count;
         lanes = Math.Max(lanes, 1);
-        if (_layout is null || lanes != _layoutLanes || MathF.Abs(width - _layoutW) > 0.5f || MathF.Abs(height - _layoutH) > 0.5f)
+        int replicas = Math.Clamp(Hub.Server.Replicas, 1, ServerInfo.MaxReplicas);
+        if (_layout is null || lanes != _layoutLanes || replicas != _layoutReplicas || MathF.Abs(width - _layoutW) > 0.5f || MathF.Abs(height - _layoutH) > 0.5f)
         {
-            var l = new ObservatoryLayout(width, height, lanes);
+            var l = new ObservatoryLayout(width, height, lanes, replicas);
             Flow.SetRoutes(l.BuildRoutes());
             _painter.InvalidateStatic();
+            // The slots split differently between the replicas: every request takes a slot again on the next tick.
+            if (replicas != _layoutReplicas) foreach (var r in _requests.Values) FreeSlot(r);
             _layout = l;
-            _layoutLanes = lanes; _layoutW = width; _layoutH = height;
+            _layoutLanes = lanes; _layoutReplicas = replicas; _layoutW = width; _layoutH = height;
             if (LaneFlash.Length < lanes) LaneFlash = new float[lanes];
         }
         _painter.Paint(canvas, this, _layout);
@@ -218,6 +225,14 @@ public sealed class ObservatoryScene : ISkiaScene, IArrivalSink, IDisposable
                 case VisualEventKind.RequestFailed:
                     if (_requests.Remove(e.RequestId, out var x)) FreeSlot(x);
                     break;
+                case VisualEventKind.Routed:
+                    if (_requests.TryGetValue(e.RequestId, out var ro))
+                    {
+                        ro.Replica = e.A;
+                        // Placed before the router said where it went: it moves to its replica's slots.
+                        if (ro.Slot >= 0 && layout is not null && layout.ReplicaOfSlot(ro.Slot) != ro.Replica) { FreeSlot(ro); AssignSlot(ro); }
+                    }
+                    break;
                 case VisualEventKind.Cleared:
                     foreach (var r in _requests.Values) FreeSlot(r);
                     _requests.Clear();
@@ -237,11 +252,25 @@ public sealed class ObservatoryScene : ISkiaScene, IArrivalSink, IDisposable
             case ParticleKind.Request:
                 if (_requests.TryGetValue(p.Tag, out var r) && r.Phase == VisPhase.Travelling)
                 {
+                    // At the router: on along the branch to the replica it picked. One it hasn't named yet is drawn
+                    // at the first replica, and moves when the router says.
+                    var layout = _layout;
+                    if (layout is not null && layout.EndsAtRouter(p.Route))
+                    {
+                        int branch = layout.BranchRoute(Math.Clamp(r.Replica, 0, layout.Replicas - 1));
+                        // A tenth of a second or so along the branch: slow enough to see where it goes.
+                        float speed = MathF.Max(RequestSpeed * 0.6f, Flow.Route(branch).TotalLength / 0.12f);
+                        if (Flow.Spawn(branch, ParticleKind.Request, speed, 9f, r.Id, spread: 1f, wobble: 0.5f)) break;
+                    }
                     r.Phase = r.Finished && !r.FirstTokenSeen ? VisPhase.Done : VisPhase.Pending;
                     if (r.FirstTokenSeen) StartRunning(r, _layout);
                 }
                 break;
             case ParticleKind.Token:
+                // From a replica's batch to the router: on up the wire to the lane.
+                if (_layout is { } l && l.IsReturnRoute(p.Route) && p.Tag >= 0 && p.Tag < l.Lanes
+                    && Flow.Spawn(l.TokenRoute((int)p.Tag), ParticleKind.Token, TokenSpeed, p.Size, p.Tag, spread: 1f, wobble: 1.2f))
+                    break;
                 if (p.Tag >= 0 && p.Tag < LaneFlash.Length) LaneFlash[p.Tag] = 1f;
                 break;
             case ParticleKind.Kernel:
@@ -257,6 +286,10 @@ public sealed class ObservatoryScene : ISkiaScene, IArrivalSink, IDisposable
     /// can't tell; the metrics can. Of our pending requests the server already counted (sent before the last
     /// poll), the oldest are prefilling (vllm:num_requests_running minus the sequences already decoding) and
     /// the rest wait. Requests sent since the last poll wait if the server was queueing then, else prefill.
+    /// <para>
+    /// With two replicas each one is classified on its own numbers (the metrics have a series per engine). The other
+    /// client's running requests are not told apart by replica: each replica is taken to run half of them.
+    /// </para>
     /// </summary>
     void Classify(ObservatoryLayout? layout)
     {
@@ -270,18 +303,35 @@ public sealed class ObservatoryScene : ISkiaScene, IArrivalSink, IDisposable
             foreach (var r in _scratch) { FreeSlot(r); r.InQueue = true; }   // unknown: "waiting or prefill"
             return;
         }
-        int decoding = 0;
-        foreach (var r in _requests.Values) if (r.Phase == VisPhase.Running && !r.Finished) decoding++;
         var ext = Hub.External;
-        int prefilling = Math.Max(0, (int)Math.Round(running) - decoding - (ext.Active ? ext.Running : 0));
-        bool serverQueueing = (m.Waiting ?? 0) > 0 || (m.KvUsage ?? 0) > 0.9;
         foreach (var r in _scratch) FreeSlot(r);   // prefill slots are re-packed oldest first; decoding ones never move
-        foreach (var r in _scratch)
+        if (layout is { Replicas: > 1 } && m.Engines is { } engines && engines.Count >= layout.Replicas)
         {
-            bool counted = r.SentAt < m.At;
-            bool queued = counted ? prefilling-- <= 0 : serverQueueing;
-            if (queued) { FreeSlot(r); r.InQueue = true; }
-            else { if (r.Slot < 0) AssignSlot(r); r.InQueue = r.Slot < 0; }
+            for (int k = 0; k < layout.Replicas; k++)
+            {
+                var e = engines[k];
+                int extRunning = ext.Active ? (ext.Running + (k == 0 ? 1 : 0)) / layout.Replicas : 0;
+                Place(e.Running ?? 0, (e.Waiting ?? 0) > 0 || (e.KvUsage ?? 0) > 0.9, extRunning, k);
+            }
+            return;
+        }
+        Place(running, (m.Waiting ?? 0) > 0 || (m.KvUsage ?? 0) > 0.9, ext.Active ? ext.Running : 0, -1);
+
+        // Of this replica's pending requests (all of them for −1), the oldest the server counted are prefilling.
+        void Place(double engineRunning, bool serverQueueing, int extRunning, int replica)
+        {
+            int decoding = 0;
+            foreach (var r in _requests.Values)
+                if (r.Phase == VisPhase.Running && !r.Finished && (replica < 0 || Math.Max(0, r.Replica) == replica)) decoding++;
+            int prefilling = Math.Max(0, (int)Math.Round(engineRunning) - decoding - extRunning);
+            foreach (var r in _scratch)
+            {
+                if (replica >= 0 && Math.Max(0, r.Replica) != replica) continue;
+                bool counted = r.SentAt < m.At;
+                bool queued = counted ? prefilling-- <= 0 : serverQueueing;
+                if (queued) { FreeSlot(r); r.InQueue = true; }
+                else { if (r.Slot < 0) AssignSlot(r); r.InQueue = r.Slot < 0; }
+            }
         }
     }
 
@@ -292,7 +342,8 @@ public sealed class ObservatoryScene : ISkiaScene, IArrivalSink, IDisposable
         r.InQueue = false;
         if (r.Slot < 0) AssignSlot(r);
         if (layout is null) return;
-        var at = r.Slot >= 0 ? new Vector2(layout.Slots[r.Slot].MidX, layout.Slots[r.Slot].MidY) : new Vector2(layout.SlotGrid.Right - 10, layout.SlotGrid.MidY);
+        var grid = layout.SlotGrids[Math.Clamp(r.Replica, 0, layout.Replicas - 1)];
+        var at = r.Slot >= 0 ? new Vector2(layout.Slots[r.Slot].MidX, layout.Slots[r.Slot].MidY) : new Vector2(grid.Right - 10, grid.MidY);
         float radius = 8f + 22f * MathF.Sqrt(MathF.Min(r.PromptTokens, 4000) / 4000f);
         // Smaller slots (a small window) get smaller rings, so they don't cover the batch they point at.
         radius *= Math.Clamp(layout.Slots[0].Height / 34f, 0.5f, 1f);
@@ -321,17 +372,22 @@ public sealed class ObservatoryScene : ISkiaScene, IArrivalSink, IDisposable
         if (r.Agent == LastPrefillAgent) LastCachedTokens = cached;
         // Only while the prefill is fresh: a shortcut drawn after the call is done would tell the wrong story.
         if (cached < 16 || r.Finished || Time - r.StartedAt > 0.6f) return;
-        var slot = r.Slot >= 0 ? layout.Slots[r.Slot] : layout.Slots[^1];
-        var from = new Vector2(layout.QueueBox.Right - 4, layout.QueueBox.Top + 10);
+        int k = Math.Clamp(r.Replica, 0, layout.Replicas - 1);
+        var slot = r.Slot >= 0 ? layout.Slots[r.Slot] : layout.Slots[(k + 1) * layout.SlotsPerReplica - 1];
+        var queue = layout.QueueBoxes[k];
+        var from = new Vector2(queue.Right - 4, queue.Top + 10);
         _pulses.Add(new Pulse { Shortcut = true, At = new Vector2(slot.Left + 2, slot.Top + 3), From = from, Life = 1.3f, Tokens = cached, Agent = r.Agent });
     }
 
     /// <summary>Requests reach the engine in about 0.15 s whatever the route length, so the picture never lags a fast TTFT by much.</summary>
     float TravelSpeed(int route) => MathF.Max(RequestSpeed, Flow.Route(route).TotalLength / 0.15f);
 
+    /// <summary>A free slot in the request's replica's part of the grid (with one replica, the whole grid).</summary>
     void AssignSlot(VisRequest r)
     {
-        for (int i = 0; i < SlotOwner.Length; i++)
+        int per = _layout is { Replicas: > 1 } l ? l.SlotsPerReplica : SlotOwner.Length;
+        int first = Math.Clamp(r.Replica, 0, SlotOwner.Length / per - 1) * per;
+        for (int i = first; i < first + per; i++)
             if (SlotOwner[i] is null) { SlotOwner[i] = r; r.Slot = i; return; }
     }
 
@@ -344,13 +400,18 @@ public sealed class ObservatoryScene : ISkiaScene, IArrivalSink, IDisposable
     void UpdateRequests(ObservatoryLayout? layout, float dt)
     {
         _scratch.Clear();
+        Array.Clear(OverflowingOn);
         int over = 0;
         foreach (var r in _requests.Values)
         {
             r.Flash = MathF.Max(0, r.Flash - dt * 6f);
             if (r.Phase == VisPhase.Running)
             {
-                if (r.Slot < 0) { AssignSlot(r); if (r.Slot < 0) over++; }
+                if (r.Slot < 0)
+                {
+                    AssignSlot(r);
+                    if (r.Slot < 0) { over++; OverflowingOn[layout is { Replicas: > 1 } ? Math.Clamp(r.Replica, 0, layout.Replicas - 1) : 0]++; }
+                }
                 ResolveCache(r, layout);
                 if (r.PendingEmit > 0)
                 {
@@ -364,7 +425,8 @@ public sealed class ObservatoryScene : ISkiaScene, IArrivalSink, IDisposable
                     {
                         if (ReducedMotion || layout is null || r.Agent >= layout.Lanes) { if (r.Agent < LaneFlash.Length) LaneFlash[r.Agent] = 1f; continue; }
                         // Spread this frame's tokens along the distance one frame covers, so a burst reads as a stream.
-                        int route = layout.TokenRoute(r.Agent);
+                        // With two replicas they leave from the replica's batch for the router first.
+                        int route = layout.Replicas > 1 ? layout.ReturnRoute(Math.Clamp(r.Replica, 0, layout.Replicas - 1)) : layout.TokenRoute(r.Agent);
                         float ago = dt * (k + 0.5f) / n;
                         Flow.Spawn(route, ParticleKind.Token, TokenSpeed, 4.2f, r.Agent, spread: 2.5f, wobble: 1.2f,
                             startProgress: ago * TokenSpeed / MathF.Max(1f, Flow.Route(route).TotalLength));
@@ -405,10 +467,18 @@ public sealed class ObservatoryScene : ISkiaScene, IArrivalSink, IDisposable
         if (ext.Active)
         {
             float reqRate = (float)Math.Clamp(ext.RequestsPerSecond > 0 ? ext.RequestsPerSecond : 1.5, 0.5, 30);
+            float tokRate = (float)Math.Min(ext.TokensPerSecond, 600);
             Stream(ref _extReqCarry, reqRate, dt, layout.ExternalRequestRoute, ParticleKind.ExternalRequest, 700f, 8f, 2f);
-            Stream(ref _extTokCarry, (float)Math.Min(ext.TokensPerSecond, 600), dt, layout.ExternalTokenRoute, ParticleKind.ExternalToken, TokenSpeed, 4.2f, 3f);
+            Stream(ref _extTokCarry, tokRate, dt, layout.ExternalTokenRoute, ParticleKind.ExternalToken, TokenSpeed, 4.2f, 3f);
+            // The router spreads the other client's prompts too (random ones: they match no cache, so the least busy
+            // replica gets them, or the next in turn). Drawn as an even split.
+            for (int k = 0; k < layout.Replicas && layout.Replicas > 1; k++)
+            {
+                Stream(ref _extBranchCarry[k], reqRate / layout.Replicas, dt, layout.BranchRoute(k), ParticleKind.ExternalRequest, 700f, 8f, 1f);
+                Stream(ref _extReturnCarry[k], tokRate / layout.Replicas, dt, layout.ReturnRoute(k), ParticleKind.ExternalToken, TokenSpeed, 4.2f, 1.5f);
+            }
         }
-        else { _extReqCarry = 0; _extTokCarry = 0; }
+        else { _extReqCarry = 0; _extTokCarry = 0; Array.Clear(_extBranchCarry); Array.Clear(_extReturnCarry); }
 
         // GPU work: every engine step reads the weights and the KV cache. One particle stands for several steps.
         double running = Math.Max(Hub.Metrics?.Running ?? 0, CountRunning());

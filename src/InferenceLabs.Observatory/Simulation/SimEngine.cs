@@ -257,8 +257,22 @@ public sealed class SimEngine
     public double PrefixQueries => _prefixQueries;
     public double Preemptions => _preemptions;
     public bool HasWork => _arriving.Count > 0 || _waiting.Count > 0 || _running.Count > 0;
+    /// <summary>Requests this replica holds: still in the API server, waiting, or running. A router's measure of load.</summary>
+    public int Load => _arriving.Count + _waiting.Count + _running.Count;
     public IReadOnlyList<SimRequest> Running => _running;
     public IReadOnlyList<SimRequest> WaitingRequests => _waiting;
+
+    /// <summary>
+    /// How many of a prompt's leading blocks this replica's prefix cache holds now, in use or freed but not yet evicted:
+    /// what a KV-aware router reads from the replica's block table. 0 when prefix caching is off.
+    /// </summary>
+    public int CachedPrefixBlocks(ulong[] blockHashes)
+    {
+        if (!Spec.PrefixCaching) return 0;
+        int n = 0;
+        while (n < blockHashes.Length && _cache.ContainsKey(blockHashes[n])) n++;
+        return n;
+    }
 
     /// <summary>The time one decode step takes with the given sequences' context lengths (no prefill).</summary>
     public double DecodeStepSeconds(IEnumerable<int> contexts) => Spec.StepSeconds(contexts);
@@ -463,9 +477,7 @@ public sealed class SimEngine
     {
         int B = Spec.BlockSize;
         int context = r.PromptTokens + r.Generated;       // after a preemption the output is recomputed too
-        int hits = 0;
-        if (Spec.PrefixCaching)
-            while (hits < r.BlockHashes.Length && _cache.ContainsKey(r.BlockHashes[hits])) hits++;
+        int hits = CachedPrefixBlocks(r.BlockHashes);
         int cached = Math.Min(hits * B, context - 1);       // the last token is always recomputed
         int hitBlocks = Math.Max(0, cached / B);
         cached = hitBlocks * B;
@@ -582,42 +594,60 @@ public sealed class SimEngine
     // ---- metrics -------------------------------------------------------------------------------
 
     /// <summary>vLLM 0.19 (V1) Prometheus text, so the live parser reads the simulator exactly as it reads the real server.</summary>
-    public string RenderPrometheus()
+    public string RenderPrometheus() => RenderPrometheus([this]);
+
+    /// <summary>
+    /// The text of several engines in one exposition, the way vLLM labels a server with more than one engine: each
+    /// family once, with a series per engine (engine="0", "1"…). A reader sums them for the whole server, or reads each
+    /// engine on its own. The engines serve the same model.
+    /// </summary>
+    public static string RenderPrometheus(IReadOnlyList<SimEngine> engines)
     {
-        var sb = new StringBuilder(8192);
-        string L = $"engine=\"0\",model_name=\"{Spec.Model}\"";
-        void Gauge(string name, string help, double v)
+        var sb = new StringBuilder(8192 * engines.Count);
+        string model = engines[0].Spec.Model;
+        string L(int i) => string.Create(CultureInfo.InvariantCulture, $"engine=\"{i}\",model_name=\"{model}\"");
+        void Family(string name, string help, string type) =>
+            sb.Append("# HELP vllm:").Append(name).Append(' ').Append(help).Append('\n').Append("# TYPE vllm:").Append(name).Append(' ').Append(type).Append('\n');
+        void Gauge(string name, string help, Func<SimEngine, double> v)
         {
-            sb.Append("# HELP vllm:").Append(name).Append(' ').Append(help).Append('\n');
-            sb.Append("# TYPE vllm:").Append(name).Append(" gauge\n");
-            sb.Append("vllm:").Append(name).Append('{').Append(L).Append("} ").Append(F(v)).Append('\n');
+            Family(name, help, "gauge");
+            for (int i = 0; i < engines.Count; i++) sb.Append("vllm:").Append(name).Append('{').Append(L(i)).Append("} ").Append(F(v(engines[i]))).Append('\n');
         }
-        void Counter(string name, string help, double v)
+        void Counter(string name, string help, Func<SimEngine, double> v)
         {
-            sb.Append("# HELP vllm:").Append(name).Append("_total ").Append(help).Append('\n');
-            sb.Append("# TYPE vllm:").Append(name).Append("_total counter\n");
-            sb.Append("vllm:").Append(name).Append("_total{").Append(L).Append("} ").Append(F(v)).Append('\n');
+            Family(name + "_total", help, "counter");
+            for (int i = 0; i < engines.Count; i++) sb.Append("vllm:").Append(name).Append("_total{").Append(L(i)).Append("} ").Append(F(v(engines[i]))).Append('\n');
         }
-        Gauge("num_requests_running", "Number of requests in model execution batches.", _running.Count);
-        Gauge("num_requests_waiting", "Number of requests waiting to be processed.", _waiting.Count);
-        Gauge("kv_cache_usage_perc", "KV-cache usage. 1 means 100 percent usage.", KvUsage);
-        Counter("prefix_cache_queries", "Prefix cache queries, in terms of number of queried tokens.", _prefixQueries);
-        Counter("prefix_cache_hits", "Prefix cache hits, in terms of number of cached tokens.", _prefixHits);
-        Counter("num_preemptions", "Cumulative number of preemption from the engine.", _preemptions);
-        Counter("prompt_tokens", "Number of prefill tokens processed.", _promptTokens);
-        Counter("generation_tokens", "Number of generation tokens processed.", _generationTokens);
-        sb.Append("# HELP vllm:request_success_total Count of successfully processed requests.\n# TYPE vllm:request_success_total counter\n");
-        foreach (var (reason, v) in _success)
-            sb.Append("vllm:request_success_total{engine=\"0\",finished_reason=\"").Append(reason).Append("\",model_name=\"").Append(Spec.Model).Append("\"} ").Append(F(v)).Append('\n');
-        _ttft.Render(sb, "time_to_first_token_seconds", "Histogram of time to first token in seconds.", L);
-        _itl.Render(sb, "inter_token_latency_seconds", "Histogram of inter-token latency in seconds.", L);
-        _e2e.Render(sb, "e2e_request_latency_seconds", "Histogram of e2e request latency in seconds.", L);
-        _queue.Render(sb, "request_queue_time_seconds", "Histogram of time spent in WAITING phase for request.", L);
-        _promptLen.Render(sb, "request_prompt_tokens", "Number of prefill tokens processed.", L);
-        _genLen.Render(sb, "request_generation_tokens", "Number of generation tokens processed.", L);
-        sb.Append("# HELP vllm:cache_config_info Information of the LLMEngine CacheConfig\n# TYPE vllm:cache_config_info gauge\n");
-        sb.Append("vllm:cache_config_info{block_size=\"").Append(Spec.BlockSize).Append("\",cache_dtype=\"auto\",enable_prefix_caching=\"")
-          .Append(Spec.PrefixCaching ? "True" : "False").Append("\",engine=\"0\",num_gpu_blocks=\"").Append(TotalBlocks).Append("\"} 1.0\n");
+        void Hist(string name, string help, Func<SimEngine, SimHistogram> h)
+        {
+            Family(name, help, "histogram");
+            for (int i = 0; i < engines.Count; i++) h(engines[i]).Render(sb, name, L(i));
+        }
+        Gauge("num_requests_running", "Number of requests in model execution batches.", e => e._running.Count);
+        Gauge("num_requests_waiting", "Number of requests waiting to be processed.", e => e._waiting.Count);
+        Gauge("kv_cache_usage_perc", "KV-cache usage. 1 means 100 percent usage.", e => e.KvUsage);
+        Counter("prefix_cache_queries", "Prefix cache queries, in terms of number of queried tokens.", e => e._prefixQueries);
+        Counter("prefix_cache_hits", "Prefix cache hits, in terms of number of cached tokens.", e => e._prefixHits);
+        Counter("num_preemptions", "Cumulative number of preemption from the engine.", e => e._preemptions);
+        Counter("prompt_tokens", "Number of prefill tokens processed.", e => e._promptTokens);
+        Counter("generation_tokens", "Number of generation tokens processed.", e => e._generationTokens);
+        Family("request_success_total", "Count of successfully processed requests.", "counter");
+        for (int i = 0; i < engines.Count; i++)
+            foreach (var (reason, v) in engines[i]._success)
+                sb.Append("vllm:request_success_total{engine=\"").Append(i).Append("\",finished_reason=\"").Append(reason).Append("\",model_name=\"").Append(model).Append("\"} ").Append(F(v)).Append('\n');
+        Hist("time_to_first_token_seconds", "Histogram of time to first token in seconds.", e => e._ttft);
+        Hist("inter_token_latency_seconds", "Histogram of inter-token latency in seconds.", e => e._itl);
+        Hist("e2e_request_latency_seconds", "Histogram of e2e request latency in seconds.", e => e._e2e);
+        Hist("request_queue_time_seconds", "Histogram of time spent in WAITING phase for request.", e => e._queue);
+        Hist("request_prompt_tokens", "Number of prefill tokens processed.", e => e._promptLen);
+        Hist("request_generation_tokens", "Number of generation tokens processed.", e => e._genLen);
+        Family("cache_config_info", "Information of the LLMEngine CacheConfig", "gauge");
+        for (int i = 0; i < engines.Count; i++)
+        {
+            var e = engines[i];
+            sb.Append("vllm:cache_config_info{block_size=\"").Append(e.Spec.BlockSize).Append("\",cache_dtype=\"auto\",enable_prefix_caching=\"")
+              .Append(e.Spec.PrefixCaching ? "True" : "False").Append("\",engine=\"").Append(i).Append("\",num_gpu_blocks=\"").Append(e.TotalBlocks).Append("\"} 1.0\n");
+        }
         return sb.ToString();
     }
 
@@ -636,10 +666,9 @@ public sealed class SimEngine
             _sum += v; _count++;
         }
 
-        public void Render(StringBuilder sb, string name, string help, string labels)
+        /// <summary>One engine's series of the histogram (its family's HELP and TYPE lines come first, once).</summary>
+        public void Render(StringBuilder sb, string name, string labels)
         {
-            sb.Append("# HELP vllm:").Append(name).Append(' ').Append(help).Append('\n');
-            sb.Append("# TYPE vllm:").Append(name).Append(" histogram\n");
             double cum = 0;
             for (int i = 0; i <= bounds.Length; i++)
             {

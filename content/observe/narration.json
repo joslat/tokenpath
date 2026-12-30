@@ -52,7 +52,11 @@
     "batch_s": "seconds since this run started (its length once it ended)",
     "queue_pct": "share of the agents' time spent before a first token (queue + prefill), 0-100",
     "decode_pct": "share of the agents' time spent decoding, 0-100",
-    "tool_pct": "share of the agents' time spent in tools, 0-100"
+    "tool_pct": "share of the agents' time spent in tools, 0-100",
+    "replicas": "engine replicas behind a router: 1, or 2 when the simulator models Lab 7's router",
+    "replica_one_hit": "with two replicas: replica 1's prefix-cache hit rate since it started, 0-100 (%)",
+    "replica_two_hit": "with two replicas: replica 2's prefix-cache hit rate since it started, 0-100 (%)",
+    "split_agents": "with two replicas: agents in this run whose calls went to both replicas"
   },
   "_events": {
     "batch_started": "a run of agents started",
@@ -189,6 +193,22 @@
       "target": "TourSplit",
       "title": "More prompt tokens than asked",
       "text": "AIPerf counted {aiperf_prompt:0} tokens per prompt; the server counted {server_prompt:0}. The chat template wraps every message in role markers, and a tokenizer that isn't the model's would show here too: check this before trusting per-token numbers."
+    },
+    {
+      "id": "router",
+      "when": "replicas == 2 && first_request",
+      "target": "TourEngine",
+      "title": "A router in front of two replicas",
+      "text": "Each replica has its own GPU, batch and KV cache, and the router picks one for every request. Round-robin takes them in turn; KV-aware picks the replica that already caches the longest start of the prompt. A prefix cached on one replica is no help on the other.",
+      "pause": true
+    },
+    {
+      "id": "router-hits",
+      "when": "replicas == 2 && batch_finished && replica_one_hit >= 0 && replica_two_hit >= 0",
+      "target": "TourEngineNumbers",
+      "title": "Replica 1 hits {replica_one_hit:0}%, replica 2 {replica_two_hit:0}%",
+      "text": "That share of each replica's prompt tokens was already in its cache. {split_agents:0} of {agents:0} agents had calls on both replicas this run. Round-robin spreads each agent over both, so each cache needs room for every prompt or evicts and prefills again; KV-aware keeps an agent on one replica, where its prefix stays cached.",
+      "pause": true
     },
     {
       "id": "done",

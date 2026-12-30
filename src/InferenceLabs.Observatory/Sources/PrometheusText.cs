@@ -92,7 +92,8 @@ public static class PrometheusText
 /// <summary>
 /// Maps vLLM's (and NIM's) Prometheus metrics to a <see cref="MetricsSnapshot"/>. Names are matched
 /// without their "vllm:" prefix, because NIM's /v1/metrics publishes the same series without it.
-/// Values are summed over label sets (one model, maybe several engines); KV usage takes the maximum.
+/// Values are summed over label sets (one model, maybe several engines); KV usage takes the maximum. When the series
+/// name two engines or more, each engine's gauges and prefix-cache counters are kept too (<see cref="MetricsSnapshot.Engines"/>).
 /// </summary>
 public static class VllmMetrics
 {
@@ -131,6 +132,13 @@ public static class VllmMetrics
         var buckets = new Dictionary<string, SortedDictionary<double, double>>(StringComparer.Ordinal);
         var found = new HashSet<string>(StringComparer.Ordinal);
         int? blocks = null, blockSize = null;
+        // engine label → name → value, for the numbers the page shows per engine.
+        var perEngine = new SortedDictionary<string, Dictionary<string, double>>(EngineOrder.Instance);
+        Dictionary<string, double> EngineValues(string engine)
+        {
+            if (!perEngine.TryGetValue(engine, out var d)) perEngine[engine] = d = new Dictionary<string, double>(StringComparer.Ordinal);
+            return d;
+        }
 
         foreach (var s in samples)
         {
@@ -141,7 +149,11 @@ public static class VllmMetrics
             if (n == "cache_config_info")
             {
                 found.Add(n);
-                if (int.TryParse(s.Label("num_gpu_blocks"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int b)) blocks = (blocks ?? 0) + b;
+                if (int.TryParse(s.Label("num_gpu_blocks"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int b))
+                {
+                    blocks = (blocks ?? 0) + b;
+                    if (s.Label("engine") is { } be) EngineValues(be)["blocks"] = b;
+                }
                 if (int.TryParse(s.Label("block_size"), NumberStyles.Integer, CultureInfo.InvariantCulture, out int bs)) blockSize = bs;
                 continue;
             }
@@ -162,6 +174,11 @@ public static class VllmMetrics
             found.Add(n);
             sums[n] = sums.GetValueOrDefault(n) + s.Value;
             max[n] = Math.Max(max.GetValueOrDefault(n, double.MinValue), s.Value);
+            if (s.Label("engine") is { } engine && PerEngineNames.Contains(n))
+            {
+                var ev = EngineValues(engine);
+                ev[n] = ev.GetValueOrDefault(n) + s.Value;
+            }
         }
 
         double? Sum(params string[] names)
@@ -189,6 +206,33 @@ public static class VllmMetrics
         var kv = Max("kv_cache_usage_perc", "gpu_cache_usage_perc");
         if (kv is double k && k > 1.0) kv = k / 100.0;   // a server that reports percent instead of a fraction
 
+        List<EngineMetrics>? engines = null;
+        if (perEngine.Count >= 2)
+        {
+            engines = [];
+            foreach (var (label, v) in perEngine)
+            {
+                double? E(params string[] names)
+                {
+                    foreach (var x in names) if (v.TryGetValue(x, out var d)) return d;
+                    return null;
+                }
+                var ekv = E("kv_cache_usage_perc", "gpu_cache_usage_perc");
+                if (ekv is double ek && ek > 1.0) ekv = ek / 100.0;
+                engines.Add(new EngineMetrics
+                {
+                    Engine = label,
+                    Running = E("num_requests_running"),
+                    Waiting = E("num_requests_waiting"),
+                    KvUsage = ekv,
+                    PrefixQueries = E("prefix_cache_queries_total", "prefix_cache_queries"),
+                    PrefixHits = E("prefix_cache_hits_total", "prefix_cache_hits"),
+                    Preemptions = E("num_preemptions_total", "num_preemptions"),
+                    NumGpuBlocks = E("blocks") is double eb ? (int)eb : null,
+                });
+            }
+        }
+
         return new MetricsSnapshot
         {
             At = at,
@@ -212,7 +256,31 @@ public static class VllmMetrics
             NumGpuBlocks = blocks,
             BlockSize = blockSize,
             Found = found,
+            Engines = engines,
         };
+    }
+
+    /// <summary>The series the page reads per engine (normalised names).</summary>
+    static readonly HashSet<string> PerEngineNames = new(StringComparer.Ordinal)
+    {
+        "num_requests_running", "num_requests_waiting", "kv_cache_usage_perc", "gpu_cache_usage_perc",
+        "prefix_cache_queries_total", "prefix_cache_queries", "prefix_cache_hits_total", "prefix_cache_hits",
+        "num_preemptions_total", "num_preemptions",
+    };
+
+    /// <summary>Engine labels in number order ("2" before "10"); labels that aren't numbers after them, by text.</summary>
+    sealed class EngineOrder : IComparer<string>
+    {
+        public static readonly EngineOrder Instance = new();
+
+        public int Compare(string? a, string? b)
+        {
+            bool na = int.TryParse(a, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ia);
+            bool nb = int.TryParse(b, NumberStyles.Integer, CultureInfo.InvariantCulture, out int ib);
+            if (na && nb) return ia.CompareTo(ib);
+            if (na != nb) return na ? -1 : 1;
+            return string.CompareOrdinal(a, b);
+        }
     }
 
     /// <summary>The names the page reads, for the "not reported" hints and the report.</summary>

@@ -20,7 +20,7 @@ welcome: the items marked **good first contribution** need no deep knowledge of 
 | 10 | [AMD, Intel and Apple](#10-amd-intel-and-apple) | P3 | L | The vendor-neutral half of the labs on other GPUs |
 | 11 | [Native Linux and macOS, and releases](#11-native-linux-and-macos-and-releases) | P3 | M | No WSL on Linux; a download instead of a build |
 | 12 | [Learning features](#12-learning-features) | P3 | S–M | Spaced repetition, progress export |
-| 13 | [Observe extras](#13-observe-extras) | P3 | M | Two runs side by side, a replay as a GIF, a router with two replicas |
+| 13 | [Observe extras](#13-observe-extras) | P3 | M | Two runs side by side, a replay as a GIF, a router with two replicas (all three built) |
 | 14 | [Accessibility and polish](#14-accessibility-and-polish) | P3 | M | Keyboard-only use, screen readers, a light theme |
 
 Effort: **S** is hours to a day, **M** a few days, **L** a week or more.
@@ -379,7 +379,16 @@ The order follows demand and testers: whoever has the card and runs the labs mak
   the rectangle that changed, and unchanged pixels inside it transparent. A busy scene costs about 20–40 KB a frame:
   the bundled 16-agent sample at ¼× is about 1.6 MB, a one-agent run at 2× about 200 KB. A video
   export is still to do.
-- A router with two replicas, drawn as two engines, for Lab 7's KV-aware routing.
+- **A router with two replicas (built, in Simulated mode):** **1 replica ▾** next to the card picker puts two
+  engines behind a router, each a full simulated engine with its own batch, KV cache and prefix cache, drawn side by
+  side with each request's route. Round-robin sends requests in turn; KV-aware, like Dynamo's router, sends each to
+  the replica whose cache holds the longest start of its prompt (the less loaded one on a tie), unless that replica
+  holds more than 4 requests beyond the other. Two scenarios differ only in the routing: with 12,000-token caches and
+  16 agents run three times, round-robin gives about 68% prefix hits and splits 14 agents over both replicas;
+  KV-aware gives about 89% and splits none. With the default 20,000-token caches the gap shrinks to 85% against 89%:
+  routing matters when caches are tight. Two narration cards explain the router and the hit rates. Approximations:
+  the router reads each replica's block table instantly (Dynamo learns it from KV events, with a delay), and its
+  load guard isn't Dynamo's cost function.
 
 ## 14. Accessibility and polish
 

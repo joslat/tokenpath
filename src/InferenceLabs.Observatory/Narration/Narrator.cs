@@ -103,6 +103,11 @@ public sealed class Narrator
         _values["wait_reason"] = hub.SimWaitReason ?? double.NaN;
         _values["simulated"] = hub.Server.Source == ObservatoryMode.Simulated ? 1 : 0;
         _values["prefill_now"] = hub.SimPrefilling is bool pf ? (pf ? 1 : 0) : double.NaN;
+        // Two replicas behind a router: each replica's own hit rate so far, from its engine's series.
+        var engines = m?.Engines;
+        _values["replicas"] = hub.Server.Replicas;
+        _values["replica_one_hit"] = engines is { Count: >= 1 } && engines[0].PrefixHitRate is double h1 ? h1 * 100 : double.NaN;
+        _values["replica_two_hit"] = engines is { Count: >= 2 } && engines[1].PrefixHitRate is double h2 ? h2 * 100 : double.NaN;
         // AIPerf beside the server: both over the same seconds, from when Observe found the run.
         var ap = hub.Aiperf;
         var cmp = hub.CompareAiperf();
@@ -126,7 +131,7 @@ public sealed class Narrator
         // How much of a one-user step is reading the weights: above 50, bandwidth sets the pace; below, the fixed cost.
         _values["floor_share"] = _values["floor_ms"] is double fl && double.IsFinite(fl) ? fl / (fl + hub.FixedStepSeconds * 1000) * 100 : double.NaN;
 
-        int agents, done = 0, tool = 0, waiting = 0;
+        int agents, done = 0, tool = 0, waiting = 0, split = 0;
         double qp = 0, dec = 0, tl = 0, batchS = double.NaN;
         lock (hub.Sync)
         {
@@ -134,6 +139,7 @@ public sealed class Narrator
             agents = lanes.Count;
             foreach (var l in lanes)
             {
+                if (System.Numerics.BitOperations.PopCount((uint)l.ReplicasUsed) > 1) split++;
                 switch (l.Status)
                 {
                     case LaneStatus.Done: done++; break;
@@ -156,6 +162,7 @@ public sealed class Narrator
         _values["lanes_done"] = done;
         _values["lanes_tool"] = tool;
         _values["lanes_waiting"] = waiting;
+        _values["split_agents"] = split;
         _values["batch_s"] = batchS;
         _values["queue_pct"] = total > 0 ? qp / total * 100 : double.NaN;
         _values["decode_pct"] = total > 0 ? dec / total * 100 : double.NaN;

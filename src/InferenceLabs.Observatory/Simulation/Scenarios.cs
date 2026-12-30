@@ -26,10 +26,20 @@ public sealed record ObserveScenario
     /// <summary>One request of this many prompt tokens from another client, sent just before the agents (0: none).</summary>
     public int LongPromptTokens { get; init; }
     public int LongPromptOutputTokens { get; init; } = 32;
+    /// <summary>
+    /// The agents run this many times in a row, with the same prompts each time, like agents that come back for another
+    /// turn: what a replica's cache kept from the last run decides the next one's prefix hits.
+    /// </summary>
+    public int Rounds { get; init; } = 1;
+    /// <summary>KV-cache capacity in tokens: each replica's, with two.</summary>
     public int? KvCapacityTokens { get; init; }
     public bool? PrefixCaching { get; init; }
     public int? MaxBatchedTokens { get; init; }
     public int? MaxNumSeqs { get; init; }
+    /// <summary>1, or 2 engines behind a router (null: the page's choice).</summary>
+    public int? Replicas { get; init; }
+    /// <summary>The router's policy, with two replicas (null: the page's choice).</summary>
+    public SimRouting? Routing { get; init; }
 
     /// <summary>The card's spec with this scenario's changes.</summary>
     public SimSpec Apply(SimSpec s) => s with
@@ -49,8 +59,8 @@ public static class ScenarioFile
     static readonly JsonDocumentOptions Options = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
     static readonly HashSet<string> Keys =
     [
-        "id", "title", "setup", "watch", "target", "agents", "otherClient", "burstRequests", "longPromptTokens", "longPromptOutputTokens",
-        "kvCapacityTokens", "prefixCaching", "maxBatchedTokens", "maxNumSeqs",
+        "id", "title", "setup", "watch", "target", "agents", "rounds", "otherClient", "burstRequests", "longPromptTokens", "longPromptOutputTokens",
+        "kvCapacityTokens", "prefixCaching", "maxBatchedTokens", "maxNumSeqs", "replicas", "routing",
     ];
 
     public static IReadOnlyList<ObserveScenario> Load(string path)
@@ -101,6 +111,9 @@ public static class ScenarioFile
                         _ => throw new ScenarioException($"{where}: \"{k}\" must be true or false"),
                     };
                 }
+                SimRouting? routing = !e.TryGetProperty("routing", out var routingEl) ? null
+                    : SimRouter.Parse(routingEl.ValueKind == JsonValueKind.String ? routingEl.GetString() : null)
+                      ?? throw new ScenarioException($"{where}: \"routing\" must be \"round-robin\" or \"kv-aware\"");
                 var s = new ObserveScenario
                 {
                     Id = Str("id"),
@@ -109,6 +122,7 @@ public static class ScenarioFile
                     Watch = Str("watch"),
                     Target = Str("target", required: false) is { Length: > 0 } t ? t : "TourEngine",
                     Agents = Int("agents", 1, 64) ?? 4,
+                    Rounds = Int("rounds", 1, 10) ?? 1,
                     OtherClient = Int("otherClient", 0, 256) ?? 0,
                     BurstRequests = Int("burstRequests", 0, 1024) ?? 0,
                     LongPromptTokens = Int("longPromptTokens", 0, 1_000_000) ?? 0,
@@ -117,8 +131,12 @@ public static class ScenarioFile
                     PrefixCaching = Bool("prefixCaching"),
                     MaxBatchedTokens = Int("maxBatchedTokens", 16, 1_000_000),
                     MaxNumSeqs = Int("maxNumSeqs", 1, 4096),
+                    Replicas = Int("replicas", 1, SimulatedBackend.MaxReplicas),
+                    Routing = routing,
                 };
                 if (!ids.Add(s.Id)) throw new ScenarioException($"{where}: the id is used twice");
+                // A policy picks between replicas: with one there is nothing to route.
+                if (s.Routing is not null && s.Replicas != 2) throw new ScenarioException($"{where}: \"routing\" needs \"replicas\": 2");
                 if (!ObserveRegions.All.Contains(s.Target)) throw new ScenarioException($"{where}: target \"{s.Target}\" is not a region of the page");
                 all.Add(s);
             }
