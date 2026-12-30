@@ -37,7 +37,7 @@ Effort: **S** is hours to a day, **M** a few days, **L** a week or more.
 - Two probes find the card: one picked by hand on the Setup page (when Setup got it wrong) outranks the one Setup
   found. Setup warns when the picked card's memory doesn't match the card it found, since the labs measure the card in
   the PC.
-- Lab 2 takes the bus width and bandwidth from it, and Lab 5 the bus width, unless you've typed your own. The values
+- Labs 2, 11 and 12 take the bandwidth from it, and Labs 2 and 5 the bus width, unless you've typed your own. The values
   card says where each comes from.
 
 - **The lab planner (built):** `ILabPlanner` decides what a lab runs on the card, and the first planner works in memory

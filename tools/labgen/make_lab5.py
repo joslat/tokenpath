@@ -260,7 +260,7 @@ lab = {
                         {"pattern": "(?i)selected profile[^\\n]*?([\\w-]+)$", "kind": "insight", "title": "Profile chosen", "text": "NIM picked a profile that fits: {1}."},
                         {"pattern": "(?i)no compatible profile|not enough|insufficient|requires at least", "kind": "insight", "title": "NIM refused this card", "text": "As predicted for a GeForce with 8 GB. Go on to the vLLM steps below."},
                         {"pattern": "Application startup complete|Uvicorn running", "kind": "success", "title": "The NIM is serving", "text": "OpenAI API on port {{port}}. Skip the two vLLM steps and use this server from station 7 on."},
-                        {"pattern": "Address already in use|port is already allocated", "kind": "error", "title": "Port {{port}} taken", "text": "Stop the other server (a vLLM step from Labs 2 to 4?), then start again."},
+                        {"pattern": "Address already in use|port is already allocated", "kind": "error", "title": "Port {{port}} taken", "text": "Stop the other server (a vLLM step from Labs 2 to 4 or 10 to 12?), then start again."},
                     ],
                 },
             ],

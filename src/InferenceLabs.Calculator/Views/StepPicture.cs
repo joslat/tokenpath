@@ -113,12 +113,14 @@ public class StepPicture : Control
     {
         // The same reserve as the formula: 10% for the runtime, and on a desktop card the share Windows and vLLM keep.
         double kept = 1 - Sizing.UsableMemory + (s.Desktop ? Sizing.DesktopReserveGb * s.W.Tp / s.CopyMemoryGb : 0);
-        double top = 36, bottom = _h - 32, h = bottom - top, w = R - L, reserve = Fraction(kept) * h, weights = Fraction(s.WeightsGb / s.CopyMemoryGb) * h, free = Math.Max(0, h - reserve - weights);
+        double top = 36, bottom = _h - 32, h = bottom - top, w = R - L, reserve = Fraction(kept) * h;
+        // Weights that don't fit beside the reserve fill the rest and say by how much they're over, so the reserve stays visible.
+        double over = s.WeightsGb - s.UsableGb, weights = Math.Min(Fraction(s.WeightsGb / s.CopyMemoryGb) * h, h - reserve), free = Math.Max(0, h - reserve - weights);
         Box(L, top, w, h, Paper);
         Box(L, top, w, reserve, Brush.Parse("#C6D3B4"));
         Text(L + 8, top + reserve / 2 - 9, s.Desktop ? $"10% for the runtime, {N(Sizing.DesktopReserveGb * s.W.Tp)} GB for the desktop" : "10% kept for the runtime");
         Box(L, bottom - weights, w, weights, Memory);
-        if (weights > 22) Text(L + 10, bottom - weights / 2 - 9, $"Weights {N(s.WeightsGb)} GB", Paper);
+        if (weights > 22) Text(L + 10, bottom - weights / 2 - 9, over > 0 ? $"Weights {N(s.WeightsGb)} GB: {N(over)} GB more than fits" : $"Weights {N(s.WeightsGb)} GB", Paper);
         if (s.RequestsThatFit > 0 && free > 4)
         {
             int unit = Scale(s.RequestsThatFit, Math.Max(12, w * free / 130)), n = Math.Max(1, s.RequestsThatFit / unit);

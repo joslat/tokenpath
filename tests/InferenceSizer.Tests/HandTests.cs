@@ -130,6 +130,31 @@ public class HandTests
     }
 
     [AvaloniaFact]
+    public void Changing_the_scenario_mid_recall_starts_the_recall_again()
+    {
+        var (w, view) = Open();
+        var vm = view.ViewModel;
+        vm.SelectedPreset = Presets.All.First(p => p.Name == Presets.Rtx3070);
+        Dispatcher.UIThread.RunJobs();
+        vm.OpenStepCommand.Execute(StepId.Fit);
+        vm.StartRecallCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(8, vm.RecallPool.Count);            // six pieces on a desktop card, and two that don't belong
+        Pick(vm, "memory per copy");
+        Pick(vm, "usable share");
+        Pick(vm, "the desktop's share");
+        // A data-center card: the formula loses the desktop's share, and the recall starts again.
+        vm.SelectedPreset = Presets.All.First(p => p.Name.StartsWith("Chatbot, 70B", StringComparison.Ordinal));   // an H100
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(vm.IsRebuilding);
+        Assert.Equal(7, vm.RecallPool.Count);
+        Assert.DoesNotContain(vm.RecallPool, p => p.Name == "the desktop's share");
+        Assert.Equal(5, vm.Top.Concat(vm.Bottom).Count(p => p.IsSlot));
+        vm.Recall = false;
+        w.Close();
+    }
+
+    [AvaloniaFact]
     public void RecallRebuildsTheFormulaThenTheEstimate()
     {
         var (w, view) = Open();

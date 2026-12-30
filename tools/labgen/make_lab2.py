@@ -58,7 +58,7 @@ def self_serve(model, max_len, extra=""):
             "  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n"
             "  sleep 2\n"
             "done\n"
-            "grep -E 'Model loading took|GPU KV cache size|Maximum concurrency|Graph capturing finished|Enforce eager set' {{run_dir}}/server.log | cut -c1-160 || true\n")
+            "grep -E 'Model loading took|GPU KV cache size|Maximum concurrency|Graph capturing finished|Enforce eager set|Using awq_marlin kernel|Using [A-Za-z0-9]*Marlin[A-Za-z0-9]*Kernel' {{run_dir}}/server.log | cut -c1-160 || true\n")
 
 
 SELF_ANN = {
@@ -288,7 +288,7 @@ lab = {
         },
         {
             "title": "Many users: the throughput–latency curve",
-            "intro": "Batching is why serving is affordable. One pass over the weights now produces a token for every request in the batch, so total [[throughput]] climbs steeply with users while ITL rises much more slowly: each step reads the weights once whatever the batch, and only the KV reads and the maths grow with it. That lasts until something runs out: compute, or KV cache. When the KV cache is full, new requests wait for a free slot, and [[TTFT]] climbs steeply. The same small-model server keeps running.",
+            "intro": "Batching is why serving is affordable. One pass over the weights now produces a token for every request in the batch, so total [[throughput]] climbs steeply with users while ITL rises much more slowly: each step reads the weights once whatever the batch, and only the KV reads, the maths and a little per-request bookkeeping grow with it. That lasts until something runs out: compute, or KV cache. When the KV cache is full, new requests wait for a free slot, and [[TTFT]] climbs steeply. The same small-model server keeps running.",
             "steps": [
                 {
                     "id": "sweep",

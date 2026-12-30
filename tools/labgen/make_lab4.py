@@ -19,7 +19,7 @@ SERVE4_ANN = {**UTIL_ANN,
     "VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS=1": "Count the CUDA graphs' memory inside the budget. vLLM 0.19.1 leaves it out by default; with a draft model on an 8 GB card that overshoots, Windows starts paging GPU memory, and every request stalls.",
     "--max-model-len {{max_len}}": "Longest request: a question plus a 256-token answer fits easily.",
     "--max-num-seqs 16": "At most 16 requests at once, the most this lab sends. Fewer slots, less memory.",
-    "--max-cudagraph-capture-size 64": "Capture CUDA graphs for batches up to 64 tokens. vLLM's default is 16 sequences × (1 + draft tokens) × 2, so 128 with 3 draft tokens on the speculative servers, and their graphs don't fit beside a draft head in 8 GB. The base server, whose default would be 32, gets the same cap of 64; the speculative servers round their sizes to multiples of 4 (1 + draft tokens).",
+    "--max-cudagraph-capture-size 64": "Capture CUDA graphs for batches up to 64 tokens. vLLM's default is 16 sequences × (1 + draft tokens) × 2, so 128 with 3 draft tokens on the speculative servers, and their graphs don't fit beside a draft head in 8 GB. The base server, whose default would be 32, gets the same cap of 64; the speculative servers round their sizes to multiples of 1 + the draft tokens (4 with 3).",
 }
 SPEC_ANN = {
     EAGLE.strip(): "Turn on EAGLE-3: a one-layer draft head ({{draft}}) reads the target's hidden states and proposes {{k}} tokens; the target checks them all in one forward pass.",

@@ -82,8 +82,9 @@
           "TourNavLast"
         ],
         "label": "Labs, by stage",
-        "at": "r",
-        "side": "out"
+        "at": "bl",
+        "side": "out",
+        "dy": 12
       },
       {
         "n": 4,
@@ -148,7 +149,7 @@
       },
       {
         "n": 2,
-        "target": "TourLabCard_lab10",
+        "target": "TourLabCard_next",
         "label": "Your next lab",
         "at": "tr"
       },
@@ -206,7 +207,7 @@
         "n": 1,
         "target": "TourSetupHead",
         "label": "Verdict",
-        "at": "tl"
+        "at": "tr"
       },
       {
         "n": 2,

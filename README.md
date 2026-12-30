@@ -95,8 +95,9 @@ The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more
 
 - Windows 10 or 11 with WSL 2 and Ubuntu 24.04
 - An NVIDIA GPU with 8 GB or more and a current Windows driver. **The labs are tested on an RTX 3070 (8 GB)** with driver 560.94; NIM in Lab 5 needs driver 580 or later and says so before downloading anything.
-  - **On another card:** the labs need its **memory bus width** (Labs 2 and 5) and **memory bandwidth** (Lab 2), which nvidia-smi doesn't report. Setup recognises the card, and Lab 2 takes both values from it and Lab 5 the bus width: 25 GeForce cards from the RTX 3060 to the 5090 are described in `content/gpus/`. For a card that isn't there, type the bus width into Labs 2 and 5 and the bandwidth into Lab 2; the help next to each says where to look. If Setup can't see your card, or found the wrong one, pick yours under *Your GPU* on the Setup page. With no card found, the values are the 3070's: 256 bits and 448 GB/s.
+  - **On another card:** the labs need its **memory bus width** (Labs 2 and 5) and **memory bandwidth** (Labs 2, 11 and 12), which nvidia-smi doesn't report. Setup recognises the card, and the labs take both values from it: 25 GeForce cards from the RTX 3060 to the 5090 are described in `content/gpus/`. For a card that isn't there, type the bus width into Labs 2 and 5 and the bandwidth into Labs 2, 11 and 12; the help next to each says where to look. If Setup can't see your card, or found the wrong one, pick yours under *Your GPU* on the Setup page. With no card found, the values are the 3070's: 256 bits and 448 GB/s.
 - The [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- Git, to get the code (`winget install Git.Git`)
 - Docker Desktop with WSL integration, for Labs 5 and 9
 - A free API key from [build.nvidia.com](https://build.nvidia.com) (Lab 1, and NIM images in Lab 5)
 - A Hugging Face read token (model downloads and tokenizers)

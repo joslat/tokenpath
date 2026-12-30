@@ -12,7 +12,7 @@ The front door: what you'll learn, the route, and where you are on it.
 <img src="img/start-route.png" width="900" alt="Two stages of the route">
 
 1. **A stage:** four stages, in order: Measure · The engine on your GPU · NVIDIA's stack · Scaling out on paper.
-2. **Your next lab:** marked NEXT, with anything it still needs.
+2. **Your next lab:** marked NEXT (CONTINUE HERE once you've started it), with anything it still needs.
 3. **Done:** a ✓, and every step counted.
 
 ## The map

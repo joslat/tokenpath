@@ -729,7 +729,7 @@
               "pattern": "Address already in use|port is already allocated",
               "kind": "error",
               "title": "Port {{port}} taken",
-              "text": "Stop the other server (a vLLM step from Labs 2 to 4?), then start again."
+              "text": "Stop the other server (a vLLM step from Labs 2 to 4 or 10 to 12?), then start again."
             }
           ]
         },

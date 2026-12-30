@@ -26,7 +26,7 @@
     },
     "enforce-eager": {
       "title": "--enforce-eager",
-      "text": "vLLM flag that turns off torch.compile and CUDA graphs: every op launches separately. Useful for debugging, and for measuring how much per-token overhead graphs remove."
+      "text": "vLLM flag that turns off torch.compile and CUDA graphs: every op launches separately. Useful for debugging, and for measuring how much per-token overhead graphs and torch.compile remove together."
     },
     "AWQ": {
       "title": "AWQ: activation-aware weight quantisation",

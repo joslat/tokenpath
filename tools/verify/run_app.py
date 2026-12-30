@@ -79,7 +79,7 @@ for g in groups:
                   f"setsid bash -l -s < {rd}/cmd.sh > {rd}/console.log 2>&1 & SV{n}=$!",
                   f"echo '== {srv} (service)'",
                   f"for i in $(seq 1 300); do grep -qE '{ready}' {rd}/console.log && {{ echo ready; break; }}; kill -0 $SV{n} 2>/dev/null || {{ echo '{srv} ended'; wait $SV{n}; echo \"exit $?\"; tail -6 {rd}/console.log; break; }}; sleep 2; done; sleep 3",
-                  f"grep -aE 'KV cache size|Model loading took' {rd}/console.log | sed 's/^.*\\] //' | cut -c1-120 || true"]
+                  f"grep -aE 'GPU KV cache size|Model loading took' {rd}/console.log | sed 's/^.*\\] //' | cut -c1-120 || true"]
     for b in filter(None, benches.split(",")):
         rd, body = script(b)
         lines += [f"mkdir -p {rd}", f"echo '== {b}'", f"cat > {rd}/cmd.sh <<'XEOF'\n{body}XEOF",

@@ -25,6 +25,17 @@ public class StopAndCompareTests
     [InlineData("80-90", 95, "%", "+5 points outside your range")]
     [InlineData("10 -20", 15, "ms", "inside your range")]              // read as 10 to 20
     [InlineData("-10", -12, "ms", "-20% vs your")]                     // further below a negative prediction: a minus
+    [InlineData("\uFF13", 3, "ms", "measured: 3")]                   // a full-width digit: no comparison, no exception
+    [InlineData("\u0663", 3, "ms", "measured: 3")]                   // an Arabic-Indic digit, likewise
+    [InlineData("80", 79.96, "%", "· 0 points vs your 80%")]             // no "-0"
+    [InlineData("0-5", -1.5, "", "-1.5 outside your range")]           // no unit, no double space
+    [InlineData("-3 -5", -4, "ms", "inside your range")]               // two negative numbers
+    [InlineData("80%-90%", 85, "%", "inside your range")]              // a unit between the numbers
+    [InlineData("2 ms - 4 ms", 3, "ms", "inside your range")]
+    [InlineData("3,5", 3.5, "ms", "· 0% vs your")]                      // a decimal comma
+    [InlineData("1,000-2,000", 1500, "tok/s", "inside your range")]    // commas that group thousands
+    [InlineData("–3", -3, "ms", "· 0% vs your")]                        // an en dash used as a minus
+    [InlineData(".5", 0.5, "s", "· 0% vs your")]
     public void A_prediction_keeps_its_sign_and_a_percentage_is_compared_in_points(string predicted, double measured, string unit, string expected) =>
         Assert.Contains(expected, StepView.Compare(predicted, measured, unit).text);
 

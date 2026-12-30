@@ -46,8 +46,9 @@ BENCH10_ANN = {**BENCH_ANN,
 }
 
 
-# The server's lines this lab's steps copy to the console: the shared three, plus the kernel vLLM picks for the weights.
-KERNEL_GREP = "Model loading took|Available KV cache memory|GPU KV cache size|Maximum concurrency|native support for FP8|Using awq_marlin kernel|(Using|Selected) [A-Za-z0-9]*Marlin[A-Za-z0-9]*Kernel"
+# The server's lines this lab's steps copy to the console: the weights, the KV cache memory and size, the concurrency, the
+# FP8 warning on cards without FP8, and the kernel vLLM picks for the weights.
+KERNEL_GREP = "Model loading took|Available KV cache memory|GPU KV cache size|Maximum concurrency|native support for FP8|Using awq_marlin kernel|(Using|Selected) [A-Za-z0-9]+Kernel for"
 # Lab 12's check step downloads nothing: the shared texts that say it does are replaced.
 OFFLINE_ANN = {"HF_HUB_OFFLINE=1": "Don't contact Hugging Face: the model and its tokenizer are already in your cache, from Lab 2 (step 1 checked) or, for the optional copies, from step 5. Without it, one stalled request to the Hub can hang the start for minutes."}
 
@@ -281,7 +282,7 @@ lab = {
                 variant_step(
                     "fp8ckpt", "FP8 checkpoint: one scale per channel", "{{model_fp8}}",
                     "Red Hat's FP8 copy, made with llm-compressor: one scale per output channel instead of one per matrix, and the same 2.0 GB per token as step 3. On your card vLLM runs it with the same weight-only Marlin kernel. Predict the speed: about step 3's, if the kernel is what made that slow. Its quality tells you whether step 3's result came from the FP8 format or from converting at load time.",
-                    "The warning that your GPU has no native FP8 (vLLM then runs the weights through Marlin), the weights, ITL at one user and at eight, then the quality lines against step 2.",
+                    "On an RTX 30, the warning that your GPU has no native FP8 (vLLM then runs the weights through Marlin); on a newer card, the FP8 kernel it selects. Then the weights, ITL at one user and at eight, and the quality lines against step 2.",
                     "Compare with step 3. Same speed and much better quality: the format works on your card, and the conversion at load time is what failed. Both broken: the kernel is the problem on this card and vLLM version. A perplexity a few percent above BF16's, with most answers the same, is FP8's usual cost.",
                     ann=FP8_ANN, bubbles=[NO_FP8_BUBBLE], optional=True),
                 variant_step(

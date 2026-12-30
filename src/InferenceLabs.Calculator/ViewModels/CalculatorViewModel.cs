@@ -428,7 +428,8 @@ public partial class CalculatorViewModel : ObservableObject
 
     partial void OnSelectedPresetChanged(Preset? value)
     {
-        if (value?.Create(_catalog) is { } w) { _solved.Clear(); ClearGuess(); Change(w); if (RecallActive) NewRecall(); }
+        // A recall starts again on the new scenario: its formula can have other pieces (a desktop card has one more).
+        if (value?.Create(_catalog) is { } w) { _solved.Clear(); ClearGuess(); _placed.Clear(); Change(w); if (RecallActive) NewRecall(); }
         else if (value is not null) Warning = $"\"{value.Name}\" needs a model or GPU that is not in catalog.json.";
         // Clear the box so that the same preset (or another surprise) can be picked again.
         if (value is not null) Avalonia.Threading.Dispatcher.UIThread.Post(() => SelectedPreset = null);
@@ -511,7 +512,7 @@ public partial class CalculatorViewModel : ObservableObject
         {
             if (p.IsOperator) return new PartViewModel(p);
             var i = k++;
-            return i < _placed.Count ? new PartViewModel(chips.First(c => c.Name == _placed[i]))
+            return i < _placed.Count && chips.FirstOrDefault(c => c.Name == _placed[i]) is { } placed ? new PartViewModel(placed)
                 : new PartViewModel(new Part("?", "slot"), Slot: true, CurrentSlot: i == _placed.Count);
         })];
         var top = Row(st.Top(s));

@@ -23,7 +23,7 @@
     {
       "target": "TourSetupGpu",
       "title": "Your GPU",
-      "text": "The card in this PC, as Setup found it, or picked by hand when Setup got it wrong. Lab 2 takes its **memory bus width** and **bandwidth**, Lab 5 its bus width: nvidia-smi reports neither.",
+      "text": "The card in this PC, as Setup found it, or picked by hand when Setup got it wrong. Labs 2, 11 and 12 take its **memory bandwidth**, Labs 2 and 5 its **bus width**: nvidia-smi reports neither.",
       "place": "above"
     }
   ]

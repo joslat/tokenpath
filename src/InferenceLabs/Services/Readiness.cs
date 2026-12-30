@@ -414,11 +414,11 @@ public static class Readiness
         }.Where(x => x != null));
         if (cards.Match(r) is { } g)
             return new("gpu", L, T, Level.Good, summary,
-                $"Recognised as the {g.Name}: {GpuText.Specs(g)}. Lab 2 takes its bus width and bandwidth from here, and Lab 5 its bus width. " +
+                $"Recognised as the {g.Name}: {GpuText.Specs(g)}. Labs 2, 11 and 12 take its bandwidth from here, and Labs 2 and 5 its bus width. " +
                 "Labs 2 to 5 and 10 to 12 serve small models with vLLM (Qwen3 0.6B to 4B), chosen to fit in 8 GB.");
         return new("gpu", L, T, Level.Warn, summary,
             "Not in Tokenpath's card list (content/gpus), so its bus width and bandwidth are unknown. Type the bus width into Labs 2 " +
-            "and 5 and the bandwidth into Lab 2 (each value's help says where to look). Adding your card's file is a welcome contribution.");
+            "and 5 and the bandwidth into Labs 2, 11 and 12 (each value's help says where to look). Adding your card's file is a welcome contribution.");
     }
 
     static string Get(Dictionary<string, string> d, string k) => d.TryGetValue(k, out var v) ? v : "";

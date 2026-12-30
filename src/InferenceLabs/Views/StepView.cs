@@ -399,36 +399,44 @@ public sealed class StepView : Border
     {
         bool whole = Math.Abs(measured - Math.Round(measured)) < 1e-9 && Math.Abs(measured) < 1e7;
         var m = $"measured: {Ui.Fmt(measured, unit, whole ? 0 : -1)}";
-        // A minus counts only at the start of a number ("-2", "−2"); between two numbers it makes a range ("2-4",
-        // "-5 to -1", "-2–3"). A percentage, often a change that can be small or negative, is compared in points.
-        var text = predicted.Replace(",", "").Replace('\u2212', '-');
+        // Only ASCII digits are read, so text double.Parse can't read never matches. A comma before exactly three digits
+        // groups thousands ("1,000"); any other comma between digits is a decimal point ("3,5"). A minus counts at the
+        // start of a number ("-2", "−2", "–2"); between two numbers it makes a range ("2-4", "-5 to -1", "80%-90%").
+        var text = predicted.Replace('\u2212', '-');
+        text = Regex.Replace(text, @"(?<=[0-9]),(?=[0-9]{3}(?![0-9]))", "");
+        text = Regex.Replace(text, @"(?<=[0-9]),(?=[0-9])", ".");
+        text = Regex.Replace(text, @"(^|\s)–(?=[0-9.])", "$1-");
         bool pct = unit == "%";
+        const string Num = @"-?(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)";
         static string P(double x) => x.ToString("0.##", CultureInfo.InvariantCulture);
-        static string Signed(double x) => (x >= 0 ? "+" : "") + P(x);
-        var range = Regex.Match(text, @"(?<![\d.])(-?\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(-?\d+(?:\.\d+)?)");
-        if (range.Success)
+        static double Clean(double x, int digits) => Math.Round(x, digits) + 0.0;   // + 0.0 turns -0 into 0
+        static string Signed(double x) { var r = Clean(x, 2); return (r > 0 ? "+" : "") + P(r); }
+        static string SignedPct(double fraction) { var r = Clean(fraction * 100, 0); return (r > 0 ? "+" : "") + r.ToString("0", CultureInfo.InvariantCulture) + "%"; }
+        static bool Read(string v, out double x) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out x);
+        var range = Regex.Match(text, $@"(?<![0-9.])(?<a>{Num})(?:\s*(?:%|[A-Za-zµ/]+))?(?<pre>\s*)(?<sep>-|–|to)(?<post>\s*)(?<b>{Num})");
+        if (range.Success && Read(range.Groups["a"].Value, out var a) && Read(range.Groups["b"].Value, out var b))
         {
-            double a = double.Parse(range.Groups[1].Value, CultureInfo.InvariantCulture), b = double.Parse(range.Groups[2].Value, CultureInfo.InvariantCulture);
+            // "-3 -5": after a negative first number, a minus with a space before it and none after is the second's sign.
+            if (a < 0 && b > 0 && range.Groups["sep"].Value == "-" && range.Groups["pre"].Length > 0 && range.Groups["post"].Length == 0) b = -b;
             double lo = Math.Min(a, b), hi = Math.Max(a, b);
             if (measured >= lo && measured <= hi) return ($"{m} · inside your range ✓", Skin.GoodText);
             double bound = measured < lo ? lo : hi, gap = measured - bound;
             if (pct) return ($"{m} · {Signed(gap)} points outside your range", Skin.Amb);
-            if (bound == 0) return ($"{m} · {Signed(gap)} {unit} outside your range".TrimEnd(), Skin.Amb);
-            return ($"{m} · {(gap > 0 ? "+" : "")}{gap / Math.Abs(bound) * 100:0}% outside your range", Skin.Amb);
+            if (bound == 0) return ($"{m} · {Signed(gap)}{(unit.Length > 0 ? " " + unit : "")} outside your range", Skin.Amb);
+            return ($"{m} · {SignedPct(gap / Math.Abs(bound))} outside your range", Skin.Amb);
         }
-        var one = Regex.Match(text, @"(?<![\d.])-?\d+(?:\.\d+)?");
-        if (!one.Success) return (m, Skin.Ink);
-        var p = double.Parse(one.Value, CultureInfo.InvariantCulture);
+        var one = Regex.Match(text, $@"(?<![0-9.]){Num}");
+        if (!one.Success || !Read(one.Value, out var p)) return (m, Skin.Ink);
         if (pct)
         {
-            var pts = measured - p;
+            var pts = Clean(measured - p, 1);
             var pb = Math.Abs(pts) <= Math.Max(2, .15 * Math.Abs(p)) ? Skin.GoodText : Math.Abs(pts) <= Math.Max(5, .5 * Math.Abs(p)) ? Skin.Amb : Skin.Serious;
-            return ($"{m} · {Signed(Math.Round(pts, 1))} points vs your {P(p)}%", pb);
+            return ($"{m} · {Signed(pts)} points vs your {P(p)}%", pb);
         }
         if (p == 0) return (m, Skin.Ink);
         var d = (measured - p) / Math.Abs(p);
         var brush = Math.Abs(d) <= 0.15 ? Skin.GoodText : Math.Abs(d) <= 0.5 ? Skin.Amb : Skin.Serious;
-        return ($"{m} · {(d >= 0 ? "+" : "")}{d * 100:0}% vs your {Ui.Fmt(p)}", brush);
+        return ($"{m} · {SignedPct(d)} vs your {Ui.Fmt(p)}", brush);
     }
 
     // ---------------------------------------------------------------- keys step

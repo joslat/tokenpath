@@ -683,8 +683,8 @@ One high in each, and eight mediums, all fixed:
 | R26-T6 | medium | The setup guide still cloned `<this repository>` and didn't mention Git. | The real URL, and Git in its list of needs. |
 | R26-T7 | medium | The Start here tour said "nine labs". | Twelve. |
 
-Lows fixed: every server step copied a stray "In v0.19, CUDA graph memory profiling…" line (the pattern is now `GPU KV cache
-size`); Lab 12 copies "Available KV cache memory" and the "Selected MarlinFP8…" kernel line, and its FP8 checkpoint step
+Lows fixed: the server steps that filter vLLM's log (Lab 2's 4-bit step, Labs 10 to 12) copied a stray "In v0.19, CUDA graph
+memory profiling…" line (the pattern is now `GPU KV cache size`); Lab 12 copies "Available KV cache memory" and the "Selected MarlinFP8…" kernel line, and its FP8 checkpoint step
 points at the FP8 warning; Lab 4's capture chip says the speculative servers round their sizes to multiples of 4; Lab 7's
 port help and Lab 3's pool help; the RTT glossary entry no longer names a country; the quickstart describes Setup's fourth
 mark; Observe's memory bar sizes the model served, with the unrounded weights (3.44 GB for the 1.7B); peaks with
@@ -699,4 +699,33 @@ console in plain ink; two docs callouts cover a line of text.
 
 Checks after the fixes: the content checks pass, the generators reproduce every lab, chipcheck and guidecheck are clean,
 the scrub tests pass (11), and the tests pass: InferenceSizer 71, InferenceLabs 188 (3 skipped without WSL), Observatory
+233 (2 skipped without a live server).
+
+## Round 27: the round 26 fixes
+
+Two fresh reviewers checked round 26's fixes, code and content. No high; three mediums, all fixed, and every low but the
+ones listed at the end:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R27-C1 | medium | Changing the Calculator's scenario in the middle of a recall (RTX 3070 to H100, with the desktop's share already placed) threw inside the preset box and left the old formula's pieces; one more pick then marked the step recalled. | A new scenario starts the recall again, and a placed piece the new formula doesn't have becomes an empty slot. Tested. |
+| R27-C2 | medium | A prediction typed with full-width or Arabic-Indic digits ("３") threw: the pattern matched any Unicode digit, which the parser can't read. | Only ASCII digits are read, and parsing can't throw. Tested. |
+| R27-T1 | medium | Lab 2's 4-bit step had a "Marlin kernels" bubble its grep could never feed. | The step copies vLLM's awq_marlin and Marlin kernel lines; checked against the recorded log. |
+
+Lows fixed: predictions now read decimal commas ("3,5"), ".5", an en dash as a minus, two negative numbers ("-3 -5"), and
+a unit between a range's numbers ("80%-90%", "2 ms - 4 ms"), with no "-0" and no double space; the fit picture keeps the
+reserve visible and says how far the weights are over when they don't fit; the Servers step says PCs on a desktop card;
+Lab 11's (and Lab 10's) start-up lines include "Available KV cache memory", which Lab 11's text quotes; Lab 12 copies the
+FP8 kernel a newer card selects, and its FP8 checkpoint step says what each kind of card shows; Setup, the README, the
+setup guide, the tour and the roadmap say Labs 2, 11 and 12 take the bandwidth; Lab 5's port bubble names Labs 10 to 12;
+Lab 4's chip says multiples of 1 + the draft tokens; the README lists Git; `run_app.py` and the enforce-eager glossary
+entry; Lab 2's throughput sentence counts per-request bookkeeping; the next lab's card has a fixed tour name, so the route
+image marks it whichever lab it is, and its caption mentions CONTINUE HERE; the app map's and Setup's callouts no longer
+cover text.
+
+Left as low: Lab 12's behaviour on RTX 40 and newer cards is read from vLLM's source, not run; "1e3" reads as 1; the
+recall test checks each formula's piece count and own order, not every valid order; and round 26's lows.
+
+Checks after the fixes: the content checks pass, the generators reproduce every lab, chipcheck and guidecheck are clean,
+the scrub tests pass (11), and the tests pass: InferenceSizer 72, InferenceLabs 199 (3 skipped without WSL), Observatory
 233 (2 skipped without a live server).
