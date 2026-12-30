@@ -285,9 +285,12 @@ public sealed class ObservatoryView : UserControl, IDisposable
         Refresh();
         try
         {
-            await Controller.StartReplayAsync(sessionPath, speed);
-            _connected = false;
-            _externalOn = false;
+            // Overtaken by Live or Simulated (or another pick) while the file loaded: what runs now keeps its buttons.
+            if (await Controller.StartReplayAsync(sessionPath, speed))
+            {
+                _connected = false;
+                _externalOn = false;
+            }
             _note = "";
         }
         catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)

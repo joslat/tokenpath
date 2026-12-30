@@ -538,7 +538,7 @@ One medium finding and five lows, all fixed:
 
 | # | Severity | Found | Fixed |
 |---|---|---|---|
-| R19-1 | medium | The stories' headline numbers included the GPU waking up: the recording left it idle for 1.5 s, an idle RTX 3070 drops to 210 MHz, and the long prefill ran while the clocks came back. 807 ms to the agents' first token was 523–548 ms on a busy GPU; "1.58 s instead of 1.45 s" was mostly the same effect. | The recording test runs the agents and one long prompt first, so the recorded one starts on a busy GPU. Both stories were recorded again (528 ms; 263 ms with the cap; 1.17 s against 1.21 s) and their cards rewritten. A test recomputes the cards' numbers from the recordings. |
+| R19-1 | medium | The stories' headline numbers included the GPU waking up: the recording left it idle before the long prompt, an idle RTX 3070 drops its clocks after about 2 s (to 270–405 MHz, 210 MHz in deep idle), and the long prefill ran while they came back. 807 ms to the agents' first token was 523–548 ms on a busy GPU; "1.58 s instead of 1.45 s" was mostly the same effect. | The recording test runs the agents and one long prompt first, so the recorded one starts on a busy GPU. Both stories were recorded again (528 ms; 263 ms with the cap; 1.17 s against 1.21 s) and their cards rewritten. A test recomputes the cards' numbers from the recordings. |
 | R19-2 | low | A story whose card id clashed with a usual card failed only after the page had been torn down. | The story's cards are combined with the usual ones before anything stops; a test covers the clash. |
 | R19-3 | low | One story file that couldn't be read hid every story. | Each file is read on its own; a test locks one. |
 | R19-4 | low | The cap's card said a prompt longer than 1,024 tokens gets at most 1,024 a step. vLLM counts the tokens still to compute after prefix-cache hits: the agents' 2,000-token prompts escape the cap because only a few tokens of each are left. | The card says so. |
@@ -546,3 +546,18 @@ One medium finding and five lows, all fixed:
 | R19-6 | low | Two quick picks in Replay: the slower file to load won. A story beside your own recording narrated it without the menu saying so. | The later pick wins; such a recording is listed as a story. |
 
 Calibration, for later: a 2,200-token chat call spends about 45 ms outside vLLM's engine, where the simulator allows 8 ms.
+
+Round 20 checked the round-19 fixes. It reproduced both stories on the GPU (508–510 ms and 258–270 ms to the agents'
+first token, 1.16 s and 1.21 s for the long prompt's answer), recomputed every card's number, played the blocked card 29
+times from ¼× to 4×, and probed the replay races. No medium or high findings; four lows and a few nits, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R20-1 | low | Pressing Live or Simulated while a long recording loaded left Run agents greyed out: the overtaken replay returned quietly, and the page then acted as if it had started. | StartReplayAsync says whether it started; the page changes its buttons only then. A test overtakes a slow load. |
+| R20-2 | low | The cap's card said the agents' tokens go in the step after the one under way. vLLM schedules a step ahead, so they wait for that one too: about 212 ms in the engine, not 120. | The card says so. |
+| R20-3 | low | CONTRIBUTING gave a slow fresh vLLM as the reason to warm up, not the idle clocks: up to 1.5 s idle cost nothing, 2 s or more cost 180–310 ms. | It says to keep the GPU busy until the recorded run, and how to check. |
+| R20-4 | low | "About 0.8 s by Lab 11's fit" for the 0.6B, though Lab 11's fit is for the 1.7B. | "On its own, 12,000 tokens take about 0.83 s with this model on this card." |
+| R20-5 | nit | "Nothing ahead" for answer calls that went in two at a time; 99.5% printed as 100%; a mistyped flag ignored; the t=0 poll not marked as taken before the recording; a Connect landing between a replay's checks and its go-ahead lost; nothing tied the blocked card's 0.2 s to the run's start. | Each fixed; a test ties the card's time to the recording. |
+
+Left as they are: a bad file picked after a good one cancels the good one (the latest pick is the one wanted), and the
+recordings' first poll window carries the warm-up's last request (no card reads it).

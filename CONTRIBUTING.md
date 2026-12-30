@@ -50,8 +50,11 @@ A story is a recording that Observe replays with its own narration cards: a sess
 `content/observe/recordings/` with a `.story.json` beside it. **Replay ▾** lists it as "Story · title".
 
 1. Record the run: **● Record** in Observe, or a test like `RecordTheLongPromptStory` in
-   `tests/InferenceLabs.Observatory.Tests/RealServerTests.cs` for a run that needs exact timing. Send the server one
-   warm-up run first: a fresh vLLM's first requests are slow.
+   `tests/InferenceLabs.Observatory.Tests/RealServerTests.cs` for a run that needs exact timing. Keep the GPU busy until
+   the recorded run starts: an idle RTX 3070 drops its clocks after about 2 s, and a run that starts from idle measures
+   them coming back up (180–310 ms more to a first token in the long-prompt story). The test sends a warm-up run first
+   and starts recording as it ends; recording by hand usually leaves the GPU idle longer. Check that the recording's
+   first `gpu` event shows the card busy (utilisation near 100%), not idle.
 2. Copy the session to `content/observe/recordings/` with a name that sorts where it should go in the menu
    (`story-3-….jsonl`).
 3. Read its timeline: `python tools/observe/story_timeline.py content/observe/recordings/story-3-….jsonl`. Times are

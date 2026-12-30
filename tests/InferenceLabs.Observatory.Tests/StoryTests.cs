@@ -136,6 +136,24 @@ public class StoryTests
         Assert.NotNull(c.Simulator);
     }
 
+    [Fact]
+    public async Task A_replay_overtaken_while_its_file_loads_says_it_did_not_start()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        // A long session, so it is still loading when Simulated is pressed.
+        var text = new System.Text.StringBuilder(ReplayTests.OneAgentSession.ReplaceLineEndings("\n").TrimEnd()).Append('\n');
+        for (int i = 0; i < 60_000; i++) text.Append("{\"t\":0.3,\"e\":\"gpu_status\",\"text\":\"filler to make the file slow to read\"}\n");
+        string big = ReplayTests.WriteSession(ReplayTests.TempFolder(), text.ToString());
+        using var c = new ObservatoryController(ReplayTests.Sim(ReplayTests.TempFolder()));
+        var replay = c.StartReplayAsync(big, speed: 1, ct);
+        await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
+        Assert.False(await replay);                                   // Simulated was asked for after it: Simulated stays
+        Assert.Null(c.Player);
+        Assert.Equal(ObservatoryMode.Simulated, c.Mode);
+        Assert.True(await c.StartReplayAsync(big, speed: 1, ct));     // on its own it plays
+        Assert.NotNull(c.Player);
+    }
+
     /// <summary>Every bundled story parses against the shipped narration, has a session beside it, and names its card.</summary>
     [Fact]
     public void The_bundled_stories_parse_with_the_shipped_narration()
@@ -193,7 +211,7 @@ public class StoryTests
 
     /// <summary>What a recording shows, for checking the numbers a story's cards quote.</summary>
     sealed record Recorded(double[] PlanTtftMs, double[] AnswerTtftMs, double[] PlanMsPerToken, double[] PlanEndsAfterStart,
-        double RunSeconds, (double Hits, double Lookups) PlanPrefix)
+        double RunSeconds, (double Hits, double Lookups) PlanPrefix, double Start, double FirstPlanToken)
     {
         public static Recorded From(string path)
         {
@@ -237,7 +255,8 @@ public class StoryTests
                         break;
                 }
             }
-            return new([.. plan], [.. answer], [.. perToken], [.. ends], end - start, prefix);
+            double firstPlan = first.Where(f => calls[f.Key].Step == "plan").Select(f => f.Value).DefaultIfEmpty(double.NaN).Min();
+            return new([.. plan], [.. answer], [.. perToken], [.. ends], end - start, prefix, start, firstPlan);
         }
     }
 
@@ -263,6 +282,16 @@ public class StoryTests
         double ttft = plain.PlanTtftMs.Max();
         Assert.Contains($"{N(Math.Round(ttft / plain.AnswerTtftMs.Max()))} to {N(Math.Round(ttft / plain.AnswerTtftMs.Min()))}× later", one);
         Assert.Contains($"{N(plain.PlanPrefix.Hits)} of their {N(plain.PlanPrefix.Lookups)} prompt tokens", one);
+        // "0.2 s in, still no first token": its clock_s is 0.2 s after the run starts, and the card holds for at least
+        // 0.25 s of the recording before the first token, so it shows at any speed.
+        var blocked = SessionStory.For(Path.Combine(folder, "story-1-long-prompt.jsonl"))!.Script.Cues.Single(x => x.Id == "lp-blocked");
+        using (var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "story-1-long-prompt.story.json"))))
+        {
+            string when = doc.RootElement.GetProperty("cues").EnumerateArray().Single(x => x.GetProperty("id").GetString() == "lp-blocked").GetProperty("when").GetString()!;
+            double at = double.Parse(System.Text.RegularExpressions.Regex.Match(when, @"clock_s >= ([\d.]+)").Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture);
+            Assert.StartsWith($"{D(at - plain.Start)} s in", blocked.Title.Source);
+            Assert.True(plain.FirstPlanToken - at >= 0.25, $"the card holds only {plain.FirstPlanToken - at:0.00} s");
+        }
         // Story 2 against story 1.
         Assert.Contains($"It was {N(ttft)} ms without the cap", two);
         Assert.InRange(capped.PlanTtftMs.Max() / ttft, 0.4, 0.6);                                  // "about half"

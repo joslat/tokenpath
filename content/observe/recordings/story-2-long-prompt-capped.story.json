@@ -17,7 +17,7 @@
       "target": "TourSpans",
       "pause": true,
       "title": "First token after {ttft_ms:0} ms",
-      "text": "It was 528 ms without the cap: about half. Each step still carries 1,024 of the long prompt's tokens, and late in a 12,000-token prompt such a step takes about 0.1 s, because each chunk also attends to all the tokens before it. The agents' few tokens wait for the step under way, then go in the next one."
+      "text": "It was 528 ms without the cap: about half. Each step still carries 1,024 of the long prompt's tokens, and late in a 12,000-token prompt such a step takes about 0.1 s, because each chunk also attends to all the tokens before it. vLLM schedules a step ahead, so the agents' few tokens wait for the step under way and the one already scheduled behind it, then go in the one after."
     },
     {
       "id": "cap-decode",

@@ -214,8 +214,8 @@ on with nvidia-smi's number, so vLLM's own error explains what is wrong.
   - The second is the same run with `--long-prefill-token-threshold 1024`: the first token comes after 263 ms, about
     half. Late in the long prompt each step takes about 0.1 s, and the agents' plan calls average 12–19 ms per token
     instead of 7–10, so they end at about the same time. The long prompt's answer takes 1.21 s instead of 1.17 s.
-  - Both are recorded on a busy GPU. An idle RTX 3070 drops its clocks within a second or two, and a first recording
-    that started from idle measured 807 ms and 1.45 s: the clocks coming back up, not the scheduler.
+  - Both are recorded on a busy GPU. An idle RTX 3070 drops its clocks after about 2 s, and a first recording that
+    started from idle measured 807 ms and 1.45 s: the clocks coming back up, not the scheduler.
   - Tests check that every card of every bundled story shows, in order, when its recording plays, and recompute from
     the recordings the numbers the long-prompt cards quote.
   - `tools/observe/story_timeline.py` prints a recording's timeline in the time a card's `clock_s` reads (polls with

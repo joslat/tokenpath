@@ -90,6 +90,7 @@ public sealed class ObservatoryController : IDisposable
     Task? _agentsTask;
     int _generation;
     int _replayPicks, _connects;     // replays and Connects asked for: the later one wins, whichever is ready first
+    readonly object _picks = new();  // a Connect and a replay's go-ahead don't interleave
     bool _paused;
     volatile bool _disposed;
     // Replay and recording.
@@ -300,8 +301,8 @@ public sealed class ObservatoryController : IDisposable
             else throw new ArgumentException(why, nameof(endpoint));
         }
 
-        int gen = Interlocked.Increment(ref _generation);
-        Interlocked.Increment(ref _connects);
+        int gen;
+        lock (_picks) { gen = Interlocked.Increment(ref _generation); _connects++; }
         using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         TryCancel(Interlocked.Exchange(ref _connectCts, cts));     // a newer Connect overtakes an older one
         try { await _switch.WaitAsync(cts.Token).ConfigureAwait(false); }
@@ -629,9 +630,10 @@ public sealed class ObservatoryController : IDisposable
     /// The real sources stop first (agents, server, metrics, nvidia-smi, simulator; a recording in progress is saved),
     /// and the page shows REPLAY until the next Connect. Returns once it plays; <see cref="Player"/>'s Completion and
     /// <see cref="ReplayEnded"/> mark the end, where the page holds the last frame. A file that is not a session throws
-    /// <see cref="InvalidDataException"/> before anything changes.
+    /// <see cref="InvalidDataException"/> before anything changes. Returns false when a Connect or another replay asked
+    /// for while this file loaded took over, so this one didn't start.
     /// </summary>
-    public async Task StartReplayAsync(string sessionPath, double speed = 0.25, CancellationToken ct = default)
+    public async Task<bool> StartReplayAsync(string sessionPath, double speed = 0.25, CancellationToken ct = default)
     {
         ObjectDisposedException.ThrowIf(_disposed, this);
         int pick = Interlocked.Increment(ref _replayPicks), connects = Volatile.Read(ref _connects);
@@ -642,17 +644,21 @@ public sealed class ObservatoryController : IDisposable
         NarrationScript? storyScript = null;
         if (story is not null) lock (_narration) { EnsureScriptLocked(); storyScript = story.ScriptWith(_script); }
         // A replay or a Connect asked for while this file loaded wins, even if it was ready first.
-        if (_disposed || pick != Volatile.Read(ref _replayPicks) || connects != Volatile.Read(ref _connects)) return;
-        int gen = Interlocked.Increment(ref _generation);
+        int gen;
+        lock (_picks)
+        {
+            if (_disposed || pick != Volatile.Read(ref _replayPicks) || connects != _connects) return false;
+            gen = Interlocked.Increment(ref _generation);
+        }
         TryCancel(_connectCts);                  // a Connect still probing gives up and starts nothing
         await _switch.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (Stale(gen)) return;
+            if (Stale(gen)) return false;
             await StopAgentsAsync().ConfigureAwait(false);
             lock (_gate)
             {
-                if (Stale(gen)) return;
+                if (Stale(gen)) return false;
                 SaveRecordingQuietly();
                 TearDown();
                 _scenario = null;
@@ -677,6 +683,7 @@ public sealed class ObservatoryController : IDisposable
         }
         finally { _switch.Release(); }
         EnsureNarrationTimer();
+        return true;
     }
 
     /// <summary>Change a replay's speed while it plays (0.25, 0.5, 1…).</summary>

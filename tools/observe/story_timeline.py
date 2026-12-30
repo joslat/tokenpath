@@ -38,6 +38,8 @@ def timeline(events):
         if kind == "metrics":
             m = e.get("m") or {}
             text = f"vLLM: {m.get('running', 0):.0f} running, {m.get('waiting', 0):.0f} waiting, KV cache {100 * (m.get('kv') or 0):.0f}%"
+            if (m.get("at") or 0) < 0:
+                text += " (the last poll before the recording started)"
             if prev is not None and m.get("prompt") is not None and prev.get("prompt") is not None:
                 dp = m["prompt"] - prev["prompt"]
                 dq = (m.get("pq") or 0) - (prev.get("pq") or 0)
@@ -45,7 +47,9 @@ def timeline(events):
                 if dp:
                     text += f"; +{dp:,.0f} prompt tokens"
                 if dq > 0:
-                    text += f"; prefix cache: {dh:,.0f} of {dq:,.0f} looked up were hits ({100 * dh / dq:.0f}%)"
+                    pct = 100 * dh / dq
+                    text += f"; prefix cache: {dh:,.0f} of {dq:,.0f} looked up were hits ({pct:.0f}%)" if pct in (0, 100) or 1 <= pct <= 99 \
+                        else f"; prefix cache: {dh:,.0f} of {dq:,.0f} looked up were hits ({pct:.1f}%)"
             if m.get("pre"):
                 text += f"; {m['pre']:.0f} preemptions so far"
             prev = m
@@ -100,7 +104,8 @@ def skeleton(header):
 
 def main(argv):
     args = [a for a in argv if not a.startswith("--")]
-    if len(args) != 1:
+    flags = [a for a in argv if a.startswith("--")]
+    if len(args) != 1 or any(f != "--skeleton" for f in flags):
         sys.exit(__doc__)
     path = Path(args[0])
     header, events = load(path)
