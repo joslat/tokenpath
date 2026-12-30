@@ -103,9 +103,10 @@ public sealed partial class ReportView
             if (_ctx.Notebook.Latest(step) is not RunRecord run) continue;
             var by = _ctx.Notebook.Runs.Where(r => servers.Contains(r.StepId) && r.ExitCode == 0 && r.StartedUtc <= run.StartedUtc)
                 .MaxBy(r => r.StartedUtc);
-            string Name(string id) => $"step {_ctx.StepNumber(id)} ({_ctx.Lab.Step(id)?.Title.ToLowerInvariant()})";
-            if (by is null) return $"{Name(step)} ran with no server of this lab ready before it: start {Name(server)}, then run it again";
-            if (by.StepId != server) return $"{Name(step)} ran against {Name(by.StepId)}, not {Name(server)}: start {Name(server)}, then run it again";
+            int n = _ctx.StepNumber(step), v = _ctx.StepNumber(server);
+            string Titled(string id) => $"step {_ctx.StepNumber(id)} ({_ctx.Lab.Step(id)?.Title})";
+            if (by is null) return $"step {n} ran with no server of this lab ready before it: start {Titled(server)}, then run step {n} again";
+            if (by.StepId != server) return $"step {n} ran against {Titled(by.StepId)}, not {Titled(server)}: start step {v}, then run step {n} again";
         }
         return null;
     }

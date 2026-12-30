@@ -154,7 +154,7 @@ public class LabResultTests
         Add("sweep", sweep, 3);
 
         var (view, w) = Show(ctx);
-        Assert.Matches(@"Not yet: step \d+ \(.+\) ran against step \d+ \(.+\), not step \d+ \(.+\): start step \d+ \(.+\), then run it again\.", Texts(view));
+        Assert.Matches(@"Not yet: step \d+ ran against step \d+ \(Try to serve it through the NIM\), not step \d+ \(Serve the model with vLLM\): start step \d+, then run step \d+ again\.", Texts(view));
         Assert.DoesNotContain(view.GetVisualDescendants().OfType<Button>(), b => b.Name == "CardResultSave");
 
         // vLLM started again after NIM, then the sweep: the result is offered.
