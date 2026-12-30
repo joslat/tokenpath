@@ -239,21 +239,31 @@ public sealed class CommandView : StackPanel
             _expText.Text = "Edit freely: {{model}}-style placeholders are filled in from the parameters, {{run_dir}} with this run's folder. Done saves it in your notebook; Reset brings back the lab's command.";
             _expText.Foreground = Skin.Soft;
         }
-        else
-        {
-            _ctx.SetCommand(_s, _editor.Text);
-            _editor.IsVisible = false;
-            _lines.IsVisible = true;
-            _editBtn.Content = "Edit";
-            ShowHint();
-            Rebuild();
-        }
+        else CloseEditor(save: true);
+    }
+
+    void CloseEditor(bool save)
+    {
+        _editing = false;
+        if (save) _ctx.SetCommand(_s, _editor.Text);
+        _editor.IsVisible = false;
+        _lines.IsVisible = true;
+        _editBtn.Content = "Edit";
+        ShowHint();
+        Rebuild();
+    }
+
+    /// <summary>Save an edit that's still open, as Done does. Run calls it, so a run uses what you see.</summary>
+    public void CommitEdit()
+    {
+        if (_editing) CloseEditor(save: true);
     }
 
     void Reset()
     {
+        // Leave the editor without saving what's in it: Reset means the lab's command.
+        if (_editing) CloseEditor(save: false);
         _ctx.SetCommand(_s, null);
-        if (_editing) ToggleEdit();
         Rebuild();
     }
 }

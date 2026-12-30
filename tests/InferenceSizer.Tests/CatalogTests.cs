@@ -45,6 +45,49 @@ public class CatalogTests
     }
 
     [Fact]
+    public void A_mixture_of_experts_reads_the_experts_its_whole_batch_picks()
+    {
+        var moe = M("Qwen3 235B MoE (22B active)");
+        Assert.Equal((128, 8), (moe.Experts, moe.ExpertsPerToken));   // config.json: num_experts, num_experts_per_tok
+        Assert.Equal(213 / (1 - 8 / 128.0), moe.ExpertB, 6);              // 227.2B in the experts, 7.8B shared
+
+        var w = Presets.All.Single(p => p.Name == "Agents on a MoE, 235B").Create(C)!;
+        var s = new Sizing(w);
+        Assert.Equal(22, s.ReadGb, 6);                                    // one user: the active parameters in FP8
+        Assert.Equal(1 - Math.Pow(1 - 8 / 128.0, s.InFlightPerCopy), s.ExpertShareAtPeak, 9);
+        Assert.InRange(s.ExpertShareAtPeak, .9, .95);                     // about 42 tokens a step touch 93% of the experts
+        Assert.Equal(235 - moe.ExpertB + moe.ExpertB * s.ExpertShareAtPeak, s.OperatingReadGb, 6);
+        Assert.InRange(s.OperatingItlMs, 11, 15);                         // about 220 GB a step over 4 × 4.8 TB/s, not 2.9 ms
+
+        // One request in flight reads only the active parameters again.
+        var one = new Sizing(w with { AverageLoad = .01 });
+        Assert.Equal(one.ReadGb, one.OperatingReadGb, 6);
+        // A dense model reads the same at any batch.
+        var dense = new Sizing(Presets.Default(C));
+        Assert.Equal(dense.ReadGb, dense.OperatingReadGb);
+    }
+
+    [Fact]
+    public void With_more_GPUs_than_KV_heads_each_head_is_stored_more_than_once()
+    {
+        var w = new Workload { Model = M("Qwen3 235B MoE (22B active)"), Gpu = C.Gpus.Single(g => g.Name == "H200"), Tp = 8 };
+        var s = new Sizing(w);
+        Assert.Equal(2, s.KvHeadCopies);                                  // 4 KV heads over 8 GPUs: each GPU keeps a whole one
+        Assert.Equal(2 * s.KvBytesPerToken, s.KvBytesPerTokenInCopy);
+        Assert.Equal(1, new Sizing(w with { Tp = 4 }).KvHeadCopies);
+    }
+
+    [Fact]
+    public void A_model_needs_both_expert_counts_or_neither()
+    {
+        static string Cat(string extra) => $$"""{"models":[{"name":"M","totalB":30,"activeB":3,"layers":48,"kvHeads":4,"headDim":128,"hidden":2048{{extra}}}],"gpus":[{"name":"G","memoryGb":80,"bandwidthGbs":3350,"bf16Tflops":989}]}""";
+        Assert.True(Catalog.Parse(Cat(",\"experts\":128,\"expertsPerToken\":8")).Models[0].IsMoe);
+        Assert.False(Catalog.Parse(Cat("")).Models[0].IsMoe);              // no counts: treated as dense, as before
+        Assert.Throws<InvalidDataException>(() => Catalog.Parse(Cat(",\"experts\":128")));
+        Assert.Throws<InvalidDataException>(() => Catalog.Parse(Cat(",\"experts\":8,\"expertsPerToken\":16")));
+    }
+
+    [Fact]
     public void ThePrefixQwen3StillFindsTheMixtureOfExperts() =>
         Assert.Equal("Qwen3 235B MoE (22B active)", C.Models.First(m => m.Name.StartsWith("Qwen3")).Name);
 
@@ -56,10 +99,12 @@ public class CatalogTests
         Assert.Equal((Precision.Bf16, Precision.Bf16), (w.Weights, w.Kv));
         Assert.Equal((512.0, 256.0, 25.0, .5), (w.InputTokens, w.OutputTokens, w.ItlTargetMs, w.TtftTarget));
         var s = new Sizing(w);
-        // 8 GB × 0.9 − 1.2 GB = 6 GB of KV cache, 112 KiB × 768 tokens per request.
-        Assert.Equal(6, s.FreeGb, 6);
-        Assert.Equal(68, s.RequestsThatFit);
-        Assert.Equal((1, 1, 1), (s.Copies, s.Gpus, s.Servers));
+        // A desktop card: 8 GB × 0.9 − 3 GB for the desktop − 1.2 GB = 3 GB of KV cache (Lab 5's server had 2.7 GiB, 2.9 GB),
+        // 112 KiB × 768 tokens per request.
+        Assert.True(s.Desktop);
+        Assert.Equal(3, s.FreeGb, 6);
+        Assert.Equal(34, s.RequestsThatFit);
+        Assert.Equal((1, 1, 1), (s.Copies, s.Gpus, s.Servers));   // one PC, not an 8-GPU server
         Assert.True(s.InFlightPerCopy < s.RequestsThatFit);
         Assert.True(s.OperatingItlMs < w.ItlTargetMs);
     }

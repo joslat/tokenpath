@@ -19,7 +19,7 @@ public static class SimulatedCards
         var list = new List<SimCard>
         {
             new(BaselineId, "RTX 3070 · 8 GB · 448 GB/s (measured in the labs)", new SimSpec(),
-                "The labs' card, with the numbers Lab 2 and Lab 5 measured: 1.05 ms fixed per step, 20,000 KV tokens, 15,000 prefill tokens/s."),
+                "The labs' card, with the numbers Lab 2, Lab 5 and Lab 11 measured: 1.05 ms fixed per step, 20,000 KV tokens, and prefill as Lab 11 fitted it, about 30 µs a token plus attention, which grows with the square of the prompt."),
         };
         if (own is not null && own.Kind == "consumer" && Simulatable(own))
             list.Add(new(own.Id, Label(own), For(own),

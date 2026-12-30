@@ -34,7 +34,7 @@
           "ideas": [
             {
               "title": "A third model size: Qwen3-4B in BF16",
-              "text": "8.0 GB of weights, 2.4 times the 1.7B's: a point further out for the ITL fit, which separates the fixed cost from the bandwidth term better. It fits with room for its KV cache on this card. The report reads the real sizes from vLLM's log.",
+              "text": "8.0 GB of weights, 2.3 times the 1.7B's: a point further out for the ITL fit, which separates the fixed cost from the bandwidth term better. It fits with room for its KV cache on this card. The report reads the real sizes from vLLM's log.",
               "values": { "model_big": "Qwen/Qwen3-4B" }
             }
           ]
@@ -66,7 +66,7 @@
             },
             {
               "title": "A third model size: Qwen3-4B in BF16",
-              "text": "8.0 GB of weights, 2.4 times the 1.7B's: a point further out for the ITL fit.",
+              "text": "8.0 GB of weights, 2.3 times the 1.7B's: a point further out for the ITL fit.",
               "values": { "model_big": "Qwen/Qwen3-4B" }
             }
           ]

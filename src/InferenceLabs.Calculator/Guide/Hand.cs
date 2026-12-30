@@ -53,7 +53,14 @@ public static class Hand
     };
 
     /// <summary>The live value as a finger segment shows it.</summary>
-    public static string Value(StepId id, Sizing s) => id == StepId.Peak ? $"{s.Peak}/s" : Steps.Get(id).Result(s).Text;
+    public static string Value(StepId id, Sizing s) => id == StepId.Peak ? $"{N(s.Peak, 0)}/s" : Steps.Get(id).Result(s).Text;
+
+    /// <summary>
+    /// The recall card for a step on this workload. A desktop card's fit formula has one piece more (the desktop's
+    /// share, subtracted like the weights, so the two go in either order).
+    /// </summary>
+    public static RecallCard RecallFor(StepId id, Sizing s) =>
+        id == StepId.Fit && s.Desktop ? Recall[id] with { Groups = "aabbcc" } : Recall[id];
 
     public static readonly IReadOnlyDictionary<StepId, RecallCard> Recall = new Dictionary<StepId, RecallCard>
     {
@@ -69,7 +76,7 @@ public static class Hand
         [StepId.Peak] = new("abb", [new("a flat 20%", "Small services swing more in proportion: +20% at 64 per second, but +50% at 10."), new("ITL", "Latency comes next, in Little's law.")]),
         [StepId.InFlight] = new("abcc", [new("input tokens", "Their cost is already inside TTFT."), new("TP", "Little's law does not care about hardware.")]),
         [StepId.Copies] = new("ab", [new("req/s per server", "Always ask: per copy or per server? This formula needs per copy."), new("average load", "You would miss your targets in every busy second.")]),
-        [StepId.Servers] = new("aab", [new("req/s one copy holds", "Already used, to get the number of copies."), new("KV heads", "That 8 is a different 8: it belongs to the KV cache.")]),
+        [StepId.Servers] = new("aab", [new("req/s one copy holds", "Already used, to get the number of copies."), new("KV heads", "KV heads belong to the KV cache, not to how GPUs are grouped into servers.")]),
         [StepId.Cost] = new("abbb", [new("peak tokens/s", "Use the speed at the latency target. The maximum looks cheap and makes users wait."), new("servers", "Cost per token does not depend on the size of the fleet.")]),
     };
 
@@ -85,11 +92,11 @@ public static class Hand
                 : $"It does not fit with room for users on TP{w.Tp} {w.Gpu.Name}, so I would change precision, TP or GPU first.")),
             ("Fast", $"Prefill takes about {Seconds(s.PrefillWithAttention)} against a {N(w.TtftTarget)} s TTFT target{(s.PrefillWithAttention > w.TtftTarget ? ", which misses it" : "")}. "
                 + $"The decode floor is {N(s.DecodeFloorMs)} ms against {N(w.ItlTargetMs)} ms ITL{(s.DecodeFloorMs > w.ItlTargetMs ? ", so this setup cannot work" : "")}; "
-                + $"with the KV reads at peak, about {N(s.OperatingItlMs)} ms."),
-            ("Flow", $"{N(w.AverageLoad)} requests a second on average means sizing for {s.Peak} at p95. Each stays about {N(s.StaySeconds, 1)} s, so about {N(s.InFlight, 0)} are in flight."),
+                + $"with the KV reads{(w.Model.IsMoe ? $" and the {N(s.ExpertShareAtPeak * 100, 0)}% of experts a full batch picks" : "")} at peak, about {N(s.OperatingItlMs)} ms."),
+            ("Flow", $"{PerSecond(w.AverageLoad, "request", "requests")} on average means sizing for {N(s.Peak, 0)} at p95. Each stays about {N(s.StaySeconds, 1)} s, so about {N(s.InFlight, 0)} are in flight."),
             ("Fleet", $"A benchmark says one copy holds {N(w.CopyLoad)} req/s at the target. That is {Count(s.Copies, "copy", "copies")}, {Count(s.Gpus, "GPU", "GPUs")}, "
-                + $"{Count(s.Servers, "server", "servers")}, plus one for N+1."),
-            ("Fee", $"At ${N(w.PricePerGpuHour)} per GPU-hour and {N(w.BusyPercent)}% busy, that is about {Money(s.CostPerMillion)} per million output tokens. "
+                + (s.Desktop ? $"{Count(s.Servers, "PC", "PCs")}, plus a spare." : $"{Count(s.Servers, "server", "servers")}, plus one for N+1.")),
+            ("Fee", $"At {Money(w.PricePerGpuHour)} per GPU-hour and {N(w.BusyPercent)}% busy, that is about {Money(s.CostPerMillion)} per million output tokens. "
                 + (w.InputTokens >= 10 * w.OutputTokens ? "Most of the work is reading input, so the first lever is prefix caching." : "The first lever is utilisation.")),
         ];
     }

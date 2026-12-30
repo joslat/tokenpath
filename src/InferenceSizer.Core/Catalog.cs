@@ -5,8 +5,16 @@ namespace InferenceSizer.Core;
 /// <summary>A model as the sizing formulas see it. Parameter counts are in billions.</summary>
 /// <param name="ActiveB">Parameters used per token. Smaller than TotalB for a mixture of experts.</param>
 /// <param name="Heads">Query heads (the config's num_attention_heads). 0: the hidden size is the attention width.</param>
-public record ModelSpec(string Name, double TotalB, double ActiveB, int Layers, int KvHeads, int HeadDim, int Hidden, int Heads = 0)
+/// <param name="Experts">For a mixture of experts: experts per layer (num_experts). 0 for a dense model.</param>
+/// <param name="ExpertsPerToken">Experts each token uses (num_experts_per_tok).</param>
+public record ModelSpec(string Name, double TotalB, double ActiveB, int Layers, int KvHeads, int HeadDim, int Hidden, int Heads = 0,
+    int Experts = 0, int ExpertsPerToken = 0)
 {
+    /// <summary>A mixture of experts the formulas can model: some experts per token, and fewer active parameters than total.</summary>
+    public bool IsMoe => Experts > 0 && ExpertsPerToken > 0 && ExpertsPerToken < Experts && TotalB > ActiveB;
+    /// <summary>Billions of parameters in the experts: Total − Active = experts × (1 − k/E).</summary>
+    public double ExpertB => IsMoe ? (TotalB - ActiveB) / (1 - (double)ExpertsPerToken / Experts) : 0;
+
     /// <summary>
     /// Query heads × head size: the width attention works at. Usually the hidden size, but not always: Qwen3 0.6B has a
     /// hidden size of 1,024 and 16 heads of 128, so its attention is 2,048 wide.
@@ -15,7 +23,13 @@ public record ModelSpec(string Name, double TotalB, double ActiveB, int Layers, 
 }
 
 /// <summary>Spec-sheet numbers. TFLOPS are dense, and 0 means the tensor cores have no such format.</summary>
-public record GpuSpec(string Name, double MemoryGb, double BandwidthGbs, double Bf16Tflops, double Fp8Tflops, double Fp4Tflops);
+/// <param name="Kind">consumer, workstation or datacenter. A consumer card is taken to sit in a desktop PC that also
+/// draws the screen with it.</param>
+public record GpuSpec(string Name, double MemoryGb, double BandwidthGbs, double Bf16Tflops, double Fp8Tflops, double Fp4Tflops,
+    string Kind = "datacenter")
+{
+    public bool Desktop => Kind == "consumer";
+}
 
 public record Precision(string Name, double Bytes)
 {
@@ -40,6 +54,8 @@ public record Catalog(ModelSpec[] Models, GpuSpec[] Gpus)
         foreach (var m in c.Models)
             if (string.IsNullOrWhiteSpace(m.Name) || m.TotalB <= 0 || m.ActiveB <= 0 || m.Layers <= 0 || m.KvHeads <= 0 || m.HeadDim <= 0 || m.Hidden <= 0 || m.Heads < 0)
                 throw new InvalidDataException($"Model '{m.Name}' has a missing or zero value.");
+            else if (m.Experts < 0 || m.ExpertsPerToken < 0 || m.ExpertsPerToken > m.Experts || (m.Experts > 0) != (m.ExpertsPerToken > 0))
+                throw new InvalidDataException($"Model '{m.Name}' needs both experts and expertsPerToken, with no more per token than there are.");
         foreach (var g in c.Gpus)
             if (string.IsNullOrWhiteSpace(g.Name) || g.MemoryGb <= 0 || g.BandwidthGbs <= 0 || g.Bf16Tflops <= 0)
                 throw new InvalidDataException($"GPU '{g.Name}' has a missing or zero value.");

@@ -142,7 +142,7 @@
     },
     "RTT": {
       "title": "RTT: round-trip time",
-      "text": "How long a packet takes to reach the server and come back. A TCP handshake costs one RTT, TLS one more. From Spain to a US endpoint expect roughly 90–160 ms; to a European edge, much less."
+      "text": "How long a packet takes to reach the server and come back. A TCP handshake costs one RTT, TLS one more. Across an ocean expect roughly 90–160 ms; to an edge on your own continent, much less."
     },
     "network floor": {
       "title": "Network floor",

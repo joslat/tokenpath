@@ -10,6 +10,7 @@ From a Windows PC with an NVIDIA GPU to every page of Tokenpath working: about a
   - On another card, Setup recognises it: Lab 2 takes its memory bus width and bandwidth from it, and Lab 5 its bus width. For a card Setup doesn't know, type the bus width into Labs 2 and 5 and the bandwidth into Lab 2 (the defaults are the 3070's: 256 bits, 448 GB/s). If Setup can't see your card, or found the wrong one, pick yours under *Your GPU* on the Setup page.
 - Free disk: about 40 GB on the drive that holds Ubuntu's disk (vLLM, models, the uv cache), plus about 20 GB on C: if you use Docker Desktop for Lab 5's NIM image.
 - An internet connection for the first downloads.
+- Git, to get the code: `winget install Git.Git` in a Windows terminal, or [git-scm.com](https://git-scm.com/download/win).
 
 ## 2. WSL and Ubuntu 24.04
 
@@ -22,10 +23,10 @@ wsl --install -d Ubuntu-24.04
 Restart if it asks, then open Ubuntu from the Start menu and create your Linux user. To check it worked:
 
 ```powershell
-wsl -d Ubuntu-24.04 --exec nvidia-smi
+wsl -d Ubuntu-24.04 -- nvidia-smi
 ```
 
-It should print your GPU. If it says the command isn't found, update the Windows NVIDIA driver and run `wsl --update`.
+It should print your GPU. If it says the command isn't found, update the Windows NVIDIA driver and run `wsl --update`. (Type `--`, not `--exec`: `--` runs the command through Ubuntu's shell, which finds `nvidia-smi`; with `--exec`, WSL starts it directly and says it doesn't exist.)
 
 To use a distribution with another name, set the Windows user variable `INFERENCELABS_WSL_DISTRO` to its name.
 
@@ -65,7 +66,7 @@ Install Docker Desktop, then in Settings, Resources, WSL integration, switch on 
 ## 6. Get the code and start the app
 
 ```powershell
-git clone <this repository> tokenpath
+git clone https://github.com/joslat/tokenpath.git
 cd tokenpath
 .\start-labs.cmd
 ```
@@ -77,12 +78,12 @@ cd tokenpath
 1. The app opens on **Start here**: what you'll learn, the route in four stages, and the lab to do next. It opens on **Setup** instead while something blocks Lab 1.
 2. On **Setup**, press **Check again** (local checks) or **Run all checks, online too** (also tests your keys). Red rows block the labs; each has a button or a command to fix it.
 3. Open **Lab 1**. Its card at the top says how long it takes and what it needs. Its steps 2 and 3 install `uv` (into `~/.local/bin`) and AIPerf (into `~/.venvs/inferencelabs`). You run them: read each command first, the chips explain every part.
-4. Steps 4–8 calibrate AIPerf against a small local mock server; the rest of Lab 1 benchmarks NVIDIA's hosted model. None of it needs the GPU.
+4. Step 4 gives the app your keys. Steps 5–9 calibrate AIPerf against a small local mock server; the rest of Lab 1 benchmarks NVIDIA's hosted model. None of it needs the GPU.
 5. When you open the **Report** tab, it first asks three explain-it-back questions. Answer them, or skip them, and the report opens.
 
 ## 8. Your GPU: vLLM
 
-Labs 2 to 5 and Observe's Live mode serve models on your GPU with vLLM.
+Labs 2 to 5, Labs 10 to 12 and Observe's Live mode serve models on your GPU with vLLM.
 
 1. Install vLLM once: Lab 2's step "Install vLLM in its own venv", or **Install vLLM** on Observe's Road to Live (it runs the same step). It puts vLLM 0.19.1 in `~/.venvs/vllm`: a few minutes, about 11 GB on disk.
 2. Download the models: Lab 2's "Download the weights" step, or **Download** on Observe's Road to Live (Lab 5's check step).

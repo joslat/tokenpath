@@ -260,7 +260,7 @@ public partial class CalculatorViewModel : ObservableObject
         _placed.Clear();
         RecallPool.Clear();
         if (!RecallActive) return;
-        var card = Hand.Recall[Step!.Id];
+        var card = Hand.RecallFor(Step!.Id, Sizing);
         var names = Chips(Step, Sizing).Select(p => p.Name).Concat(card.Distractors.Select(d => d.Name)).ToArray();
         Random.Shared.Shuffle(names);
         foreach (var n in names) RecallPool.Add(new PoolPiece(n));
@@ -275,7 +275,7 @@ public partial class CalculatorViewModel : ObservableObject
     {
         if (piece is null || !IsRebuilding || !piece.Enabled) return;
         var st = Step!;
-        var card = Hand.Recall[st.Id];
+        var card = Hand.RecallFor(st.Id, Sizing);
         var chips = Chips(st, Sizing);
         var at = Array.FindIndex(chips, p => p.Name == piece.Name);
         if (at < 0)
@@ -524,7 +524,7 @@ public partial class CalculatorViewModel : ObservableObject
             [.. f.Steps.Select(id => new HandSegment(id, Hand.Label(id), Hand.Value(id, s), _progress.GetValueOrDefault(id)))])).ToArray();
         var fits = s.RequestsThatFit > 0;
         return new HandState(fingers,
-            fits ? Fmt.Count(s.Servers, "server", "servers") : "Does not fit",
+            fits ? (s.Desktop ? Fmt.Count(s.Servers, "PC", "PCs") : Fmt.Count(s.Servers, "server", "servers")) : "Does not fit",
             fits ? $"{Fmt.Count(s.Copies, "copy", "copies")} × TP{s.W.Tp} = {Fmt.Count(s.Gpus, "GPU", "GPUs")}" : "Not enough memory per copy",
             $"{RememberedCount} of {Hand.Count} remembered");
     }

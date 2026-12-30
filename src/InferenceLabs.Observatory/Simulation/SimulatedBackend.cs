@@ -47,11 +47,28 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
 
     void Drive()
     {
-        while (!_stop)
+        // Windows sleeps in 15.6 ms steps by default, so tokens would reach the agents in bursts: ask for 1 ms while
+        // the simulator runs, and give it back when it stops.
+        bool fine = FineTimer(true);
+        try
         {
-            AdvanceTo(_clock());
-            Thread.Sleep(1);
+            while (!_stop)
+            {
+                AdvanceTo(_clock());
+                Thread.Sleep(1);
+            }
         }
+        finally { if (fine) FineTimer(false); }
+    }
+
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint ms);
+    [System.Runtime.InteropServices.DllImport("winmm.dll")] static extern uint timeEndPeriod(uint ms);
+
+    static bool FineTimer(bool on)
+    {
+        if (!OperatingSystem.IsWindows()) return false;
+        try { return (on ? timeBeginPeriod(1) : timeEndPeriod(1)) == 0; }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return false; }
     }
 
     // ---- external load -------------------------------------------------------------------------

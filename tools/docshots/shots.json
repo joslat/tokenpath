@@ -54,7 +54,7 @@
     "id": "app-map",
     "page": "start",
     "width": 1500,
-    "height": 1180,
+    "height": 1440,
     "out_width": 1200,
     "dim": 0.35,
     "marks": [
@@ -148,8 +148,8 @@
       },
       {
         "n": 2,
-        "target": "TourLabCard_lab5",
-        "label": "Continue here",
+        "target": "TourLabCard_lab10",
+        "label": "Your next lab",
         "at": "tr"
       },
       {
@@ -165,7 +165,7 @@
     "id": "start-map",
     "page": "start",
     "width": 1500,
-    "height": 2900,
+    "height": 3600,
     "crop": {
       "target": "TourStartMap",
       "pad": 24
@@ -197,8 +197,9 @@
   {
     "id": "setup",
     "page": "setup",
+    "checks": "local",
     "width": 1500,
-    "height": 1440,
+    "height": 1800,
     "out_width": 1200,
     "marks": [
       {
@@ -217,6 +218,12 @@
         "n": 3,
         "target": "TourSetupKeys",
         "label": "Your keys",
+        "at": "tr"
+      },
+      {
+        "n": 4,
+        "target": "TourSetupGpu",
+        "label": "Your GPU",
         "at": "tr"
       }
     ],

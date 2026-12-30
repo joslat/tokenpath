@@ -12,7 +12,9 @@ args = sys.argv[1:]
 lab = json.load(open(args.pop(0), encoding="utf-8"))
 out = args.pop(0)
 params = {p["id"]: p["default"] for p in lab["params"]}
-subs = [("~/.venvs/vllm", "/tmp/il-probe"), ("~/.venvs/aic", "/tmp/il-aic")]
+# Test environments in place of the learner's own. A --sub for the same path replaces its default, and is applied first.
+DEFAULT_SUBS = [("~/.venvs/vllm", "/tmp/il-probe"), ("~/.venvs/aic", "/tmp/il-aic")]
+subs = []
 groups = []
 pre = ""
 while args:
@@ -25,6 +27,7 @@ while args:
         k, v = args.pop(0).split("=", 1); subs.append((k, v))
     else:
         groups.append(a)
+subs += [d for d in DEFAULT_SUBS if d[0] not in {k for k, _ in subs}]
 steps = {st["id"]: st for sec in lab["sections"] for st in sec["steps"]}
 TS = "20261226-180000"
 # The repo as WSL sees it, worked out from where this file lives (tools/verify/run_app.py).

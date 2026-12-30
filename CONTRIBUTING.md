@@ -5,7 +5,7 @@ marked **good first contribution** need no deep knowledge of the code.
 
 ## Build and test
 
-You need the .NET 10 SDK and Python 3.12. The labs themselves also need WSL 2 (Ubuntu 24.04) and, for Labs 2–5, an
+You need the .NET 10 SDK and Python 3.12. The labs themselves also need WSL 2 (Ubuntu 24.04) and, for Labs 2–5 and 10–12, an
 NVIDIA GPU, but building and testing the app doesn't.
 
 ```powershell

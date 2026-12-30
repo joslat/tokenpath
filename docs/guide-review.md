@@ -620,3 +620,83 @@ all fixed:
 | R24-1 | low | The check step's `2>/dev/null` chip still said a download follows `\|\|`. | Its own text: hf's error is hidden, and the message after `\|\|` says what to do. |
 | R24-2 | low | "The 4B ran 0.5 ms above the line, the 1.7B 0.2: the extra is unpacking" read a cause into a gap smaller than the run-to-run spread (the same BF16 step took 10.95 ms in one session, 10.16 in the next). | The text says both ran within half a millisecond of the line, less than that spread, and points to Lab 2's run (8.9 ms where the line said 8.0) for unpacking's cost. |
 | R24-3 | nit | 9.95 ms rounded to 9.9 in Lab 12 and 10.0 in Lab 2; the summary sentence lost its full stop with no FP8 run; "room for 12,374 tokens" more precise than its inputs; the closed-link tooltip's reason; the R23-1 row overstating the budget's share; `--port` described as the mock server's and `-u` as AIPerf's `--url` everywhere (it's only ever docker's user or sort's unique); the check messages naming Lab 2's step 3 for any model; recall r1 assuming FP8 broke. | Each fixed. |
+
+## Round 25: the whole repository
+
+Five reviewers, each on a fresh clone, covered the app's code, Observe, the Calculator, Labs 1 to 6, and Labs 7 to 12 with the
+docs, and reproduced each finding before reporting it. Three high and thirteen medium findings, all fixed, with most lows:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R25-C1 | high | The Calculator's mixture-of-experts ITL at peak read only the active parameters: 2.9 ms for the Qwen3 235B preset, where a full batch picks most of the 128 experts and reads about 220 GB a step. | `ModelSpec` has `experts` and `expertsPerToken`; at peak a step reads the shared weights plus the share of experts the batch picks, 1 − (1 − k/E)^batch. The decode step and the hand say so. Tested. |
+| R25-A1 | high | Closing the app with two things running in Ubuntu (a server and the AIPerf dashboard, say) stopped only the first and froze the window about 5 s per item: the blocking stop waited on the UI thread for a gate whose release was queued on that same thread. A vLLM left behind keeps the GPU and port 8000. | One `wsl.exe` signals every process group at once (TERM, up to 4 s, then KILL), outside the gate; the short scripts' awaits no longer come back to the UI thread. A WSL test starts two runners and checks that neither survives. |
+| R25-D1 | high | The quickstart and setup guide checked the GPU with `wsl -d Ubuntu-24.04 --exec nvidia-smi`, which fails ("execvpe(nvidia-smi) failed"). | `wsl -d Ubuntu-24.04 -- nvidia-smi`, checked on the RTX 3070, with a line on the difference. |
+| R25-C2 | medium | The RTX 3070 preset claimed about 52,000 KV tokens; Lab 5's server had 2.7 GiB of cache, about 25,000. | Desktop cards (`"kind": "consumer"`) keep 3 GB per GPU for Windows and vLLM's working memory, and count PCs, not 8-GPU servers. |
+| R25-D2 | medium | Four docs images (the app map, Start here's route and hero, the map) showed 9 labs; Setup's image had no mark for Your GPU. | Re-rendered. The app map and Setup shots are taller so the last lab and the GPU card fit, and Setup's runs its local checks first, so its rows and card are today's. |
+| R25-D3 | medium | The quickstart left out Git and cloned `<this repository>`. | `winget install Git.Git`, and the real clone URL. |
+| R25-D4 | medium | `run_app.py` applied its own test venv before a `--sub` for the same path, so the documented `--sub ~/.venvs/vllm=…` did nothing. | A `--sub` replaces the default for its path. |
+| R25-L1 | medium | Lab 12's texts point at "native support for FP8", awq_marlin and Marlin lines, and Lab 11's at chunking-off's warning, but the console showed only three start-up lines. | Each step copies the lines its bubbles and texts name; checked against the measured server logs. |
+| R25-A2 | medium | Without wsl.exe (WSL not installed), the gate check threw every second once Run was pressed, and Setup's check faulted silently. | A start that fails never counts as running; the console and Setup say how to install WSL. |
+| R25-A3 | medium | With the distribution missing, every step showed an empty console: wsl.exe's own message (UTF-16, on stdout) was held back waiting for the marker, then dropped. | It reaches the console, and Setup reads it for its advice. |
+| R25-A4 | medium | The one-server lock held inside a lab only: Lab 2's server, still running after you leave it, didn't stop Lab 3 starting a second one on port 8000. | A GPU step names the other lab's running step and asks to stop it there first. |
+| R25-A5 | medium | Reset while editing saved the edit again; Run with the editor open ran the old command. | Reset leaves the editor without saving; Run saves an open edit first. Tested. |
+| R25-O1 | medium | Observe's narration, Now: line and GPU hover always quoted Qwen3-0.6B's 1.2 GB, even serving Lab 2's 1.7B (3.4 GB, a 7.7 ms floor, not 2.7). | Live and replays size the model served, from content/models.json; for a model it doesn't list, no cue claims a floor. Tested. |
+| R25-L2 | medium | Lab 2 put the whole eager gap down to CUDA graphs; `--enforce-eager` also turns off torch.compile (its log says so). | Step, prediction, tile and summary say both. |
+| R25-L3 | medium | Lab 3's hit-rate hint (fits ÷ 16 × 91%, "a little lower") predicted about twice what both test runs measured, and recall r2 claimed a complete mechanism. | The hint gives the measured ratio; the explain and r2 call the estimate a ceiling, without claiming why. |
+| R25-L4 | medium | Lab 1's venv step failed when run again ("A virtual environment already exists"). | `--allow-existing`, with its chip. |
+
+Lows fixed: KV heads stored twice when TP is more than the KV heads; FP8 and FP4 rates for H100, H200, L40S and B200;
+"0.03 PFLOP/s" below 1 PFLOP/s; plurals, separators and cents in the Calculator; "2.4 times" in the plans; the GiB note;
+the doubled "(8 GB) (8 GB)"; Lab 12's shared texts that said its check step downloads; Lab 12's needs (Lab 2's download
+steps); the 4B's prefill ratio (2.6, not 2.3); FP8 KV compared per GiB; Labs 10 to 12 listed with the GPU labs everywhere;
+Lab 1's step numbers in the setup guide; the README's tests list; the content checker's docstring; CI's paths include the
+solution file; the docs site recorded as live, and its `site_url`; a stopped run restored as stopped, not failed; a report
+note with line breaks; negative and percentage predictions; the WSL message on hosted steps; folders with spaces; Stop no
+longer waits behind Setup's checks; Lab 4's capture-size chip, its 10 ms and its tree-drafting line; Lab 3's pool help;
+Lab 5's smoke watch and its sample sweep (now the test run's numbers); Lab 2's capacity tile says when TTFT is the tighter
+limit; Lab 6's version line; Lab 1's RTT hint no longer names a country; the simulator's 15 ms sleeps on Windows; the
+simulated GPU timer writing into Live; the 3070's prefill tooltip; the run profile's doc; Observe's request cue without a
+fixed port; and the nits (line counts, "eight times over", the H100 sentence, Lab 7's parameter label, "5-minute").
+
+Left as low: the console log is saved from the view, which keeps its last 4,000 lines; Observe's hub seal is checked
+outside its lock (a microsecond window); idle pages keep their one-second timers.
+
+Checks after the fixes: the content checks pass, the generators reproduce every lab, chipcheck and guidecheck are clean,
+the scrub tests pass (11), and the tests pass: InferenceSizer 70, InferenceLabs 180 (3 skipped without WSL; the WSL stop
+test passes with `TOKENPATH_WSL_TESTS=1`), Observatory 233 (2 skipped without a live server).
+
+## Round 26: the round 25 fixes
+
+Two reviewers, each on a fresh clone, checked round 25's fixes: one the code and tests, one the labs, content and docs.
+One high in each, and eight mediums, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R26-C1 | high | On the RTX 3070 preset, recalling "Requests that fit" threw on its sixth piece: the desktop formula has a piece more (the desktop's share), and the recall card still had five group letters. | The card follows the workload (`Hand.RecallFor`). A new test recalls every formula, in order, for every preset. |
+| R26-T1 | high | The round 25 log named the very word it said the repository never uses. | The sentence is gone. |
+| R26-C2 | medium | Predictions with negative ranges or percentages: "-2 to 3" against -4 said "+100% outside", "0-5" against -1.5 said "-∞%", "-5 to -1" wasn't read as a range, "80-90" % against 95 said "+6%", and a negative single prediction flipped sign. | Ranges are read with a minus on either number; percentages are compared in points; other gaps are divided by the bound's size, or given in units when the bound is 0. Eight new cases in the test. |
+| R26-C3 | medium | On a desktop card the Calculator's pictures still drew a 10% reserve (about 6 GB of KV room beside the formula's 3.0 GB) and 8-GPU servers, and the palm said "1 server". | The fit picture draws the desktop's share too; the servers picture draws one PC per copy; the palm says PCs. The servers step's analogy and its "different 8" distractor no longer assume 8 GPUs. |
+| R26-T2 | medium | The re-rendered map stopped after the engine row. | The shot is taller; the image reaches "Beyond one GPU". |
+| R26-T3 | medium | Start here's route image marked Lab 5 "Continue here" while the app's NEXT badge was on Lab 10. | Mark 2 is on Lab 10, labelled "Your next lab", and the caption says NEXT. |
+| R26-T4 | medium | Lab 2's eager step said none of the kernels are fused; vLLM's own fused kernels still run. | It says torch.compile's fusions give way to vLLM's hand-written kernels. |
+| R26-T5 | medium | Lab 2's eager step quoted "Enforce eager set…", a line its console never showed (the pattern was `enforce`, lower case). | The step copies `Enforce eager set`; checked against the recorded log. |
+| R26-T6 | medium | The setup guide still cloned `<this repository>` and didn't mention Git. | The real URL, and Git in its list of needs. |
+| R26-T7 | medium | The Start here tour said "nine labs". | Twelve. |
+
+Lows fixed: every server step copied a stray "In v0.19, CUDA graph memory profiling…" line (the pattern is now `GPU KV cache
+size`); Lab 12 copies "Available KV cache memory" and the "Selected MarlinFP8…" kernel line, and its FP8 checkpoint step
+points at the FP8 warning; Lab 4's capture chip says the speculative servers round their sizes to multiples of 4; Lab 7's
+port help and Lab 3's pool help; the RTT glossary entry no longer names a country; the quickstart describes Setup's fourth
+mark; Observe's memory bar sizes the model served, with the unrounded weights (3.44 GB for the 1.7B); peaks with
+thousands separators; a report cell with a lone carriage return; the period after the WSL install command; Lab 2's
+throughput sentence; Setup's shot without the empty band.
+
+Left as low: a run stopped by closing the app before its process group is known (its first fraction of a second) leaves
+its Linux processes running; Setup's checks pass their failure text through static fields, so two at once could swap it;
+a model quantized at load (Lab 12's FP8 step) is sized in Observe as BF16; the WSL stop test runs off the UI thread and the
+Reset/Run test calls the commit itself, so neither drives the exact path; a missing distribution's message reaches the
+console in plain ink; two docs callouts cover a line of text.
+
+Checks after the fixes: the content checks pass, the generators reproduce every lab, chipcheck and guidecheck are clean,
+the scrub tests pass (11), and the tests pass: InferenceSizer 71, InferenceLabs 188 (3 skipped without WSL), Observatory
+233 (2 skipped without a live server).

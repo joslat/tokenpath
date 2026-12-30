@@ -339,6 +339,9 @@ public sealed class AiperfDashboard
         if (State is DashboardState.Starting or DashboardState.Running) Set(DashboardState.Off);
     }
 
+    /// <summary>The runner of the dashboard's server, while there is one.</summary>
+    public WslRunner? Runner => _runner;
+
     /// <summary>For app shutdown.</summary>
     public void StopBlocking()
     {

@@ -85,7 +85,7 @@ public class HandTests
         var vm = view.ViewModel;
         vm.SelectedPreset = Presets.All.First(p => p.Name == Presets.Rtx3070);
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal("1 server", vm.HandState.PalmBig);
+        Assert.Equal("1 PC", vm.HandState.PalmBig);                 // a desktop card: PCs, not 8-GPU servers
         Assert.Equal("1 copy × TP1 = 1 GPU", vm.HandState.PalmSmall);
         Shoot(w, "hand-rtx3070");
         vm.OpenStepCommand.Execute(StepId.Fit);
@@ -99,6 +99,34 @@ public class HandTests
         Assert.Equal("Does not fit", vm.HandState.PalmBig);
         vm.HomeCommand.Execute(null);
         Shoot(w, "hand-does-not-fit");
+    }
+
+    [AvaloniaFact]
+    public void Every_formula_can_be_recalled_in_order_for_every_preset()
+    {
+        var (w, view) = Open();
+        var vm = view.ViewModel;
+        foreach (var preset in Presets.All)
+        {
+            vm.SelectedPreset = preset;
+            Dispatcher.UIThread.RunJobs();
+            if (vm.HandState.PalmBig == "Does not fit") continue;
+            foreach (var id in Hand.Recall.Keys)
+            {
+                vm.Recall = false;
+                vm.OpenStepCommand.Execute(id);
+                vm.StartRecallCommand.Execute(null);
+                Dispatcher.UIThread.RunJobs();
+                var st = Steps.Get(id);
+                var chips = st.Top(vm.Sizing).Concat(st.Bottom(vm.Sizing)).Where(p => !p.IsOperator).Select(p => p.Name).ToList();
+                // One group letter per piece: a desktop card's fit formula has a piece more (the desktop's share).
+                Assert.True(Hand.RecallFor(id, vm.Sizing).Groups.Length == chips.Count, $"{preset.Name}, {id}: {chips.Count} pieces");
+                foreach (var name in chips) Pick(vm, name);   // the formula's own order is always right
+                Assert.True(vm.RecallStage == 1, $"{preset.Name}, {id}: {vm.GuessFeedback}");
+            }
+        }
+        vm.Recall = false;
+        w.Close();
     }
 
     [AvaloniaFact]

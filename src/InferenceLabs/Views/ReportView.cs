@@ -439,7 +439,8 @@ public sealed partial class ReportView : ScrollViewer
         _md.AppendLine($"## {title}").AppendLine();
         _md.AppendLine("| " + string.Join(" | ", head) + " |");
         _md.AppendLine("|" + string.Concat(head.Select(_ => " --- |")));
-        foreach (var r in rows) _md.AppendLine("| " + string.Join(" | ", r.Select(c => c.Replace("|", "\\|"))) + " |");
+        // A cell is one line of the table: a note you typed with Return in it would break the row.
+        foreach (var r in rows) _md.AppendLine("| " + string.Join(" | ", r.Select(c => Regex.Replace(c.Replace("|", "\\|"), @"\r\n?|\n", "<br>"))) + " |");
         _md.AppendLine();
     }
 

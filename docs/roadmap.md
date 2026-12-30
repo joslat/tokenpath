@@ -168,8 +168,9 @@ numbers into Observe, next to the server's and the GPU's. In stages, the first t
 roadmap into a site with search and a sidebar (MkDocs Material, `mkdocs build --strict` passes). The review logs are
 built but stay out of the sidebar. `.github/workflows/docs.yml` publishes it to GitHub Pages when started by hand.
 
-**Still to do:** turn Pages on (Settings → Pages → Source: GitHub Actions) and run the workflow. MkDocs Material reaches
-end of life in May 2027; its successor, Zensical, reads the same `mkdocs.yml`.
+**Done:** Pages is on and the site is live at [azuresamurai.blog/tokenpath](https://azuresamurai.blog/tokenpath/); run the
+workflow by hand to publish a change. MkDocs Material reaches end of life in May 2027; its successor, Zensical, reads the same
+`mkdocs.yml`.
 
 ## 5. Review leftovers
 
@@ -180,7 +181,7 @@ Setup rows in a narrow window, Home and End, and `--observe replay:0`. See
 Also done: **vLLM could refuse to start while Windows' display was idle** (medium). The labs sized vLLM's memory from
 `nvidia-smi`'s free memory alone. In WSL, with the display asleep, `nvidia-smi` reported 7,737 MiB free while CUDA saw
 about 7,100, so vLLM asked for more than it could get and stopped ("Free memory on device … is less than desired GPU
-memory utilization"). Every step that starts vLLM (in Labs 2–5 and 10, and Observe's local server, which runs Lab 5's)
+memory utilization"). Every step that starts vLLM (in Labs 2–5 and 10–12, and Observe's local server, which runs Lab 5's)
 now also asks CUDA through PyTorch (`torch.cuda.mem_get_info`, what vLLM's own check reads), prints both readings and
 sizes the budget from the smaller. It adds about 2 s to each start. Part of the gap is the question itself: asking opens
 a CUDA context of about 150 MiB, as vLLM's check does too. When CUDA can't be read at all, the step says so and goes

@@ -73,6 +73,42 @@ public class NarrationTests
         }, TestContext.Current.CancellationToken);
     }
 
+    [Fact]
+    public void The_decode_floor_follows_the_served_model_and_says_nothing_of_one_it_cant_size()
+    {
+        var script = NarrationScript.Load(Path.Combine(ContentFolder(), "narration.json"));
+        var floorCues = script.Cues.Where(c => c.Id is "memory" or "overhead" or "alone").ToList();
+        Assert.Equal(3, floorCues.Count);
+        foreach (var cue in floorCues)
+        {
+            Assert.Contains("floor_ms > 0", cue.When.Source);                // a cue about the floor needs one
+            Assert.DoesNotContain("0.6B", cue.Text.Source);                  // the served model's size, not the 0.6B's
+            Assert.DoesNotContain("1.2 GB", cue.Text.Source);
+        }
+        Assert.DoesNotContain(":8000", script.Cues.Single(c => c.Id == "request").Text.Source);
+
+        // Lab 2's 1.7B, sized from the labs' list: 3.44 GB at 448 GB/s.
+        var hub = new ObservatoryHub { WeightsBytes = 3.44e9, ServingBandwidth = 448e9 };
+        var narrator = new Narrator(script);
+        narrator.Reset(hub);
+        narrator.Evaluate(hub);
+        Assert.Equal(3.44, narrator.Values["weights_gb"], 6);
+        Assert.Equal(7.68, narrator.Values["floor_ms"], 2);
+        var alone = floorCues.Single(c => c.Id == "alone");
+        var v = narrator.Values.ToDictionary(x => x.Key, x => x.Value);
+        v["agents"] = 1; v["running"] = 1; v["itl_ms"] = 10;
+        Assert.True(alone.When.Evaluate(v, new HashSet<string>()));
+        Assert.Contains("3.4 GB at 448 GB/s is 7.68 ms", alone.Text.Fill(v));
+
+        // A model Observe can't size: no floor, so no cue claims one.
+        hub.WeightsBytes = double.NaN;
+        narrator.Evaluate(hub);
+        Assert.True(double.IsNaN(narrator.Values["floor_ms"]));
+        v = narrator.Values.ToDictionary(x => x.Key, x => x.Value);
+        v["agents"] = 1; v["running"] = 1; v["itl_ms"] = 10; v["tokps"] = 100;
+        Assert.All(floorCues, c => Assert.False(c.When.Evaluate(v, new HashSet<string>()), c.Id));
+    }
+
     [Theory]
     [InlineData("waiting > 0", true)]
     [InlineData("waiting >= 3 && running == 8", true)]

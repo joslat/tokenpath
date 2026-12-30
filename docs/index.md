@@ -29,8 +29,8 @@
 
 [Quickstart](quickstart.md) · [Tour of the app](tour/README.md) · [Full setup guide](getting-started.md) · [Roadmap](roadmap.md)
 
-Labs 2–5 run on one consumer NVIDIA GPU with 8 GB or more; Lab 1 uses NVIDIA's free hosted endpoint; Labs 6–9 need
-no GPU.
+Labs 2–5 and 10–12 run on one consumer NVIDIA GPU with 8 GB or more; Lab 1 uses NVIDIA's free hosted endpoint; Labs 6–9
+need no GPU.
 
 !!! note "Independent project"
     Tokenpath is an independent learning project. It is not affiliated with, sponsored or endorsed by NVIDIA. NVIDIA,

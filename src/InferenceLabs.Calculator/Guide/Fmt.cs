@@ -18,6 +18,10 @@ public static class Fmt
         var d = digits ?? (Math.Abs(v) < 10 ? 2 : Math.Abs(v) < 100 ? 1 : 0);
         return Math.Round(v, d, MidpointRounding.AwayFromZero).ToString("#,0." + new string('#', d), Culture);
     }
+    /// <summary>GB that can be small: up to four decimals below 0.1 GB, so a request's notes never read "0 GB".</summary>
+    public static string Gb(double v) => Math.Abs(v) >= .1 || v == 0 ? N(v) : v.ToString("0.0###", Culture);
+    /// <summary>A rate per second with its noun: "1 request a second", "4.5 requests a second".</summary>
+    public static string PerSecond(double v, string one, string many) => $"{N(v)} {(N(v) == "1" ? one : many)} a second";
     public static string Bytes(double v) => v >= 1048576 ? N(v / 1048576) + " MiB" : N(v / 1024, 1) + " KiB";
     public static string Seconds(double v) => v < .0995 ? N(v * 1000) + " ms" : N(v) + " s";
     public static string Money(double v) => "$" + v.ToString("#,0.00", Culture);

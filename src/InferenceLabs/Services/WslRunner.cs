@@ -22,7 +22,8 @@ public sealed class WslRunner
     public WslRunner(string distro) => _distro = distro;
 
     public int? Pgid { get; private set; }
-    public bool IsRunning => _p is { HasExited: false };
+    /// <summary>Set only once wsl.exe has started, so a start that failed never reads as running.</summary>
+    public bool IsRunning { get { try { return _p is { HasExited: false }; } catch (InvalidOperationException) { return false; } } }
     public bool StopRequested { get; private set; }
 
     /// <summary>A chunk of text and whether it came from stderr. Raised on a background thread.</summary>
@@ -31,15 +32,22 @@ public sealed class WslRunner
     public async Task<int> RunAsync(string script)
     {
         var psi = NewPsi("--exec", "setsid", "-w", "bash", "-l", "-s");
-        _p = new Process { StartInfo = psi };
-        _p.Start();
-        var pumpOut = Pump(_p.StandardOutput, isErr: false);
-        var pumpErr = Pump(_p.StandardError, isErr: true);
-        await _p.StandardInput.WriteAsync(script.Replace("\r\n", "\n"));
-        _p.StandardInput.Close();
-        await _p.WaitForExitAsync();
+        var p = new Process { StartInfo = psi };
+        try { p.Start(); }
+        catch (System.ComponentModel.Win32Exception)
+        {
+            p.Dispose();
+            Output?.Invoke(NoWsl + "\n", true);
+            return -1;
+        }
+        _p = p;
+        var pumpOut = Pump(p.StandardOutput, isErr: false);
+        var pumpErr = Pump(p.StandardError, isErr: true);
+        await p.StandardInput.WriteAsync(script.Replace("\r\n", "\n"));
+        p.StandardInput.Close();
+        await p.WaitForExitAsync();
         await Task.WhenAll(pumpOut, pumpErr);
-        return _p.ExitCode;
+        return p.ExitCode;
     }
 
     ProcessStartInfo NewPsi(params string[] args)
@@ -90,7 +98,12 @@ public sealed class WslRunner
             }
             if (s.Length > 0) Output?.Invoke(s, isErr);
         }
+        // No marker: the script never started, and what came is wsl.exe's own message (in UTF-16, so drop the NULs).
+        if (!markerSeen && pending.Length > 0) Output?.Invoke(pending.ToString().Replace("\0", ""), isErr);
     }
+
+    /// <summary>What the console and Setup say when Windows has no wsl.exe.</summary>
+    public const string NoWsl = "wsl.exe isn't available on this PC. Install WSL and Ubuntu 24.04 in a Windows terminal: wsl --install -d Ubuntu-24.04";
 
     /// <summary>Ctrl-C first (AIPerf shuts down cleanly on SIGINT), then TERM, then KILL.</summary>
     public async Task StopAsync()
@@ -101,24 +114,63 @@ public sealed class WslRunner
         {
             foreach (var (sig, waitMs) in new[] { ("INT", 5000), ("TERM", 2500), ("KILL", 1500) })
             {
-                await Quick($"kill -{sig} -- -{pg} 2>/dev/null || true");
-                if (await WaitExit(waitMs)) return;
+                await Signal(_distro, $"kill -{sig} -- -{pg} 2>/dev/null || true", 8000).ConfigureAwait(false);
+                if (await WaitExit(waitMs).ConfigureAwait(false)) return;
             }
         }
         try { _p.Kill(entireProcessTree: true); } catch { }
     }
 
     /// <summary>For app shutdown: best effort, bounded time.</summary>
-    public void StopBlocking()
+    public void StopBlocking() => StopAllBlocking([this]);
+
+    /// <summary>
+    /// For app shutdown: stops every runner given, with one wsl.exe per distro. TERM to each process group, up to 4 s
+    /// for them to go, then KILL to what's left, so no server keeps the GPU or its port after the window closes.
+    /// Synchronous and outside the gate: it runs on the UI thread as the window closes, where an await would never come back.
+    /// Killing wsl.exe alone isn't enough: that ends the Windows side, while the Linux processes run on.
+    /// </summary>
+    public static void StopAllBlocking(IEnumerable<WslRunner?> runners)
     {
-        StopRequested = true;
-        if (_p == null || _p.HasExited) return;
-        if (Pgid is int pg)
+        var live = runners.OfType<WslRunner>().Distinct().Where(r => r.IsRunning).ToList();
+        foreach (var r in live) r.StopRequested = true;
+        foreach (var byDistro in live.Where(r => r.Pgid != null).GroupBy(r => r._distro))
         {
-            try { Quick($"kill -TERM -- -{pg} 2>/dev/null || true").Wait(3000); } catch { }
-            try { _p.WaitForExit(2000); } catch { }
+            var groups = string.Join(" ", byDistro.Select(r => r.Pgid!.Value).Distinct());
+            var script = $"G='{groups}'; for g in $G; do kill -TERM -- -$g 2>/dev/null; done; "
+                + "for i in $(seq 20); do a=0; for g in $G; do kill -0 -- -$g 2>/dev/null && a=1; done; [ $a = 0 ] && exit 0; sleep 0.2; done; "
+                + "for g in $G; do kill -KILL -- -$g 2>/dev/null; done; exit 0";
+            try
+            {
+                using var p = new Process { StartInfo = KillPsi(byDistro.Key, script) };
+                p.Start();
+                if (!p.WaitForExit(7000)) try { p.Kill(true); } catch { }
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
+            foreach (var r in byDistro) try { r._p!.WaitForExit(1000); } catch (InvalidOperationException) { }
         }
-        try { if (!_p.HasExited) _p.Kill(entireProcessTree: true); } catch { }
+        foreach (var r in live) try { if (!r._p!.HasExited) r._p.Kill(entireProcessTree: true); } catch { }
+    }
+
+    /// <summary>A wsl.exe that runs one short line of bash: no keys, no output kept.</summary>
+    static ProcessStartInfo KillPsi(string distro, string bash)
+    {
+        var psi = new ProcessStartInfo("wsl.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+        foreach (var a in new[] { "-d", distro, "--exec", "bash", "-c", bash }) psi.ArgumentList.Add(a);
+        return psi;
+    }
+
+    /// <summary>Send a signal now, not behind Setup's checks in the gate: Stop must not wait a minute and a half.</summary>
+    static async Task Signal(string distro, string bash, int timeoutMs)
+    {
+        try
+        {
+            using var p = new Process { StartInfo = KillPsi(distro, bash) };
+            p.Start();
+            var exit = p.WaitForExitAsync();
+            if (await Task.WhenAny(exit, Task.Delay(timeoutMs)).ConfigureAwait(false) != exit) try { p.Kill(true); } catch { }
+        }
+        catch (Exception ex) when (ex is System.ComponentModel.Win32Exception or InvalidOperationException) { }
     }
 
     async Task<bool> WaitExit(int ms)
@@ -126,8 +178,6 @@ public sealed class WslRunner
         var t = _p!.WaitForExitAsync();
         return await Task.WhenAny(t, Task.Delay(ms)) == t;
     }
-
-    Task Quick(string bash) => Capture(_distro, bash, 8000);
 
     // Short scripts run one at a time: several wsl.exe starting together while Ubuntu boots is slow, and on
     // this kind of machine it has also coincided with WSL's service failing (Wsl/Service/E_UNEXPECTED).
@@ -146,7 +196,8 @@ public sealed class WslRunner
     /// </summary>
     public static async Task<(int code, string stdout)> Capture(string distro, string script, int timeoutMs = 20000)
     {
-        await CaptureGate.WaitAsync();
+        // ConfigureAwait(false) throughout: a caller that blocks the UI thread on this must not stop the gate's release.
+        await CaptureGate.WaitAsync().ConfigureAwait(false);
         try
         {
             int allowed = timeoutMs + (DateTime.UtcNow - _lastAnswer > TimeSpan.FromMinutes(1) ? 60000 : 0);
@@ -154,13 +205,19 @@ public sealed class WslRunner
             var r = new WslRunner(distro);
             var psi = r.NewPsi("--exec", "bash", "-s");
             using var p = new Process { StartInfo = psi };
-            p.Start();
+            try { p.Start(); }
+            catch (System.ComponentModel.Win32Exception)
+            {
+                LastSeconds = sw.Elapsed.TotalSeconds;
+                LastFailure = NoWsl;
+                return (-1, "");
+            }
             var outTask = p.StandardOutput.ReadToEndAsync();
             var errTask = p.StandardError.ReadToEndAsync();
-            await p.StandardInput.WriteAsync(script.Replace("\r\n", "\n"));
+            await p.StandardInput.WriteAsync(script.Replace("\r\n", "\n")).ConfigureAwait(false);
             p.StandardInput.Close();
             var exit = p.WaitForExitAsync();
-            if (await Task.WhenAny(exit, Task.Delay(allowed)) != exit)
+            if (await Task.WhenAny(exit, Task.Delay(allowed)).ConfigureAwait(false) != exit)
             {
                 try { p.Kill(true); } catch { }
                 LastSeconds = sw.Elapsed.TotalSeconds;
@@ -168,9 +225,11 @@ public sealed class WslRunner
                 return (-1, "");
             }
             LastSeconds = sw.Elapsed.TotalSeconds;
-            var stdout = await outTask;
-            var stderr = (await errTask).Replace("\0", "");
-            if (Explain(stderr) is { } why && (p.ExitCode != 0 || stdout.Length == 0))
+            var stdout = await outTask.ConfigureAwait(false);
+            var stderr = (await errTask.ConfigureAwait(false)).Replace("\0", "");
+            // wsl.exe writes its own errors (no such distribution, say) to stdout, in UTF-16, so with NULs read as UTF-8.
+            // A script's own output has none, and is never read as a WSL failure.
+            if (Explain(p.ExitCode != 0 && stdout.Contains('\0') ? stderr + "\n" + stdout.Replace("\0", "") : stderr) is { } why && (p.ExitCode != 0 || stdout.Length == 0))
             {
                 LastFailure = why;
                 return (p.ExitCode == 0 ? -1 : p.ExitCode, stdout);

@@ -104,7 +104,7 @@ lab = {
                     "title": "Is the model covered on this GPU?",
                     "kind": "local",
                     "explain": "AIConfigurator models architectures, not specific checkpoints: it reads the model's config (64 layers, 8 KV heads, FP8 weights…) and checks that the database has timings for those operations on this GPU and engine.",
-                    "watch": "YES or NO for aggregated and disaggregated, and the engine version the timings come from.",
+                    "watch": "YES or NO for aggregated and disaggregated, and the version it checks. The sizing runs print the perf-DB version they simulate, which can differ.",
                     "command": f"timeout 300 {AIC} cli support --model-path {{{{model}}}} --system {{{{system}}}} --backend {{{{backend}}}}",
                     "annotations": ANN,
                     "bubbles": [

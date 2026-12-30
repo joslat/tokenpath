@@ -407,6 +407,8 @@ public sealed class MainWindow : Window
                     // Simulated can model a data-center card or yours; Live's decode floor uses the card in this PC.
                     SimulatedCards = SimulatedCards.From(_app.Gpus, _app.Gpu),
                     LiveBandwidth = () => _app.Gpu is { BandwidthGbs: > 0 } g ? g.BandwidthGbs * 1e9 : null,
+                    // Live and replays size the model actually served, from the labs' list of models.
+                    WeightsFor = id => _app.Models.WeightsGb(id) * 1e9,
                 });
                 // The menu lists your own card: follow Setup and the card you pick, while the page stays open.
                 _app.GpuChanged += () => ov.Options.SimulatedCards = SimulatedCards.From(_app.Gpus, _app.Gpu);
@@ -601,9 +603,12 @@ public sealed class MainWindow : Window
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
-        foreach (var v in _views.Values.OfType<LabView>()) v.StopAll();
         foreach (var c in _views.Values.OfType<CalculatorView>()) c.Save();
         foreach (var o in _views.Values.OfType<ObservatoryView>()) o.Dispose();
+        // Everything still running in Ubuntu, in every lab (a server keeps going when you leave its page) and the
+        // AIPerf dashboard, stopped together: one wsl.exe, a few seconds at most.
+        WslRunner.StopAllBlocking(_views.Values.OfType<LabView>().SelectMany(v => v.Ctx.Steps.Select(s => s.Runner))
+            .Append(AiperfDashboard.Shared.Runner));
         AiperfDashboard.Shared.StopBlocking();
         base.OnClosing(e);
     }

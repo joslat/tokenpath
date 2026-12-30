@@ -399,18 +399,34 @@ public sealed class StepView : Border
     {
         bool whole = Math.Abs(measured - Math.Round(measured)) < 1e-9 && Math.Abs(measured) < 1e7;
         var m = $"measured: {Ui.Fmt(measured, unit, whole ? 0 : -1)}";
-        var nums = Regex.Matches(predicted.Replace(",", ""), @"\d+(\.\d+)?").Select(x => double.Parse(x.Value, CultureInfo.InvariantCulture)).ToList();
-        if (nums.Count == 0) return (m, Skin.Ink);
-        if (nums.Count >= 2 && Regex.IsMatch(predicted, @"\d\s*(-|–|to)\s*\d"))
+        // A minus counts only at the start of a number ("-2", "−2"); between two numbers it makes a range ("2-4",
+        // "-5 to -1", "-2–3"). A percentage, often a change that can be small or negative, is compared in points.
+        var text = predicted.Replace(",", "").Replace('\u2212', '-');
+        bool pct = unit == "%";
+        static string P(double x) => x.ToString("0.##", CultureInfo.InvariantCulture);
+        static string Signed(double x) => (x >= 0 ? "+" : "") + P(x);
+        var range = Regex.Match(text, @"(?<![\d.])(-?\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(-?\d+(?:\.\d+)?)");
+        if (range.Success)
         {
-            double lo = Math.Min(nums[0], nums[1]), hi = Math.Max(nums[0], nums[1]);
+            double a = double.Parse(range.Groups[1].Value, CultureInfo.InvariantCulture), b = double.Parse(range.Groups[2].Value, CultureInfo.InvariantCulture);
+            double lo = Math.Min(a, b), hi = Math.Max(a, b);
             if (measured >= lo && measured <= hi) return ($"{m} · inside your range ✓", Skin.GoodText);
-            var off = measured < lo ? (measured - lo) / lo : (measured - hi) / hi;
-            return ($"{m} · {(off > 0 ? "+" : "")}{off * 100:0}% outside your range", Skin.Amb);
+            double bound = measured < lo ? lo : hi, gap = measured - bound;
+            if (pct) return ($"{m} · {Signed(gap)} points outside your range", Skin.Amb);
+            if (bound == 0) return ($"{m} · {Signed(gap)} {unit} outside your range".TrimEnd(), Skin.Amb);
+            return ($"{m} · {(gap > 0 ? "+" : "")}{gap / Math.Abs(bound) * 100:0}% outside your range", Skin.Amb);
         }
-        var p = nums[0];
+        var one = Regex.Match(text, @"(?<![\d.])-?\d+(?:\.\d+)?");
+        if (!one.Success) return (m, Skin.Ink);
+        var p = double.Parse(one.Value, CultureInfo.InvariantCulture);
+        if (pct)
+        {
+            var pts = measured - p;
+            var pb = Math.Abs(pts) <= Math.Max(2, .15 * Math.Abs(p)) ? Skin.GoodText : Math.Abs(pts) <= Math.Max(5, .5 * Math.Abs(p)) ? Skin.Amb : Skin.Serious;
+            return ($"{m} · {Signed(Math.Round(pts, 1))} points vs your {P(p)}%", pb);
+        }
         if (p == 0) return (m, Skin.Ink);
-        var d = (measured - p) / p;
+        var d = (measured - p) / Math.Abs(p);
         var brush = Math.Abs(d) <= 0.15 ? Skin.GoodText : Math.Abs(d) <= 0.5 ? Skin.Amb : Skin.Serious;
         return ($"{m} · {(d >= 0 ? "+" : "")}{d * 100:0}% vs your {Ui.Fmt(p)}", brush);
     }
@@ -455,8 +471,12 @@ public sealed class StepView : Border
             return busy.Kind == "service"
                 ? $"Stop step {_ctx.StepNumber(busy.Id)} first ({busy.Title.ToLowerInvariant()}): only one model fits in the GPU at a time."
                 : $"Step {_ctx.StepNumber(busy.Id)} is using the GPU. Wait for it to finish.";
+        // A server keeps running when you leave its lab: another lab's GPU step would start a second one on the same port.
+        if (_s.Group == "gpu" && _ctx.App.RunningGpuStep(_ctx) is var (other, held))
+            return $"{LabContext.Name(other.Lab.Id)}'s step {other.StepNumber(held.Id)} ({held.Title.ToLowerInvariant()}) is still running and holds the GPU: stop it there first.";
         if (_s.IsHosted)
         {
+            if (_ctx.App.KeysChecked && !_ctx.App.WslOk) return "The app couldn't reach Ubuntu to check your keys. Press Check again on Setup, which says what's wrong with WSL.";
             if (_ctx.App.KeysChecked && !_ctx.App.NvKey) return $"Set your NVIDIA key first (step {_ctx.StepNumber("keys")}).";
             int wait = _ctx.Budget.SecondsUntil(_s.Requests);
             if (wait > 0)
@@ -496,6 +516,8 @@ public sealed class StepView : Border
     {
         if (_s.Kind == "service" && IsRunning) { await StopAsync(); return; }
         if (IsRunning) return;
+        // Run what you see: an edit still open is saved first, as Done would.
+        Command?.CommitEdit();
         _fromElsewhere = fromElsewhere;
         var gate = Gate();
         _fromElsewhere = false;
@@ -654,6 +676,8 @@ public sealed class StepView : Border
     }
 
     public void StopBlocking() => _runner?.StopBlocking();
+    /// <summary>The runner of the current or last run, for stopping everything at once as the app closes.</summary>
+    public WslRunner? Runner => _runner;
 
     void RefreshAllGates()
     {
@@ -751,6 +775,7 @@ public sealed class StepView : Border
         var when = rec.StartedUtc.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.InvariantCulture);
         if (rec.ExitCode == 0) SetState(State.Done, when);
         else if (rec.Skipped) SetState(State.Skipped, when);
+        else if (rec.Stopped) SetState(State.Stopped, when);
         else SetState(State.Failed, when);
         if (_s.Aiperf && _ctx.Notebook.Latest(_s.Id) is RunRecord ok)
         {
@@ -769,7 +794,7 @@ public sealed class StepView : Border
         var dir = Paths.ResolveRunDir(rec.RunDir);
         var open = Ui.Btn("Open results folder", () =>
         {
-            try { Process.Start(new ProcessStartInfo("explorer.exe", dir) { UseShellExecute = true }); } catch { }
+            try { Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { dir }, UseShellExecute = false }); } catch { }
         });
         var head = new DockPanel();
         DockPanel.SetDock(open, Avalonia.Controls.Dock.Right);
@@ -816,7 +841,7 @@ public sealed class StepView : Border
         var when = rec.StartedUtc.ToLocalTime().ToString("d MMM HH:mm:ss", CultureInfo.InvariantCulture);
         var open = Ui.Btn("Open results folder", () =>
         {
-            try { Process.Start(new ProcessStartInfo("explorer.exe", r.Dir) { UseShellExecute = true }); } catch { }
+            try { Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { r.Dir }, UseShellExecute = false }); } catch { }
         });
         var head = new DockPanel();
         DockPanel.SetDock(open, Avalonia.Controls.Dock.Right);

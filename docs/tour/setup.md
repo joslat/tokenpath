@@ -16,7 +16,7 @@ Is your PC ready? Every check runs for real: in Windows, inside Ubuntu and onlin
 | Row | Means |
 |---|---|
 | ✓ green | fine |
-| ⚠ amber | works, but worth a look (here: Ubuntu's slow start, with the fix) |
+| ⚠ amber | works, but worth a look (Ubuntu's slow start, for one, comes with its fix) |
 | ⓘ blue | for information |
 | ✕ red | blocks a lab |
 

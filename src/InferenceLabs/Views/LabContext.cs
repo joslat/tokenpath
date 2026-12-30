@@ -15,6 +15,17 @@ public sealed class AppState
         (Gpu, GpuFrom) = FindGpu();
     }
 
+    /// <summary>Every lab page opened so far: a server started in one keeps running when you leave it.</summary>
+    public List<LabContext> OpenLabs { get; } = new();
+
+    /// <summary>A GPU step running in a lab other than this one, if any.</summary>
+    public (LabContext Lab, StepView Step)? RunningGpuStep(LabContext except)
+    {
+        foreach (var l in OpenLabs)
+            if (l != except && l.Steps.FirstOrDefault(s => s.IsRunning && s.Group == "gpu") is StepView s) return (l, s);
+        return null;
+    }
+
     // ---- the GPU the labs measure
 
     /// <summary>The described cards, from content/gpus.</summary>
@@ -214,6 +225,7 @@ public sealed class LabContext
     {
         Lab = lab;
         App = app;
+        app.OpenLabs.Add(this);
         Notebook = Notebook.Load(lab.Id);
         Budget = new RateBudget(lab.RateLimitRpm);
         ParamDefs = lab.Params.ToDictionary(p => p.Id);
@@ -366,6 +378,9 @@ public sealed class LabContext
             : App.Gpu is { BandwidthGbs: > 0 } g ? g.BandwidthGbs : null;
 
     public string PlaceholderRunDir(string stepId) => $"runs/{Lab.Id}/{stepId}/<time>";
+
+    /// <summary>"Lab 2" for lab2; the id itself for anything else.</summary>
+    public static string Name(string labId) => labId.StartsWith("lab", StringComparison.Ordinal) && labId.Length > 3 ? "Lab " + labId[3..] : labId;
 
     public int StepNumber(string id)
     {

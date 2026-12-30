@@ -27,7 +27,7 @@
 
 [**Quickstart**](docs/quickstart.md) · [**Tour of the app**](docs/tour/README.md) · [Full setup guide](docs/getting-started.md) · [Roadmap](docs/roadmap.md)
 
-Labs 2–5 run on one consumer NVIDIA GPU with 8 GB; Lab 1 uses NVIDIA's free hosted endpoint; Labs 6–9 need no GPU. No rented GPUs.
+Labs 2–5 and 10–12 run on one consumer NVIDIA GPU with 8 GB; Lab 1 uses NVIDIA's free hosted endpoint; Labs 6–9 need no GPU. No rented GPUs.
 
 > Tokenpath is an independent learning project. It is not affiliated with, sponsored or endorsed by NVIDIA. NVIDIA, NIM, Dynamo, TensorRT-LLM and AIPerf are trademarks of NVIDIA Corporation. The labs use these tools only as any developer can: free downloads, open-source code and the free tier of build.nvidia.com.
 
@@ -52,7 +52,7 @@ The techniques carry over to any serving engine. NVIDIA's stack is the toolbox a
 - **Learn while it runs.** Each step runs in WSL with its output live on screen. Bubbles appear as the output arrives, pointing at the lines that matter.
 - **Explain it back.** Before a lab's report opens, three questions ask you to explain what you just measured, in your own words. Then you see what a good answer covers, beside your answer and your number. Nothing is graded: it's a self-check, and you can skip it.
 - **Explain it after.** Each report ends with a one-sentence summary filled with your numbers, and what the run can't tell you (GPU type, capacity or cost, say).
-- **Honest about what's real.** Labs 1 to 5 measure a real server: NVIDIA's hosted one in Lab 1, your own GPU in Labs 2 to 5. Labs 6 to 8 are predictions and simulations, and their reports say so wherever a number appears.
+- **Honest about what's real.** Labs 1 to 5 and 10 to 12 measure a real server: NVIDIA's hosted one in Lab 1, your own GPU in the others. Labs 6 to 8 are predictions and simulations, and their reports say so wherever a number appears.
 
 ## Who it's for
 
@@ -127,7 +127,7 @@ start-labs lab5            :: any lab, lab1 to lab12
 
 In PowerShell, type `.\start-labs.cmd`. `dotnet run --project src/InferenceLabs` works too.
 
-Start here shows the route and the lab to do next. Lab 1 needs only the hosted endpoint; Labs 2 to 5 need your GPU. Close games and video before a GPU lab, because vLLM gets only the GPU memory Windows leaves free.
+Start here shows the route and the lab to do next. Lab 1 needs only the hosted endpoint; Labs 2 to 5 and 10 to 12 need your GPU. Close games and video before a GPU lab, because vLLM gets only the GPU memory Windows leaves free.
 
 Your runs and notebooks go to `runs/`, which git ignores: they're measurements from your machine.
 
@@ -175,8 +175,10 @@ dotnet test inference-labs.slnx
 This runs three sets of tests, and none of them needs a GPU:
 - the app's own: the learning route against the labs, progress, needs and the explain-it-back gate;
 - the Calculator's formula and guide tests;
-- the screenshot tool's scrub: `python -m unittest tools/docshots/test_make_shots.py`;
 - the Observe page's parser, simulator, agent and rendering tests. To check Observe against a real server, start one (Lab 5's vLLM step, for example) and set `OBSERVE_LIVE=http://127.0.0.1:8000` before `dotnet test`. Its frames are saved to `OBSERVE_SHOTS`, or your temp folder.
+
+The screenshot tool's scrub (what keeps names and paths out of the docs' images) is tested apart, with Python:
+`python -m unittest tools/docshots/test_make_shots.py`.
 
 CI (`.github/workflows/ci.yml`) runs the same tests and the content checks on Windows, for pull requests into `main` or by hand. [CONTRIBUTING.md](CONTRIBUTING.md) has the details.
 

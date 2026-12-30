@@ -58,7 +58,7 @@ def self_serve(model, max_len, extra=""):
             "  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n"
             "  sleep 2\n"
             "done\n"
-            "grep -E 'Model loading took|KV cache size|Maximum concurrency|Graph capturing finished|enforce' {{run_dir}}/server.log | cut -c1-160 || true\n")
+            "grep -E 'Model loading took|GPU KV cache size|Maximum concurrency|Graph capturing finished|Enforce eager set' {{run_dir}}/server.log | cut -c1-160 || true\n")
 
 
 SELF_ANN = {
@@ -288,7 +288,7 @@ lab = {
         },
         {
             "title": "Many users: the throughput–latency curve",
-            "intro": "Batching is why serving is affordable. One pass over the weights now produces a token for every request in the batch, so total [[throughput]] climbs almost in proportion to users while ITL rises slowly. That lasts until something runs out: compute, or KV cache. When the KV cache is full, new requests wait for a free slot, and [[TTFT]] climbs steeply. The same small-model server keeps running.",
+            "intro": "Batching is why serving is affordable. One pass over the weights now produces a token for every request in the batch, so total [[throughput]] climbs steeply with users while ITL rises much more slowly: each step reads the weights once whatever the batch, and only the KV reads and the maths grow with it. That lasts until something runs out: compute, or KV cache. When the KV cache is full, new requests wait for a free slot, and [[TTFT]] climbs steeply. The same small-model server keeps running.",
             "steps": [
                 {
                     "id": "sweep",
@@ -353,13 +353,13 @@ lab = {
                 },
                 {
                     "id": "eager",
-                    "title": "Optional: the small model without CUDA graphs",
+                    "title": "Optional: the small model without CUDA graphs or torch.compile",
                     "kind": "local",
                     "group": "gpu",
                     "optional": True,
                     "aiperf": True,
-                    "explain": "[[enforce-eager]] turns off CUDA graphs: every decode step launches its few hundred kernels one by one from Python. The weights and the floor don't change, only the overhead. This step starts its own server, measures, and stops it, so stop any running server first.",
-                    "watch": "ITL p50 against step 5's. The difference is what CUDA graphs save on every token.",
+                    "explain": "[[enforce-eager]] turns off CUDA graphs and torch.compile together: every decode step launches its few hundred kernels one by one from Python, and the fusions torch.compile would make give way to vLLM's own hand-written kernels. The weights and the floor don't change, only the overhead. This step starts its own server, measures, and stops it, so stop any running server first.",
+                    "watch": "ITL p50 against step 5's. The difference is what CUDA graphs and torch.compile save together on every token: this step doesn't tell them apart. The log says so: 'Enforce eager set, disabling torch.compile and CUDAGraphs'.",
                     "after": "Small models are overhead-bound: the GPU waits on the CPU. That's why serving engines spend so much effort on graphs, fused kernels and asynchronous scheduling.",
                     "command": self_serve("{{model_small}}", "{{max_len}}", " --enforce-eager") + bench_c1("{{model_small}}"),
                     "annotations": {**UTIL_SELF, **SELF_ANN,
@@ -409,7 +409,7 @@ lab = {
          "hint": "{{model_big.kv_kib}} KiB per token, in what's left after {{model_big.weights_gib}} GiB of weights"},
         {"id": "itl_big", "step": "floor-big", "label": "ITL p50 (ms)", "metric": "inter_token_latency.p50", "unit": "ms",
          "hint": "{{model_big.weights_gb}} GB ÷ {{bandwidth}} GB/s = {{model_big.floor_ms}} ms, plus step 5's overhead"},
-        {"id": "itl_eager", "step": "eager", "label": "ITL p50 without CUDA graphs (ms)", "metric": "inter_token_latency.p50", "unit": "ms",
+        {"id": "itl_eager", "step": "eager", "label": "ITL p50 without CUDA graphs or torch.compile (ms)", "metric": "inter_token_latency.p50", "unit": "ms",
          "hint": "same floor, more overhead"},
         {"id": "itl_q4", "step": "q4", "label": "ITL p50, {{model_q4.name}} (ms)", "metric": "inter_token_latency.p50", "unit": "ms",
          "hint": "≈ {{model_q4.weights_gb}} GB on your line"},

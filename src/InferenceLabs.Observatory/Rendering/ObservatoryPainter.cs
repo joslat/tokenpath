@@ -1281,21 +1281,22 @@ public sealed class ObservatoryPainter : IDisposable
             DrawEither(c, "GPU memory not reported (nvidia-smi missing or not started)", "GPU memory not reported", bar.Left + 6, bar.MidY + 4, bar.Width - 12, _fSmall, Palette.Dim);
             return;
         }
-        double weights = s.WeightsBytes / MiB;
+        // The weights of the model actually served when the hub knows them (from the labs' list of models), else the
+        // scene's own model. KV bytes per token are known for the scene's model only (Qwen3-0.6B by default).
+        double weights = (hub.WeightsBytes > 0 ? hub.WeightsBytes : s.WeightsBytes) / MiB;
         double? kvRes = m?.KvCapacityTokens is double cap ? cap * s.KvBytesPerToken / MiB : null;
         bool serving = hub.Server.Connected && m is not null;
-        // Weights and KV bytes per token are known for the sized model only (Qwen3-0.6B by default).
         bool sized = hub.Server.Source == ObservatoryMode.Simulated || string.Equals(hub.Server.Model, s.SizedModel, StringComparison.OrdinalIgnoreCase);
         if (!sized) { kvRes = null; }
         var segs = new List<(double MiB, SKColor Color, string Label)>();
-        if (serving && !sized)
+        if (serving && !sized && !(hub.WeightsBytes > 0))
             segs.Add((used, Palette.Dim.WithAlpha(150), $"weights + KV cache + other ({hub.Server.Model} not sized)"));
         else if (serving)
         {
             if (kvRes is double kr) segs.Add((Math.Min(kr, Math.Max(0, used - weights)), Palette.S1.WithAlpha(90), "KV cache (reserved)"));
             segs.Add((Math.Min(weights, used), Palette.Soft.WithAlpha(150), "weights"));
             double rest = Math.Max(0, used - weights - (kvRes ?? 0));
-            segs.Add((rest, Palette.Dim.WithAlpha(150), kvRes is null ? "KV + other (KV size not reported)" : "other"));
+            segs.Add((rest, Palette.Dim.WithAlpha(150), kvRes is not null ? "other" : sized ? "KV + other (KV size not reported)" : "KV cache + other"));
         }
         else segs.Add((used, Palette.Dim.WithAlpha(150), "used"));
         // Drawn in memory order (weights first), listed with the KV cache first: it is the part that moves.
@@ -1725,7 +1726,9 @@ public sealed class ObservatoryPainter : IDisposable
                 list.Add("memory   " + (g?.MemoryUsedMiB is double u && g.MemoryTotalMiB is double t ? string.Create(Inv, $"{u:#,0} of {t:#,0} MiB") : "not reported"));
                 list.Add("busy     " + Or(g?.UtilizationPercent, "0", "%") + " (a kernel running)");
                 list.Add("power    " + Or(g?.PowerW, "0", " W"));
-                list.Add("weights  " + (s.WeightsBytes / (1024.0 * 1024 * 1024)).ToString("0.00", Inv) + " GiB (from the model size)");
+                list.Add("weights  " + (hub.WeightsBytes > 0
+                    ? (hub.WeightsBytes / (1024.0 * 1024 * 1024)).ToString("0.00", Inv) + " GiB (from the model size)"
+                    : "not sized (" + (hub.Server.Model is { Length: > 0 } sm ? sm : "this model") + " isn't in content/models.json)"));
                 break;
         }
         return list;

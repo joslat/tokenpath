@@ -27,7 +27,7 @@
       "id": "port",
       "label": "Frontend port",
       "default": "8001",
-      "help": "Not 8000, so it can't collide with a vLLM server left running from Labs 2 to 5."
+      "help": "Not 8000, so it can't collide with a vLLM server left running from Labs 2 to 5 or 10 to 12."
     },
     {
       "id": "workers",
@@ -43,7 +43,7 @@
     },
     {
       "id": "blocks_big",
-      "label": "KV blocks per worker, step 7",
+      "label": "KV blocks per worker, steps 6 and 8",
       "default": "4096",
       "help": "4,096 × 64 = 262,144 tokens: every prefix fits on every worker."
     },
@@ -399,7 +399,7 @@
           "group": "cluster",
           "optional": true,
           "readyPattern": "Activating router",
-          "explain": "Step 2 with {{blocks_big}} blocks per worker: every prefix fits on every worker, four times over.",
+          "explain": "Step 2 with {{blocks_big}} blocks per worker: every prefix fits on every worker, eight times over.",
           "watch": "The same start-up as step 2.",
           "after": "Leave it running for step 7.",
           "command": "export HF_HUB_OFFLINE=1 HF_HUB_DISABLE_TELEMETRY=1 DYN_RESPONSE_PLANE=tcp\nrm -rf /tmp/dynamo_store_kv\n~/.venvs/dynamo/bin/python -m dynamo.mocker --model-path {{model}} --discovery-backend file --num-workers {{workers}} --num-gpu-blocks-override {{blocks_big}} > {{run_dir}}/workers.log 2>&1 & MK=$!\ntrap 'kill $MK 2>/dev/null; wait $MK 2>/dev/null || true' EXIT\n~/.venvs/dynamo/bin/python -m dynamo.frontend --http-port {{port}} --discovery-backend file --router-mode round-robin 2>&1 | tee {{run_dir}}/frontend.log | grep --line-buffered -v 'route request completed'",

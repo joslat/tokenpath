@@ -471,3 +471,8 @@ Fixed in the code on 2026-12-28; build 0 warnings, 0 errors; all tests pass (Obs
 - **O-16 fixed.** Detaching pauses only the poller, nvidia-smi and the simulated GPU sampler (`Suspend`); the backend and a running batch keep going and `Resume` restarts the sources on attach. If nothing is up, attach connects in the mode last asked for (`_mode`), not the options' default.
 - **O-17 fixed.** The async buttons (Stop server, Check again, and the automatic check) go through one `Guard` helper that turns an exception into a status note. The host's `App` handles `Dispatcher.UIThread.UnhandledException`: it logs to the trace and `runs/app-errors.log`, marks it handled and shows a small message window.
 - **O-18 fixed.** `fake_vllm.py` counts `ConnectionAbortedError` as an abort, speaks HTTP/1.1 keep-alive (reads every POST body first; a stream sends `Connection: close`), and has `--host` (default 127.0.0.1) and a note to use `http://127.0.0.1:<port>`.
+
+## Later rounds
+
+Round 25 reviewed Observe again with the rest of the repository; its findings (R25-O1, the decode floor for a model other
+than the 0.6B, and the lows) are logged with the others in [guide-review.md](guide-review.md#round-25-the-whole-repository).

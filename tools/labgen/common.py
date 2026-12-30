@@ -111,7 +111,7 @@ def serve(model, max_len, extra=""):
             f"~/.venvs/vllm/bin/vllm serve {model} --port {{{{port}}}} --max-model-len {max_len} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log{extra} 2>&1 | tee -a {{{{run_dir}}}}/server.log")
 
 
-def self_serve(model, max_len, extra="", grep="Model loading took|KV cache size|Maximum concurrency"):
+def self_serve(model, max_len, extra="", grep="Model loading took|GPU KV cache size|Maximum concurrency"):
     """Start a server in the background, wait for it, then the step's own commands; the trap stops it at the end."""
     return (UTIL + ENV +
             f"~/.venvs/vllm/bin/vllm serve {model} --port {{{{port}}}} --max-model-len {max_len} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log{extra} >> {{{{run_dir}}}}/server.log 2>&1 & SRV=$!\n"

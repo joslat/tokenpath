@@ -153,8 +153,8 @@ public sealed partial class ReportView
         Tile(ftiles, "Fixed cost per token", Ui.Fmt(fit?.a, "ms"), fit != null ? "the line's intercept: kernel launches, sampling, Python" : "needs both BF16 models (steps 5 and 8)");
         Tile(ftiles, "Effective bandwidth", fit is { b: > 0 } ff ? Ui.Fmt(1000 / ff.b, "GB/s", 0) : "–",
             fit is { b: > 0 } f2 ? $"1 ÷ slope: {1000 / f2.b / bw * 100:0}% of the {bw:0} GB/s peak" : "1 ÷ the line's slope");
-        Tile(ftiles, "CUDA graphs save", graphSave is double gs ? Ui.Fmt(gs, "ms") : "–",
-            graphSave is double gs2 && eagerRow.Itl is double e3 ? $"per token: eager {e3:0.0} ms vs {small.Itl:0.0} ms ({gs2 / e3 * 100:0}% of eager)" : "eager (step 9) minus graphs (step 5)");
+        Tile(ftiles, "Graphs and compile save", graphSave is double gs ? Ui.Fmt(gs, "ms") : "–",
+            graphSave is double gs2 && eagerRow.Itl is double e3 ? $"per token: eager {e3:0.0} ms vs {small.Itl:0.0} ms ({gs2 / e3 * 100:0}% of eager); CUDA graphs and torch.compile together" : "eager (step 9) minus the default (step 5)");
 
         var chart = new ScatterChart { Title = "ITL grows with the bytes read per token", XTitle = "weights read per token (GB)", YTitle = "ITL p50 (ms)", EmptyText = "Run steps 5 and 8." };
         var sGraphs = new ChartSeries { Name = "BF16, CUDA graphs", Brush = Skin.S1 };
@@ -179,7 +179,7 @@ public sealed partial class ReportView
                 Ui.Card(chart, 14))));
         MdTable(MdH(tf), floorHead, floorRows);
         _md.AppendLine($"- Fit over BF16 runs: ITL ≈ {Ui.Fmt(fit?.a, "ms")} + bytes ÷ {(fit is { b: > 0 } f3 ? Ui.Fmt(1000 / f3.b, "GB/s", 0) : "–")}");
-        _md.AppendLine($"- CUDA graphs save {Ui.Fmt(graphSave, "ms")} per token").AppendLine();
+        _md.AppendLine($"- CUDA graphs and torch.compile together save {Ui.Fmt(graphSave, "ms")} per token").AppendLine();
 
         // ------------------------------------------------ where the memory went
         var memRows = new List<string[]>();
@@ -218,8 +218,11 @@ public sealed partial class ReportView
 
         var stiles = new WrapPanel();
         Tile(stiles, "Peak throughput", peak != null ? Ui.Fmt(peak.Get("output_token_throughput"), "tok/s", 0) : "–", peak != null ? $"at {peak.Concurrency} users, all of them together" : "run step 6");
+        // Your prediction counted ITL alone: say when TTFT is the tighter limit, so the two numbers don't seem to disagree.
+        var itlOnly = good.Where(p => p.Get("inter_token_latency", "p95") <= itlSlo).OrderByDescending(p => p.Concurrency).FirstOrDefault();
         Tile(stiles, "Users within the targets", inSlo != null ? $"{inSlo.Concurrency}" : good.Count > 0 ? "none" : "–",
-            $"p95 ITL ≤ {itlSlo:0} ms and p95 TTFT ≤ {ttftSlo:0} ms; {(inSlo != null ? $"{Ui.Fmt(inSlo.Get("output_token_throughput"), "tok/s", 0)} there" : "of the points you swept")}");
+            $"p95 ITL ≤ {itlSlo:0} ms and p95 TTFT ≤ {ttftSlo:0} ms; {(inSlo != null ? $"{Ui.Fmt(inSlo.Get("output_token_throughput"), "tok/s", 0)} there" : "of the points you swept")}"
+            + (itlOnly != null && itlOnly.Concurrency != inSlo?.Concurrency ? $". ITL alone allows {itlOnly.Concurrency}: TTFT is the tighter limit" : ""));
         Tile(stiles, "KV cache fits", kvUsers is double ku ? $"{ku:0} users" : "–", $"KV tokens ÷ {isl + osl} tokens per request; more users wait in the queue");
         if (pts.Count > 0 && pts[0].Get("output_token_throughput") is double t1 && peak?.Get("output_token_throughput") is double tp)
             Tile(stiles, "Batching gain", $"×{tp / t1:0.0}", $"peak vs one user, while per-user speed fell to {Ui.Fmt(peak.Get("output_token_throughput_per_user", "p50"), "tok/s", 0)}");
@@ -312,9 +315,9 @@ public sealed partial class ReportView
         return $"\"On my {cardName}, {bw:0} GB/s, I served {small.Label} with vLLM and measured {N(small.Itl, "0.0")} ms per token at one user, " +
                $"against a {N(small.WeightsGb is double sw ? sw / bw * 1000 : null, "0.0")} ms floor for reading its {N(small.WeightsGb, "0.0")} GB of weights. " +
                $"The {big.Label} took {N(big.Itl, "0.0")} ms. A line through the two says each token costs about {N(fit?.a, "0.0")} ms fixed plus the bytes at {N(fit is { b: > 0 } q ? 1000 / q.b : null)} GB/s. " +
-               $"Turning off CUDA graphs added {N(graphSave, "0.0")} ms{(graphSave is double gsv && small.WeightsGb is double swb && gsv > swb / bw * 1000 ? ", more than the whole bandwidth floor: at this size, launching kernels costs more than reading the weights" : "")}. " +
+               $"Turning off CUDA graphs and torch.compile added {N(graphSave, "0.0")} ms{(graphSave is double gsv && small.WeightsGb is double swb && gsv > swb / bw * 1000 ? ", more than the whole bandwidth floor: at this size, launching kernels costs more than reading the weights" : "")}. " +
                $"Batching is where the throughput is: {N(peak?.Get("output_token_throughput"), "#,0")} tokens a second at {N(peak?.Concurrency)} users against {N(pts.FirstOrDefault()?.Get("output_token_throughput"), "#,0")} at one, " +
-               $"and both p95 targets, TTFT and ITL, held up to {N(inSlo?.Concurrency)} user{(inSlo?.Concurrency == 1 ? "" : "s")}. On an H100 the floor drops by its 3.35 TB/s, but the method is the same.\"";
+               $"and both p95 targets, TTFT and ITL, held up to {N(inSlo?.Concurrency)} user{(inSlo?.Concurrency == 1 ? "" : "s")}. On an H100, at 3.35 TB/s, the floor is {N(3350 / bw, "0.#")} times lower, but the method is the same.\"";
     }
 
     /// <summary>

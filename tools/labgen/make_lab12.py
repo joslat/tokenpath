@@ -5,7 +5,7 @@ from common import *
 QUALITY_ANN = {
     "python3": "The lab venv's Python (the runner activates ~/.venvs/inferencelabs): the quality script needs only the standard library.",
     "tools/lab12/quality.py": "This lab's quality check: perplexity on a fixed text, the model's top token at every position, and 20 short questions answered greedily.",
-    "--port {{port}}": "The server this step started.",
+    "--port {{port}}": "The port of the server this step started: vLLM listens on it, and the quality script sends its requests there.",
     "--out {{run_dir}}": "Save quality.json with the run: the report and the next steps read it.",
     "--reference {{run_dir}}/../../bf16": "Compare with the newest BF16 run of the 1.7B (step 2's runs folder, two levels up from this run's folder).",
     "-a {{run_dir}}/quality.txt": "tee -a: show the lines and append them to quality.txt in the run's folder, where the report reads them.",
@@ -46,6 +46,22 @@ BENCH10_ANN = {**BENCH_ANN,
 }
 
 
+# The server's lines this lab's steps copy to the console: the shared three, plus the kernel vLLM picks for the weights.
+KERNEL_GREP = "Model loading took|Available KV cache memory|GPU KV cache size|Maximum concurrency|native support for FP8|Using awq_marlin kernel|(Using|Selected) [A-Za-z0-9]*Marlin[A-Za-z0-9]*Kernel"
+# Lab 12's check step downloads nothing: the shared texts that say it does are replaced.
+OFFLINE_ANN = {"HF_HUB_OFFLINE=1": "Don't contact Hugging Face: the model and its tokenizer are already in your cache, from Lab 2 (step 1 checked) or, for the optional copies, from step 5. Without it, one stalled request to the Hub can hang the start for minutes."}
+
+
+def lab12_bubbles(bubbles):
+    """The shared server bubbles, with the missing-weights one pointing at this lab's steps."""
+    out = []
+    for b in bubbles:
+        if b.get("title") == "Weights not in the cache":
+            b = {**b, "text": "This step runs offline. Step 1 checks the two main models and names the Lab 2 step that downloads a missing one; step 5 downloads the optional copies. Then start again."}
+        out.append(b)
+    return out
+
+
 def variant_step(step_id, title, model, explain, watch, after, extra="", reference=True, ann=None, bubbles=None, optional=False):
     st = {
         "id": step_id,
@@ -56,9 +72,9 @@ def variant_step(step_id, title, model, explain, watch, after, extra="", referen
         "explain": explain,
         "watch": watch,
         "after": after,
-        "command": self_serve(model, "{{max_len}}", extra) + bench_sweep(model) + "\n" + quality(model, reference),
-        "annotations": {**UTIL_SELF, **SELF_ANN, **BENCH10_ANN, **QUALITY_ANN, **(ann or {})},
-        "bubbles": [SERVER_BUBBLES[i] for i in (0, 1, 2, 5, 6, 7, 8, 9)] + FREE_BUBBLES + QUALITY_BUBBLES + (bubbles or []),
+        "command": self_serve(model, "{{max_len}}", extra, grep=KERNEL_GREP) + bench_sweep(model) + "\n" + quality(model, reference),
+        "annotations": {**UTIL_SELF, **SELF_ANN, **BENCH10_ANN, **QUALITY_ANN, **OFFLINE_ANN, **(ann or {})},
+        "bubbles": lab12_bubbles([SERVER_BUBBLES[i] for i in (0, 1, 2, 5, 6, 7, 8, 9)]) + FREE_BUBBLES + QUALITY_BUBBLES + (bubbles or []),
     }
     if optional:
         st["optional"] = True
@@ -209,7 +225,8 @@ lab = {
                      "4-bit weights, and of 36 layers to the 1.7B's 28, more clearly: 8.9 ms where the line said 8.0. At eight users the lead shrank to 6%, 642 against "
                      "607 tokens/s. Each token still came faster, 11.1 ms against 12.6, because a decode step for eight users still "
                      "mostly reads weights on this card. Most of the rest went on prefill: reading a prompt is arithmetic, the 4B does "
-                     "2.3 times as much per token, and its first token took 257 ms against 114. Quality: 20 of 20 answers right against the 1.7B's 19, but a perplexity 8.8% higher on the fixed text, "
+                     "about 2.6 times as much per prompt token (3.63 against 1.41 billion parameters in its layers), and its first "
+                     "token took 257 ms against 114. Quality: 20 of 20 answers right against the 1.7B's 19, but a perplexity 8.8% higher on the fixed text, "
                      "with the top token the same at 65% of positions. The two checks disagree, and neither is wrong: 20 questions and one "
                      "text tell a working model from a broken one, not two close ones apart. Nor can this lab say how much of the 4B's "
                      "perplexity is its 4 bits: its BF16 original, 7.5 GiB, doesn't fit beside Windows on an 8 GB card. The optional section measures 4 "
@@ -264,7 +281,7 @@ lab = {
                 variant_step(
                     "fp8ckpt", "FP8 checkpoint: one scale per channel", "{{model_fp8}}",
                     "Red Hat's FP8 copy, made with llm-compressor: one scale per output channel instead of one per matrix, and the same 2.0 GB per token as step 3. On your card vLLM runs it with the same weight-only Marlin kernel. Predict the speed: about step 3's, if the kernel is what made that slow. Its quality tells you whether step 3's result came from the FP8 format or from converting at load time.",
-                    "The kernel vLLM picks, the weights, ITL at one user and at eight, then the quality lines against step 2.",
+                    "The warning that your GPU has no native FP8 (vLLM then runs the weights through Marlin), the weights, ITL at one user and at eight, then the quality lines against step 2.",
                     "Compare with step 3. Same speed and much better quality: the format works on your card, and the conversion at load time is what failed. Both broken: the kernel is the problem on this card and vLLM version. A perplexity a few percent above BF16's, with most answers the same, is FP8's usual cost.",
                     ann=FP8_ANN, bubbles=[NO_FP8_BUBBLE], optional=True),
                 variant_step(
@@ -308,25 +325,25 @@ lab = {
                     "group": "gpu",
                     "optional": True,
                     "explain": "The BF16 model with [[--kv-cache-dtype]] fp8. Predict the KV cache size against step 2's: twice the tokens, in the same memory. On an RTX 3070 with vLLM 0.19.1, expect it not to start: the step shows why.",
-                    "watch": "On an RTX 40 or newer: 'GPU KV cache size' about twice step 2's. On Ampere: the error that ends the start.",
+                    "watch": "On an RTX 40 or newer: twice the tokens per GiB of cache, so 'GPU KV cache size' ÷ 'Available KV cache memory' about twice step 2's. On Ampere: the error that ends the start.",
                     "after": "On Ampere vLLM's attention backends have no FP8 KV path that runs without the CUDA compiler: FlashInfer would compile one at start-up (it needs nvcc), and Triton's needs E4M3, which Ampere's Triton can't generate. So the 3070 keeps its KV cache in 16 bits. On cards that support it, an FP8 KV cache is the cheapest way to fit more users, at a small cost in accuracy.",
-                    "command": (self_serve("{{model}}", "{{max_len}}", " --kv-cache-dtype fp8").replace(
+                    "command": (self_serve("{{model}}", "{{max_len}}", " --kv-cache-dtype fp8", grep="Model loading took|Available KV cache memory|GPU KV cache size|Maximum concurrency").replace(
                                     "{ tail -25 {{run_dir}}/server.log; exit 1; }", "{ grep -E 'Error: ' {{run_dir}}/server.log | sort -u | tail -4; exit 1; }") +
                                 "echo \"KV cache in FP8: started\""),
-                    "annotations": {**UTIL_SELF, **SELF_ANN,
+                    "annotations": {**UTIL_SELF, **SELF_ANN, **OFFLINE_ANN,
                                     "--kv-cache-dtype fp8": "Store the KV cache in 8-bit floats (E4M3), with a scale per layer.",
                                     "\"KV cache in FP8: started\"": "Printed only if the server came up.",
                                     "-E 'Error: '": "If the server dies, show its distinct error lines: the cause is there, above the long traceback.",
                                     "sort": "sort -u: sort the lines and keep one of each.",
                                     "-u": "Unique: drop repeated lines.",
                                     "-4": "tail -4: the last four of them."},
-                    "bubbles": [SERVER_BUBBLES[i] for i in (0, 2, 5, 6, 7, 8, 9)] + FREE_BUBBLES + [
+                    "bubbles": lab12_bubbles([SERVER_BUBBLES[i] for i in (0, 2, 5, 6, 7, 8, 9)]) + FREE_BUBBLES + [
                         {"pattern": "Could not find nvcc", "kind": "insight", "title": "FlashInfer needs the CUDA compiler",
                          "text": "vLLM picked FlashInfer for the FP8 KV cache, which compiles its kernels when the server starts. Ubuntu has the driver's runtime but not the CUDA toolkit, so there's no nvcc to compile with."},
                         {"pattern": "fp8e4nv not supported in this architecture", "kind": "insight", "title": "No E4M3 on Ampere",
                          "text": "Triton can't generate FP8 E4M3 code for compute capability 8.6. FP8 arrived with Ada (8.9) and Hopper (9.0)."},
                         {"pattern": "KV cache in FP8: started", "kind": "success", "title": "FP8 KV cache running",
-                         "text": "Compare the KV cache size with step 2's: about twice the tokens."},
+                         "text": "Compare tokens per GiB of cache memory with step 2's: about twice as many. The token counts alone also follow the memory free at the start."},
                     ],
                 },
             ],
@@ -336,11 +353,11 @@ lab = {
         {"id": "w_fp8", "step": "fp8", "label": "FP8 weights in memory (GiB)", "metric": "log:weights_gib", "unit": "GiB",
          "hint": "(1.41 G × 1 byte + 0.31 G × 2 bytes) ÷ 1.074"},
         {"id": "itl_bf16", "step": "bf16", "label": "BF16 ITL p50, one user (ms)", "metric": "sweep:at:1:inter_token_latency.p50", "unit": "ms",
-         "hint": "your Lab 2 line at 3.44 GB (test run: 1.25 ms + 3.44 GB ÷ 395 GB/s ≈ 10.0 ms); the floor alone is 3.44 GB ÷ {{bandwidth}} GB/s"},
+         "hint": "your Lab 2 line at 3.44 GB (the test run's line: 1.25 ms + 3.44 GB ÷ 395 GB/s ≈ 10.0 ms); the floor alone is 3.44 GB ÷ {{bandwidth}} GB/s"},
         {"id": "itl_fp8", "step": "fp8", "label": "FP8 ITL p50, one user (ms)", "metric": "sweep:at:1:inter_token_latency.p50", "unit": "ms",
-         "hint": "your Lab 2 line at 2.03 GB (test run: 6.4 ms)"},
+         "hint": "your Lab 2 line at 2.03 GB (the test run's line says 6.4 ms)"},
         {"id": "itl_w4", "step": "w4", "label": "4-bit 4B ITL p50, one user (ms)", "metric": "sweep:at:1:inter_token_latency.p50", "unit": "ms",
-         "hint": "your Lab 2 line at 2.67 GB (test run: 8.0 ms), plus a little for unpacking"},
+         "hint": "your Lab 2 line at 2.67 GB (the test run's line says 8.0 ms), plus a little for unpacking"},
         {"id": "ppl_w4", "step": "w4", "label": "4-bit 4B perplexity on the fixed text", "metric": "file:quality.txt:perplexity: ([\\d.]+)", "unit": "",
          "hint": "step 2's perplexity, then: lower for a bigger model, higher for coarser weights"},
     ],

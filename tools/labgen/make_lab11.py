@@ -87,7 +87,8 @@ def long_step(step_id, title, explain, watch, extra="", parts="kv,ttft,stall", m
         "explain": explain,
         "watch": watch,
         "after": AFTER[step_id],
-        "command": (self_serve(model, "{{max_len}}", extra)
+        # A step's own bubbles watch server lines too (chunking off's warning): copy those lines to the console with the rest.
+        "command": (self_serve(model, "{{max_len}}", extra, grep="|".join(["Model loading took|GPU KV cache size|Maximum concurrency"] + [b["pattern"] for b in bubbles]))
                     + f"python3 tools/lab11/longctx.py --port {{{{port}}}} --model {model} --long {{{{long}}}} --bandwidth {{{{bandwidth}}}} --parts {parts} --out {{{{run_dir}}}} | tee -a {{{{run_dir}}}}/longctx.txt"),
         "annotations": {**UTIL_SELF, **SELF_ANN, **LONG_ANN, **EXTRA_ANN},
         # By title, not position: the shared list grows. FREE_BUBBLES are in it.
