@@ -117,7 +117,7 @@ public sealed class SetupView : ScrollViewer
         if (_app.GpuWarning is { } warn) body.Children.Add(Ui.T(warn, 13.5, Skin.Warn));
         body.Children.Add(Ui.V(4, Ui.T("The card in this PC", 13, Skin.Soft, FontWeight.SemiBold), pick,
             Ui.T("Labs 2, 11 and 12 take the memory bandwidth from it, and Labs 2 and 5 the bus width, unless you've typed your own. " +
-                 "Both measure the card in this PC, so pick another only when Setup got yours wrong or couldn't find it " +
+                 "These labs measure the card in this PC, so pick another only when Setup got yours wrong or couldn't find it " +
                  "(nvidia-smi can't see it, say). A version the files don't describe, such as the GDDR6 RTX 4070, needs its values typed into the labs.", 12.5, Skin.Dim)));
         if (_app.Gpus.Problems.Count > 0)
             body.Children.Add(Ui.T("Card files that couldn't be read: " + string.Join("; ", _app.Gpus.Problems), 12.5, Skin.Warn));

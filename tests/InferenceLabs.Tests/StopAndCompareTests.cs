@@ -36,6 +36,13 @@ public class StopAndCompareTests
     [InlineData("1,000-2,000", 1500, "tok/s", "inside your range")]    // commas that group thousands
     [InlineData("–3", -3, "ms", "· 0% vs your")]                        // an en dash used as a minus
     [InlineData(".5", 0.5, "s", "· 0% vs your")]
+    [InlineData("3 to -5", -1, "ms", "inside your range")]             // "to" is the separator, not a unit
+    [InlineData("0 to -5", -3, "%", "inside your range")]
+    [InlineData("-5 to-1", -3, "ms", "inside your range")]
+    [InlineData("3 into 5", 4, "ms", "+33% vs your")]                  // "into" is a word, not "to": no range, 3 is read
+    [InlineData("0,001", 0.001, "s", "· 0% vs your")]                  // a lone 0 before the comma: a decimal
+    [InlineData("12,345", 12345, "tok/s", "· 0% vs your")]             // thousands
+    [InlineData("1,000,000", 1000000, "tok/s", "· 0% vs your")]
     public void A_prediction_keeps_its_sign_and_a_percentage_is_compared_in_points(string predicted, double measured, string unit, string expected) =>
         Assert.Contains(expected, StepView.Compare(predicted, measured, unit).text);
 

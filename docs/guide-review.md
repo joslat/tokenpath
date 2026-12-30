@@ -720,12 +720,33 @@ FP8 kernel a newer card selects, and its FP8 checkpoint step says what each kind
 setup guide, the tour and the roadmap say Labs 2, 11 and 12 take the bandwidth; Lab 5's port bubble names Labs 10 to 12;
 Lab 4's chip says multiples of 1 + the draft tokens; the README lists Git; `run_app.py` and the enforce-eager glossary
 entry; Lab 2's throughput sentence counts per-request bookkeeping; the next lab's card has a fixed tour name, so the route
-image marks it whichever lab it is, and its caption mentions CONTINUE HERE; the app map's and Setup's callouts no longer
-cover text.
+image marks it whichever lab it is, and its caption mentions CONTINUE HERE; Setup's first callout and the app map's third
+no longer cover text.
 
 Left as low: Lab 12's behaviour on RTX 40 and newer cards is read from vLLM's source, not run; "1e3" reads as 1; the
 recall test checks each formula's piece count and own order, not every valid order; and round 26's lows.
 
 Checks after the fixes: the content checks pass, the generators reproduce every lab, chipcheck and guidecheck are clean,
 the scrub tests pass (11), and the tests pass: InferenceSizer 72, InferenceLabs 199 (3 skipped without WSL), Observatory
+233 (2 skipped without a live server).
+
+## Round 28: the round 27 fixes
+
+One fresh reviewer checked round 27's fixes, code and content. No high; two mediums, both fixed, with the lows:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R28-1 | medium | The new range pattern let "to" count as a unit, so the minus after it became the separator: "3 to -5" read as 3 to 5, and "0 to -5" as 0 to 5 (a natural range for Lab 10's ITL change). | "to" separates only as a whole word and is never a unit; "into" is no separator. Four new cases in the test. |
+| R28-2 | medium | Changing the scenario once a recall's formula was placed, or once the step was done, reset the stage but not what it shows: the pieces stayed hidden, the estimate box or the inputs stayed visible, and nothing could be picked. Round 27's test covered only a recall still being built. | The recall recalculates after it restarts. The test now changes scenario at all three stages. |
+
+Lows fixed: a number too long for a double reads as no number, not as infinity; "0,001" is a decimal, while "12,345" and
+"1,000,000" still group thousands; the next lab's card and its wrapper frame the same box; the Servers step's label and
+unit check read right on data-center and desktop cards alike; Setup says "These labs measure the card", and its image is
+re-rendered; round 27's line on the docs callouts now names the two it moved.
+
+Left as low: on the app map, marks 1 and 2 sit over the cut-off ends of two sidebar subtitles; names with digits in a
+prediction ("H100", "Qwen3-4B: 30") are read as numbers; "-2 –3" reads as -3 to -2; and the lows of rounds 26 and 27.
+
+Checks after the fixes: the content checks pass, the generators reproduce every lab, chipcheck and guidecheck are clean,
+the scrub tests pass (11), and the tests pass: InferenceSizer 72, InferenceLabs 206 (3 skipped without WSL), Observatory
 233 (2 skipped without a live server).

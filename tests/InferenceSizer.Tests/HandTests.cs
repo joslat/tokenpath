@@ -150,6 +150,24 @@ public class HandTests
         Assert.Equal(7, vm.RecallPool.Count);
         Assert.DoesNotContain(vm.RecallPool, p => p.Name == "the desktop's share");
         Assert.Equal(5, vm.Top.Concat(vm.Bottom).Count(p => p.IsSlot));
+
+        // Once the formula is placed (estimating), and once the step is done, a new scenario also starts from the pieces.
+        foreach (var finish in new[] { false, true })
+        {
+            var st = Steps.Get(StepId.Fit);
+            foreach (var name in st.Top(vm.Sizing).Concat(st.Bottom(vm.Sizing)).Where(p => !p.IsOperator).Select(p => p.Name).ToList()) Pick(vm, name);
+            Assert.Equal(1, vm.RecallStage);
+            if (finish) { vm.RevealCommand.Execute(null); Assert.Equal(2, vm.RecallStage); }
+            vm.SelectedPreset = Presets.All.First(p => p.Name.StartsWith(finish ? "Chatbot, 70B" : "Small helpdesk", StringComparison.Ordinal));
+            Dispatcher.UIThread.RunJobs();
+            Assert.Equal(0, vm.RecallStage);
+            Assert.True(vm.IsRebuilding);
+            Assert.False(vm.CanGuess);
+            Assert.False(vm.ShowInputs);
+            Assert.Equal("?", vm.Result);
+            Assert.Equal(7, vm.RecallPool.Count);
+            Assert.Equal(5, vm.Top.Concat(vm.Bottom).Count(p => p.IsSlot));
+        }
         vm.Recall = false;
         w.Close();
     }

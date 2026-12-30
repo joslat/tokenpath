@@ -403,7 +403,7 @@ public sealed class StepView : Border
         // groups thousands ("1,000"); any other comma between digits is a decimal point ("3,5"). A minus counts at the
         // start of a number ("-2", "−2", "–2"); between two numbers it makes a range ("2-4", "-5 to -1", "80%-90%").
         var text = predicted.Replace('\u2212', '-');
-        text = Regex.Replace(text, @"(?<=[0-9]),(?=[0-9]{3}(?![0-9]))", "");
+        text = Regex.Replace(text, @"(?<=(?<![0-9.])[1-9][0-9]{0,2}(?:,[0-9]{3})*),(?=[0-9]{3}(?![0-9]))", "");   // not after a lone 0: "0,001" is a decimal
         text = Regex.Replace(text, @"(?<=[0-9]),(?=[0-9])", ".");
         text = Regex.Replace(text, @"(^|\s)–(?=[0-9.])", "$1-");
         bool pct = unit == "%";
@@ -412,8 +412,8 @@ public sealed class StepView : Border
         static double Clean(double x, int digits) => Math.Round(x, digits) + 0.0;   // + 0.0 turns -0 into 0
         static string Signed(double x) { var r = Clean(x, 2); return (r > 0 ? "+" : "") + P(r); }
         static string SignedPct(double fraction) { var r = Clean(fraction * 100, 0); return (r > 0 ? "+" : "") + r.ToString("0", CultureInfo.InvariantCulture) + "%"; }
-        static bool Read(string v, out double x) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out x);
-        var range = Regex.Match(text, $@"(?<![0-9.])(?<a>{Num})(?:\s*(?:%|[A-Za-zµ/]+))?(?<pre>\s*)(?<sep>-|–|to)(?<post>\s*)(?<b>{Num})");
+        static bool Read(string v, out double x) => double.TryParse(v, NumberStyles.Float, CultureInfo.InvariantCulture, out x) && double.IsFinite(x);
+        var range = Regex.Match(text, $@"(?<![0-9.])(?<a>{Num})(?:\s*(?:%|(?!to\b)[A-Za-zµμ/]+))?(?<pre>\s*)(?<sep>-|–|\bto\b)(?<post>\s*)(?<b>{Num})");
         if (range.Success && Read(range.Groups["a"].Value, out var a) && Read(range.Groups["b"].Value, out var b))
         {
             // "-3 -5": after a negative first number, a minus with a space before it and none after is the second's sign.

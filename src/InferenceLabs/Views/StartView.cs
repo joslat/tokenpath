@@ -203,7 +203,13 @@ public sealed class StartView : ScrollViewer
         {
             Control card = LabCard(l, l.Id == _nextId);
             // The next lab's card also answers to a fixed name, so a tour or a docs shot can point at it whichever lab it is.
-            if (l.Id == _nextId) card = new Border { Child = Ui.Tour(card, "TourLabCard_next") };
+            if (l.Id == _nextId)
+            {
+                // The wrapper takes the card's margin, so both names frame the same box.
+                var margin = card.Margin;
+                card.Margin = default;
+                card = new Border { Margin = margin, Child = Ui.Tour(card, "TourLabCard_next") };
+            }
             cards.Children.Add(Ui.Tour(card, $"TourLabCard_{l.Id}"));
         }
         return Ui.Tour(Ui.V(8, head, summary, cards), $"TourStage_{s.Id}");

@@ -211,7 +211,7 @@ public static class Steps
         new(StepId.Servers, "Servers", "How many servers is that?", "Do you want one spare server (N+1)? How fast will traffic grow?",
             "A server (node) has 8 GPUs. TP is GPUs per copy, so 8 ÷ TP copies fit on each server. A desktop card counts PCs instead: one copy per PC.")
         {
-            ResultName = "Servers (nodes), or PCs for a desktop card", ResultUnit = Unit.Count, Inputs = ["tp", "copyload"],
+            ResultName = "Servers (nodes)", ResultUnit = Unit.Count, Inputs = ["tp", "copyload"],
             Result = s => new(s.Servers, s.Desktop ? "PCs" : "servers", N(s.Servers, 0)),
             Top = s => [new(N(s.Copies, 0), "copies", Unit.Count, "Complete running models."),
                 "×", new(N(s.W.Tp), "GPUs per copy (TP)", Unit.Count, "TP2 means each copy is split over 2 GPUs. It does not mean 2 servers or 2 copies.")],
@@ -219,7 +219,7 @@ public static class Steps
                 : new("8", "GPUs per server", Unit.Constant, "An HGX or DGX server holds 8 GPUs.")],
             InYourHead = s => s.Desktop ? $"One PC per copy: {Count(s.Copies, "copy", "copies")}, {Count(s.Servers, "PC", "PCs")}."
                 : $"8 ÷ TP{s.W.Tp} = {Count(8 / s.W.Tp, "copy", "copies")} per server. {N(s.Copies, 0)} ÷ {8 / s.W.Tp}, round up.",
-            UnitCheck = "GPUs ÷ GPUs per server = servers (on a desktop card: GPUs ÷ GPUs per PC = PCs)",
+            UnitCheck = "GPUs ÷ GPUs per server (or PC) = servers (or PCs)",
             Trap = "Mixing up instance, node and TP. Instance = one copy. Node = one server. TP = GPUs per copy.",
             Verdict = s => s.Desktop ? ($"A desktop card: count PCs, not 8-GPU servers. {Count(s.Servers, "PC", "PCs")} at peak; one failure and you miss the target, so keep a spare.", false)
                 : (s.Servers * 8 / s.W.Tp - s.Copies) is > 0 and var spare ? ($"{Count(spare, "more copy fits", "more copies fit")} in the empty slots: that is your headroom.", false)

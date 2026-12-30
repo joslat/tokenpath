@@ -429,7 +429,8 @@ public partial class CalculatorViewModel : ObservableObject
     partial void OnSelectedPresetChanged(Preset? value)
     {
         // A recall starts again on the new scenario: its formula can have other pieces (a desktop card has one more).
-        if (value?.Create(_catalog) is { } w) { _solved.Clear(); ClearGuess(); _placed.Clear(); Change(w); if (RecallActive) NewRecall(); }
+        // NewRecall resets the stage; Recalculate then refreshes what that stage shows (the pool, the slots, the guess box).
+        if (value?.Create(_catalog) is { } w) { _solved.Clear(); ClearGuess(); _placed.Clear(); Change(w); if (RecallActive) { NewRecall(); Recalculate(); } }
         else if (value is not null) Warning = $"\"{value.Name}\" needs a model or GPU that is not in catalog.json.";
         // Clear the box so that the same preset (or another surprise) can be picked again.
         if (value is not null) Avalonia.Threading.Dispatcher.UIThread.Post(() => SelectedPreset = null);
