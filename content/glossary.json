@@ -387,6 +387,30 @@
     "continuous batching": {
       "title": "Continuous batching",
       "text": "The engine runs one step for every sequence in the batch at once, and adds or removes sequences between steps instead of waiting for a whole batch to finish. A new request joins as soon as there's room in the KV cache, so short answers don't wait for long ones."
+    },
+    "structured output": {
+      "title": "Structured output",
+      "text": "Asking the server for an answer in a fixed shape, usually a JSON schema (OpenAI's response_format). The server enforces it with constrained decoding, so the answer always parses, as long as it's allowed to finish. vLLM, SGLang, TensorRT-LLM and NIM all offer it; agents use it for tool calls."
+    },
+    "JSON schema": {
+      "title": "JSON schema",
+      "text": "A JSON document that describes another: which fields an object has, which are required, their types, the allowed values of an enum. A server compiles it into a grammar to constrain the model's answer."
+    },
+    "constrained decoding": {
+      "title": "Constrained decoding",
+      "text": "At every decode step, set the logits of every token that would break a grammar to minus infinity, so sampling can only pick tokens that keep the answer valid. The mask is computed on the CPU for each sequence, from the grammar's current state, while the GPU runs the model."
+    },
+    "xgrammar": {
+      "title": "xgrammar",
+      "text": "An open-source grammar engine from CMU and the MLC team, vLLM's default for structured output and used by SGLang and TensorRT-LLM too. It compiles a schema into a pushdown automaton and precomputes, for most states, which tokens are allowed, so each step's mask is fast. Compiled grammars are cached by the schema's text."
+    },
+    "llguidance": {
+      "title": "llguidance",
+      "text": "Microsoft's grammar engine in Rust, behind the guidance library, and one of vLLM's structured-output backends (guidance). It compiles a schema quickly and computes each step's mask on the fly with a fast parser, instead of precomputing tables."
+    },
+    "logits": {
+      "title": "Logits",
+      "text": "The model's raw score for every token in the vocabulary at one step, before softmax turns them into probabilities. Sampling, temperature, and constrained decoding all work on the logits."
     }
   },
   "flags": {

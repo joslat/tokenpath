@@ -6,7 +6,7 @@ One window, five kinds of page. Press **? Tour** (or F1) on any page and it walk
 
 1. **Start here:** what you'll learn, the route, and your next lab.
 2. **Tools:** Setup checks your PC, the Calculator sizes a service, Observe watches a server.
-3. **Labs, by stage:** nine labs in four stages. A ✓ means done; under each lab, how many of its steps you've done.
+3. **Labs, by stage:** ten labs in four stages. A ✓ means done; under each lab, how many of its steps you've done.
 4. **Status:** WSL, keys and the last check. Click any chip to open Setup.
 5. **The page** you picked.
 

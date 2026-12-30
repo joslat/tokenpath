@@ -44,6 +44,11 @@
       "number": 9,
       "id": "lab9",
       "file": "lab9.json"
+    },
+    {
+      "number": 10,
+      "id": "lab10",
+      "file": "lab10.json"
     }
   ]
 }

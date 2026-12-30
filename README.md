@@ -14,7 +14,7 @@
     <td align="center"><a href="docs/tour/observe.md"><img src="docs/tour/img/hero-observe.png" height="220" alt="Observe: the serving stack, layer by layer"></a></td>
   </tr>
   <tr>
-    <td align="center"><b><a href="docs/tour/labs.md">Nine labs</a></b><br>predict · measure · explain</td>
+    <td align="center"><b><a href="docs/tour/labs.md">Ten labs</a></b><br>predict · measure · explain</td>
     <td align="center"><b><a href="docs/tour/calculator.md">Calculator</a></b><br>traffic in, GPUs out</td>
     <td align="center"><b><a href="docs/tour/observe.md">Observe</a></b><br>watch the server work</td>
   </tr>
@@ -36,7 +36,7 @@ Labs 2–5 run on one consumer NVIDIA GPU with 8 GB; Lab 1 uses NVIDIA's free ho
 | Thread | What you learn | Where |
 |---|---|---|
 | **How inference works** | Prefill and decode. Why decode is bound by memory bandwidth. The KV cache, continuous batching, and TTFT, ITL and throughput. Where the throughput–latency curve bends (the knee). | Labs 1, 2, 5 · Observe |
-| **Performance techniques** | Prefix caching. Speculative decoding (EAGLE-3 and n-gram). 4-bit weights. Tensor parallelism vs replicas. Disaggregated prefill and decode. KV-aware routing. | Labs 2–4, 6–8 |
+| **Performance techniques** | Prefix caching. Speculative decoding (EAGLE-3 and n-gram). 4-bit weights. Structured output: what a JSON schema costs per token and per schema. Tensor parallelism vs replicas. Disaggregated prefill and decode. KV-aware routing. | Labs 2–4, 6–8, 10 |
 | **Sizing and cost** | Turning a customer's traffic into GPUs, replicas, servers and cost per million tokens, from numbers you measured yourself | Calculator · Lab 5 |
 | **NVIDIA's serving stack** | AIPerf for benchmarking. build.nvidia.com's hosted endpoints. NIM containers and their profiles. The GPU's path through the Windows driver, WSL 2 and the container toolkit. AIConfigurator for planning. Dynamo's KV-aware router and its mocker. The GPU and NIM Operators on Kubernetes. | Labs 1, 5–9 · Observe |
 
@@ -72,7 +72,7 @@ The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more
 | **Calculator** | A customer's traffic turned into GPUs, servers and cost per million tokens, one formula at a time | [tour](docs/tour/calculator.md) |
 | **Observe** | An agent beside the server it calls: live from a vLLM or NIM server's `/metrics`, or simulated on your card or a data-center one (L40S to B200), with scripted scenarios such as KV cache pressure. Record a run and replay it slowly, with narration | [tour](docs/tour/observe.md) |
 
-**Nine labs**, each with steps, predictions and a visual report:
+**Ten labs**, each with steps, predictions and a visual report:
 
 | Lab | What you learn | Runs on |
 |---|---|---|
@@ -85,6 +85,7 @@ The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more
 | 7. Multi-GPU in simulation: Dynamo mocker, KV-aware routing | Routing on KV-cache overlap, without a GPU | CPU (simulated) |
 | 8. TP2 or two replicas? Predicted, then simulated | The latency vs throughput trade of tensor parallelism | CPU (simulated) |
 | 9. The cloud-native way: Kubernetes, CPU only | The objects a GPU cluster would use, and NVIDIA's GPU and NIM Operators, on a local kind cluster | CPU, Docker |
+| 10. Structured output: what a schema costs | JSON with and without a grammar: validity greedy and sampled, ITL per token, a new schema's compile, the first request; xgrammar, llguidance and Outlines | Your GPU, vLLM |
 
 ## What you need
 
@@ -119,7 +120,7 @@ Double-click `start-labs.cmd`, or run it from a terminal in the repo folder. It 
 start-labs                 :: Start here (Setup first while something blocks Lab 1)
 start-labs calculator      :: the Calculator
 start-labs observe         :: Observe
-start-labs lab5            :: any lab, lab1 to lab9
+start-labs lab5            :: any lab, lab1 to lab10
 ```
 
 In PowerShell, type `.\start-labs.cmd`. `dotnet run --project src/InferenceLabs` works too.

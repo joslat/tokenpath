@@ -78,11 +78,12 @@
     {
       "id": "engine",
       "title": "The engine on your GPU",
-      "summary": "Serve small models with vLLM on your own GPU and measure the decode floor, batching, prefix caching and speculative decoding.",
+      "summary": "Serve small models with vLLM on your own GPU and measure the decode floor, batching, prefix caching, speculative decoding and structured output.",
       "labs": [
         "lab2",
         "lab3",
-        "lab4"
+        "lab4",
+        "lab10"
       ]
     },
     {
@@ -685,6 +686,56 @@
           "id": "r3",
           "question": "What would you autoscale NIM replicas on, and why not GPU utilisation?",
           "answer": "A GPU looks busy whether latency is fine or terrible, so utilisation doesn't tell you the SLO is at risk. Scale on what the SLO is about: requests waiting (vLLM's num_requests_waiting, or a NIM's equivalent), or TTFT and ITL against their targets. A new replica takes minutes to pull its image and weights, so keep headroom and pre-download models with a NIMCache rather than scaling at the last moment."
+        }
+      ]
+    },
+    "lab10": {
+      "minutes": 30,
+      "realness": "measured",
+      "where": "your GPU, vLLM",
+      "layers": [
+        "client",
+        "engine"
+      ],
+      "teaches": "structured output · JSON schemas and grammars · constrained decoding · xgrammar, llguidance and Outlines",
+      "outcome": "You'll be able to say what [[structured output]] guarantees (the shape of an answer that finishes) and what it doesn't (the facts, or an answer cut off by max_tokens), measure what a grammar costs per token, per new schema and once per server, and explain why vLLM's default moved from Outlines to [[xgrammar]].",
+      "needs": [
+        {
+          "kind": "step",
+          "lab": "lab2",
+          "step": "vllm",
+          "label": "vLLM installed (Lab 2, step 2)",
+          "why": "The servers run the vLLM that Lab 2 installed in ~/.venvs/vllm, with its grammar engines."
+        },
+        {
+          "kind": "setup",
+          "check": "gpu",
+          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
+          "why": "The model runs on your GPU; the grammar's masks are computed on your CPU beside it."
+        }
+      ],
+      "pointers": [],
+      "recall": [
+        {
+          "id": "r1",
+          "question": "The model already wrote valid JSON when greedy. Why use a schema at all?",
+          "answer": "Greedy decoding follows the model's best guess, and here that guess was valid JSON. In production, answers are usually sampled, models are smaller or prompts sloppier, and one answer in twenty wrapped in a code fence breaks a strict parser. The grammar masks every token that would break the schema before sampling, so the shape holds whatever is picked, for about a percent of ITL.",
+          "value": "fh",
+          "unit": ""
+        },
+        {
+          "id": "r2",
+          "question": "Why did Outlines slow eight users down so much more than one, when xgrammar barely did?",
+          "answer": "Every sequence needs its own mask at every step, computed on the CPU before the GPU can sample. Outlines assembles each mask as it goes; with eight sequences, the GPU waits for eight of them every step. xgrammar precomputes most of the masks when it compiles the grammar, and llguidance computes them with a fast parser, so their per-step work stays small next to the model's step.",
+          "value": "itl8",
+          "unit": "%"
+        },
+        {
+          "id": "r3",
+          "question": "What would you tell a team whose first structured request after each deployment is slow?",
+          "answer": "The first request pays for the grammar engine's set-up for the model's vocabulary (half a second with xgrammar here, two with llguidance), and a new schema pays for its own compile. Send one structured request with each schema you use when the server starts, before traffic arrives, and reuse schemas: compiled grammars are cached by the schema's text.",
+          "value": "first",
+          "unit": "ms"
         }
       ]
     }

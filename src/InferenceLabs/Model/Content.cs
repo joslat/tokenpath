@@ -198,6 +198,9 @@ public sealed class ReportRow
     public string Step { get; set; } = "";
     /// <summary>For "csv" blocks: a file glob in the step's run folder ("**/agg/pareto.csv").</summary>
     public string? File { get; set; }
+    /// <summary>For "compare" blocks: replaces {key} in each column's metric or text, so several rows can read one
+    /// step's output, one line each ("result {key}: ttft ([\d.]+)").</summary>
+    public string? Key { get; set; }
 }
 
 public sealed class ReportCol

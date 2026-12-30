@@ -170,11 +170,15 @@ public sealed partial class ReportView
         return wrap;
     }
 
-    string Cell(ReportCol c, string step)
+    string Cell(ReportCol c, string step, string? key = null)
     {
-        if (c.Text is { Length: > 0 } t) return _ctx.MeasureText(t, step) ?? "–";
-        return _ctx.Measure(c.Metric ?? "", step) is double v ? FmtNum(v, c.Fmt, c.Unit) : "–";
+        if (c.Text is { Length: > 0 } t) return _ctx.MeasureText(Keyed(t, key), step) ?? "–";
+        return _ctx.Measure(Keyed(c.Metric ?? "", key), step) is double v ? FmtNum(v, c.Fmt, c.Unit) : "–";
     }
+
+    /// <summary>A row's key in a column's metric: {key} becomes the row's key, regex-escaped.</summary>
+    static string Keyed(string metric, string? key) =>
+        key is null ? metric : metric.Replace("{key}", System.Text.RegularExpressions.Regex.Escape(key), StringComparison.Ordinal);
 
     Control CompareBlock(ReportBlock b, string title)
     {
@@ -183,8 +187,9 @@ public sealed partial class ReportView
         foreach (var r in b.Rows)
         {
             var hasRun = _ctx.Notebook.Latest(r.Step) != null;
-            rows.Add(new[] { $"{_ctx.StepNumber(r.Step)}. {r.Label}" }
-                .Concat(b.Cols.Select(c => hasRun ? Cell(c, r.Step) : "–")).ToArray());
+            string? key = r.Key is null ? null : Fill(r.Key);       // a key may name a parameter: "schema c{{users}}"
+            rows.Add(new[] { $"{_ctx.StepNumber(r.Step)}. {Fill(r.Label)}" }
+                .Concat(b.Cols.Select(c => hasRun ? Cell(c, r.Step, key) : "–")).ToArray());
         }
         var widths = "2.2*" + string.Concat(b.Cols.Select(_ => ",1*"));
         var parts = new List<Control> { Table(head, rows, widths) };
@@ -192,8 +197,8 @@ public sealed partial class ReportView
         {
             var chart = new BarChart { Title = Fill(bar.Label), Unit = bar.Unit, EmptyText = "Run the steps above first." };
             foreach (var r in b.Rows)
-                if (_ctx.Notebook.Latest(r.Step) != null && _ctx.Measure(bar.Metric ?? "", r.Step) is double v)
-                    chart.Bars.Add(new BarItem($"{_ctx.StepNumber(r.Step)}. {r.Label}", v, FmtNum(v, bar.Fmt, bar.Unit)));
+                if (_ctx.Notebook.Latest(r.Step) != null && _ctx.Measure(Keyed(bar.Metric ?? "", r.Key is null ? null : Fill(r.Key)), r.Step) is double v)
+                    chart.Bars.Add(new BarItem($"{_ctx.StepNumber(r.Step)}. {Fill(r.Label)}", v, FmtNum(v, bar.Fmt, bar.Unit)));
             parts.Add(Ui.Card(chart, 14));
         }
         MdTable(MdH(title), head, rows);

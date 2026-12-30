@@ -165,10 +165,15 @@ end of life in May 2027; its successor, Zensical, reads the same `mkdocs.yml`.
 Setup rows in a narrow window, Home and End, and `--observe replay:0`. See
 [guide-review.md](guide-review.md#leftovers-fixed-on-the-improvements-branch).
 
-**Still open (low):**
-- After a walkthrough stop that opens another page, Back can't return to the tour's own page. No shipped tour has such
+**Still open:**
+- **vLLM can refuse to start when Windows' display is idle (medium).** The labs size vLLM's memory from `nvidia-smi`'s
+  free memory, less the headroom. In WSL, with the display asleep, `nvidia-smi` reported 7,737 MiB free while CUDA
+  itself saw 6.93 GiB, so vLLM asked for more than it could get and stopped ("Free memory on device … is less than
+  desired GPU memory utilization"). A headroom of 1,024 MiB works around it. Fix: read the free memory through CUDA in
+  the vLLM venv (`torch.cuda.mem_get_info`), as vLLM's own check does, and take the smaller of the two.
+- (Low) After a walkthrough stop that opens another page, Back can't return to the tour's own page. No shipped tour has such
   a stop yet.
-- `ReplayViewTests.RecordWithTheButtonThenReplayFromThePage` failed once while all three test projects ran at the same
+- (Low) `ReplayViewTests.RecordWithTheButtonThenReplayFromThePage` failed once while all three test projects ran at the same
   time, then passed in fifteen later runs, under load too. C: was full at the time, which would stop the recording from
   saving; the test now says how long it waited, what it found and how much disk was free, so a repeat will say why.
 
@@ -227,13 +232,18 @@ missing a target. **Price N users in the Calculator** sends that level to the Co
 
 Each follows the same pattern: predict, measure on one GPU, explain the gap.
 
-- **Quantization:** BF16 against FP8 and 4-bit weights (AWQ, GPTQ), and an FP8 KV cache. Bytes per token, decode
-  speed and a small quality check.
+- **Structured output (built, Lab 10):** 20 order messages sent five ways, at one user and eight: the schema only in
+  the prompt, with response_format json_schema, a new schema each time, and sampled at temperature 1 free and with the
+  schema; with xgrammar, llguidance and, optionally, Outlines and a smaller model. On an RTX 3070 with Qwen3-1.7B: greedy
+  free answers already matched the schema (20/20); sampled, 19/20 free and 20/20 with it; xgrammar cost +0.6% ITL at
+  one user and +1.5% at eight, +2 ms per new schema and about 0.5 s for the first structured request after start-up;
+  Outlines cost +840 ms per new schema and +43% ITL at eight users.
+- **Quantization (next, Lab 11):** BF16 against FP8 and 4-bit weights, and an FP8 KV cache. Bytes per token, decode
+  speed and a small quality check. Written; waits for a 4.7 GB download of the quantized checkpoints to be measured.
 - **Long context:** how the KV cache grows with the prompt, chunked prefill, and TTFT against prompt length.
 - **Engines compared:** SGLang's RadixAttention against vLLM's prefix cache on the same agent workload; llama.cpp for
   CPU-only machines.
 - **TensorRT-LLM:** build an engine and compare it with vLLM, on cards and drivers it supports.
-- **Structured output:** the cost of guided decoding (JSON schemas, grammars).
 - **LoRA:** many adapters on one base model, and what switching between them costs.
 
 ## 9. Share a card's results
