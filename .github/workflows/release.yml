@@ -27,13 +27,13 @@ jobs:
       DOTNET_NOLOGO: "1"
       PYTHONIOENCODING: utf-8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -50,7 +50,7 @@ jobs:
       - name: Package
         run: python tools/release/package.py --version ${{ steps.version.outputs.version }} --out dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: tokenpath-${{ steps.version.outputs.version }}-win-x64
           path: dist/*.zip

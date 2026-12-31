@@ -286,7 +286,7 @@ public class EnergyReportTests
             view.GetVisualDescendants().OfType<StackPanel>().Single(x => x.Name == "SweepCost").BringIntoView();
             Dispatcher.UIThread.RunJobs();
             Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(w)?.Save(Path.Combine(shots, "report-sweep-cost.png"));
+            Avalonia.Headless.HeadlessWindowExtensions.CaptureRenderedFrame(w)?.Save(Path.Combine(shots, "report-sweep-cost.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
         }
         var go = view.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "SweepToCalculator");
         Assert.Equal("Price 8 users in the Calculator →", go.Content);
