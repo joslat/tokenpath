@@ -605,6 +605,9 @@ public sealed class MainWindow : Window
     {
         foreach (var c in _views.Values.OfType<CalculatorView>()) c.Save();
         foreach (var o in _views.Values.OfType<ObservatoryView>()) o.Dispose();
+        // A server still up stops with the app: its record says so, for the reports' check of which server answered.
+        foreach (var v in _views.Values.OfType<LabView>())
+            foreach (var s in v.Ctx.Steps) s.NoteServerEnded();
         // Everything still running in Ubuntu, in every lab (a server keeps going when you leave its page) and the
         // AIPerf dashboard, stopped together: one wsl.exe, a few seconds at most.
         WslRunner.StopAllBlocking(_views.Values.OfType<LabView>().SelectMany(v => v.Ctx.Steps.Select(s => s.Runner))

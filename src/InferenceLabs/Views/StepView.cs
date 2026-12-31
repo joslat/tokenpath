@@ -77,6 +77,8 @@ public sealed class StepView : Border
     State _state = State.NotRun;
     string _stateDetail = "";
     string _runDirArg = "";
+    /// <summary>This server's record while it runs (written when it became ready), to stamp its stop on.</summary>
+    RunRecord? _serviceRec;
 
     sealed class PredRow
     {
@@ -91,6 +93,9 @@ public sealed class StepView : Border
         _s = step;
         _ctx = ctx;
         _n = ctx.StepNumber(step.Id);
+        // A server a shared result maps: a measured step it answers can change which of its starts the report reads.
+        if (step.Kind == "service" && ctx.Share is { } share && share.Served.ContainsValue(step.Id))
+            ctx.RunCompleted += id => { if (share.Served.ContainsKey(id)) Dispatcher.UIThread.Post(FillMeasured); };
 
         Background = Skin.Card;
         BorderBrush = Skin.Line;
@@ -375,15 +380,41 @@ public sealed class StepView : Border
 
     void FillMeasured()
     {
+        var earlier = EarlierAnsweringStart();
         foreach (var row in _preds)
         {
             var v = _ctx.Measure(row.Def.Metric, row.Def.Step);
             if (v == null) { if (_ctx.Notebook.Latest(_s.Id) != null) row.Measured.Text = "measured: not in this run's results"; continue; }
             var (text, brush) = Compare(row.Pred.Text ?? "", v.Value, row.Def.Unit);
+            if (earlier is var (start, steps) && MeasureAt(start, row.Def) is double r && r != v.Value)
+            {
+                bool whole = Math.Abs(r - Math.Round(r)) < 1e-9 && Math.Abs(r) < 1e7;
+                text += $" · the report reads {Ui.Fmt(r, row.Def.Unit, whole ? 0 : -1)}, from this server's start at "
+                      + $"{start.StartedUtc.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.InvariantCulture)}, which answered {steps}";
+            }
             row.Measured.Text = text;
             row.Measured.Foreground = brush;
             row.Gap.IsVisible = true;
         }
+    }
+
+    /// <summary>For a server a lab's share block maps: the earlier start of it that answered the measurements, when it
+    /// has been started again since (the report reads that one), with the steps it answered; else null.</summary>
+    (RunRecord Start, string Steps)? EarlierAnsweringStart()
+    {
+        if (_s.Kind != "service" || _ctx.Share is not { } sh || !_ctx.AnsweringStarts(sh).TryGetValue(_s.Id, out var a)) return null;
+        if (a.Starts.Count != 1 || ReferenceEquals(a.Starts[0], _ctx.Notebook.Latest(_s.Id))) return null;
+        var nums = a.Steps.Select(id => _ctx.StepNumber(id).ToString(CultureInfo.InvariantCulture)).ToList();
+        return (a.Starts[0], nums.Count == 1 ? $"step {nums[0]}" : $"steps {string.Join(", ", nums.Take(nums.Count - 1))} and {nums[^1]}");
+    }
+
+    /// <summary>A prediction's value read at another run of this server.</summary>
+    double? MeasureAt(RunRecord start, PredictionDef def)
+    {
+        var was = _ctx.Pinned;
+        _ctx.Pinned = new() { [_s.Id] = start };
+        try { return _ctx.Measure(def.Metric, def.Step); }
+        finally { _ctx.Pinned = was; }
     }
 
     /// <summary>readyPattern is a regular expression (e.g. "A|B"); an invalid one falls back to a plain substring.</summary>
@@ -636,6 +667,8 @@ public sealed class StepView : Border
         if (skipped) _feed.Add("warn", "Skipped on this machine", "The step decided it isn't needed here: the last line above says why. It counts as done for its station.", Stamp());
         else if (code != 0 && !stopped) _feed.Add("error", $"The step failed (exit {code})", "The reason is usually in the last lines of the output.", Stamp());
 
+        NoteServerEnded();
+
         LastExit = code;
         LastStopped = stopped;
         SetState(code == 0 ? State.Done : stopped ? State.Stopped : skipped ? State.Skipped : State.Failed);
@@ -688,6 +721,15 @@ public sealed class StepView : Border
     }
 
     public void StopBlocking() => _runner?.StopBlocking();
+
+    /// <summary>Stamps this server's stop on its record, once: when its run ends, or when the app closes with it up.</summary>
+    public void NoteServerEnded()
+    {
+        if (_serviceRec is not { EndedUtc: null } rec) return;
+        rec.EndedUtc = DateTime.UtcNow;
+        _serviceRec = null;
+        _ctx.Notebook.Save();
+    }
     /// <summary>The runner of the current or last run, for stopping everything at once as the app closes.</summary>
     public WslRunner? Runner => _runner;
 
@@ -761,7 +803,7 @@ public sealed class StepView : Border
         {
             ServiceReady = true;
             SetState(State.Ready);
-            _ctx.Notebook.Runs.Add(new RunRecord
+            _serviceRec = new RunRecord
             {
                 StepId = _s.Id,
                 RunDir = _runDirArg,
@@ -770,7 +812,8 @@ public sealed class StepView : Border
                 ExitCode = 0,
                 Kind = "service",
                 Params = _startParams ?? _ctx.ParamSnapshot(),
-            });
+            };
+            _ctx.Notebook.Runs.Add(_serviceRec);
             _ctx.Notebook.Save();
             FillMeasured();
             _ctx.RaiseRunCompleted(_s.Id);

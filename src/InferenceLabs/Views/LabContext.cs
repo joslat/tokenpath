@@ -286,6 +286,37 @@ public sealed class LabContext
     /// <summary>The run a step's numbers are read from: the pinned one, else its latest successful run.</summary>
     public RunRecord? RunOf(string stepId) => Pinned is { } p && p.TryGetValue(stepId, out var r) ? r : Notebook.Latest(stepId);
 
+    /// <summary>The lab's share block, when its report shares a result (Labs 3 and 5).</summary>
+    public ReportShare? Share => Lab.Report.FirstOrDefault(b => b.Type == "share")?.Share;
+
+    /// <summary>The server run that answered a measured step's run: the last of the share block's servers (or rivals)
+    /// started before it and not stopped by then. A server recorded without a stop counts as possibly running.</summary>
+    public RunRecord? AnsweredBy(ReportShare sh, RunRecord run)
+    {
+        var servers = sh.Rivals.Concat(sh.Served.Values).ToHashSet();
+        return Notebook.Runs.Where(r => servers.Contains(r.StepId) && r.ExitCode == 0 && r.StartedUtc <= run.StartedUtc
+                                        && (r.EndedUtc is not DateTime end || end > run.StartedUtc))
+            .MaxBy(r => r.StartedUtc);
+    }
+
+    /// <summary>
+    /// For each server a share block maps: its measured steps whose latest run it answered, in order, and the starts
+    /// of it that answered them (one, normally; more when the server was started again between them). The report reads
+    /// each server at that one start (see <see cref="Pinned"/>), and the Run tab says so on a server started since.
+    /// </summary>
+    public Dictionary<string, (List<string> Steps, List<RunRecord> Starts)> AnsweringStarts(ReportShare sh)
+    {
+        var d = new Dictionary<string, (List<string>, List<RunRecord>)>();
+        foreach (var server in sh.Served.Values.Distinct())
+        {
+            var answered = sh.Served.Where(kv => kv.Value == server).OrderBy(kv => StepNumber(kv.Key))
+                .Select(kv => (Step: kv.Key, By: Notebook.Latest(kv.Key) is { } run ? AnsweredBy(sh, run) : null))
+                .Where(x => x.By?.StepId == server).ToList();
+            if (answered.Count > 0) d[server] = (answered.Select(x => x.Step).ToList(), answered.Select(x => x.By!).Distinct().ToList());
+        }
+        return d;
+    }
+
     /// <summary>The plan's value for a parameter and why, when the current value is the plan's; else null.</summary>
     public PlanValue? FromPlan(string id) =>
         Plan.Values.TryGetValue(id, out var pv) && ParamDefs.TryGetValue(id, out var p) && GpuText.Value(App.Gpu, p.Gpu) is null && Param(id) == pv.Value

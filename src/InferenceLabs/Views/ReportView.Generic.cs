@@ -123,26 +123,13 @@ public sealed partial class ReportView
     {
         var pins = new Dictionary<string, RunRecord>();
         split = null;
-        foreach (var server in sh.Served.Values.Distinct())
+        foreach (var (server, (steps, starts)) in _ctx.AnsweringStarts(sh))
         {
-            var answered = sh.Served.Where(kv => kv.Value == server).OrderBy(kv => _ctx.StepNumber(kv.Key))
-                .Select(kv => (Step: kv.Key, By: _ctx.Notebook.Latest(kv.Key) is { } run ? AnsweredBy(sh, run) : null))
-                .Where(x => x.By?.StepId == server).ToList();
-            var starts = answered.Select(x => x.By!).Distinct().ToList();
-            if (starts.Count == 1) { pins[server] = starts[0]; _answered[server] = answered.Select(x => x.Step).ToList(); }
+            if (starts.Count == 1) { pins[server] = starts[0]; _answered[server] = steps; }
             else if (starts.Count > 1)
-                split ??= $"{StepList(answered.Select(x => x.Step).ToList())} ran against different starts of {Titled(server)}, each with its own model, settings and KV cache (sized from the memory free at that start): run them again after one start";
+                split ??= $"{StepList(steps)} ran against different starts of {Titled(server)}, each with its own model, settings and KV cache (sized from the memory free at that start): run them again after one start";
         }
         return pins.Count > 0 ? pins : null;
-    }
-
-    /// <summary>The server run that answered a measured step's run: the last of the share block's servers (or rivals)
-    /// ready before it.</summary>
-    RunRecord? AnsweredBy(ReportShare sh, RunRecord run)
-    {
-        var servers = sh.Rivals.Concat(sh.Served.Values).ToHashSet();
-        return _ctx.Notebook.Runs.Where(r => servers.Contains(r.StepId) && r.ExitCode == 0 && r.StartedUtc <= run.StartedUtc)
-            .MaxBy(r => r.StartedUtc);
     }
 
     /// <summary>The steps a named value reads, through the values it's computed from.</summary>
@@ -164,9 +151,9 @@ public sealed partial class ReportView
         foreach (var (step, server) in sh.Served.OrderBy(kv => _ctx.StepNumber(kv.Key)))
         {
             if (_ctx.Notebook.Latest(step) is not RunRecord run) continue;
-            var by = AnsweredBy(sh, run);
+            var by = _ctx.AnsweredBy(sh, run);
             int n = _ctx.StepNumber(step), v = _ctx.StepNumber(server);
-            if (by is null) return $"step {n} ran with no server of this lab ready before it: start {Titled(server)}, then run step {n} again";
+            if (by is null) return $"step {n} ran when no server of this lab was running: start {Titled(server)}, then run step {n} again";
             if (by.StepId != server) return $"step {n} ran against {Titled(by.StepId)}, not {Titled(server)}: start step {v}, then run step {n} again";
         }
         return null;

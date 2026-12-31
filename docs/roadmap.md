@@ -326,9 +326,11 @@ into the table in [community/README.md](https://github.com/joslat/tokenpath/blob
 **Built for Labs 3 and 5:** a lab's report can declare a `share` block that names which of its values a result holds,
 so any lab can offer one without new code. Lab 3's holds the KV cache, the TTFT with and without the prefix cache,
 the hit rates with one prefix and with many, and the settings they depend on; Lab 5's holds the ITL at one user, the
-bandwidth floor, the knee and the peak throughput, and counts only when the last server ready before the sweep was
-vLLM, not NIM. The card and driver come from Setup's reading. Each lab has its own folder in `community/results/`
-and its own table.
+bandwidth floor, the knee and the peak throughput, and counts only when the server running as the sweep started was
+vLLM, not NIM. Each server records when it stops, so a measurement is credited to a server that was still up, and
+the result reads that server at the start that answered the measurements, even if it was started again since (its
+card on the Run tab then says which number the report reads). The card and driver come from Setup's reading. Each lab
+has its own folder in `community/results/` and its own table.
 
 **Still to do:** a first result from each card family.
 

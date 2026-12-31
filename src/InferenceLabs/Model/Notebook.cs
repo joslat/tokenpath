@@ -20,6 +20,10 @@ public sealed class RunRecord
     public bool Stopped { get; set; }
     public string Kind { get; set; } = "";
     public string Model { get; set; } = "";
+    /// <summary>A server step's stop: when its server stopped (Stop server, its own exit, or the app closing), so a
+    /// measurement is credited to a server that was running when it started. Null while it runs, for other steps, and
+    /// in runs recorded before this was kept (or when the app was killed): such a server counts as possibly running.</summary>
+    public DateTime? EndedUtc { get; set; }
     /// <summary>The lab's parameter values when the step ran, so a report quotes what ran, not today's values
     /// (a card found later can change a planned value). Null in runs recorded before this was kept.</summary>
     public Dictionary<string, string>? Params { get; set; }
