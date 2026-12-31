@@ -1,0 +1,1805 @@
+{"kind":"inference-labs.observe.session","format":1,"app":"InferenceLabs.Observatory.Tests 1.0.0","recorded_at":"2026-12-31T16:52:16.820Z","mode":"Live","model":"Qwen/Qwen3-0.6B","server":"vLLM 0.19.1","gpu":"NVIDIA GeForce RTX 3070","bandwidth_gbs":448,"agents":16,"batches":1,"duration_s":9.272,"events":1804}
+{"t":0,"e":"server","mode":"Live","endpoint":"http://127.0.0.1:8010","model":"Qwen/Qwen3-0.6B","kind":"vLLM","version":"0.19.1","nim":false,"container":false,"connected":true,"message":"Connected to vLLM 0.19.1 at http://127.0.0.1:8010, model Qwen/Qwen3-0.6B. Not a NIM, so the NIM layer is bypassed. Not in a container, so Docker is bypassed.","metrics_path":"/metrics","metrics_status":"polling /metrics every 500 ms"}
+{"t":0,"e":"gpu_status","text":"nvidia-smi every 500 ms"}
+{"t":0,"e":"driver","version":"560.94"}
+{"t":0,"e":"tool_pause","ms":600}
+{"t":0,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":115,"limit":220,"at":-0.399272}}
+{"t":0,"e":"metrics","m":{"at":-0.471962,"path":"/metrics","running":3,"waiting":0,"kv":0.767379679144385,"prompt":101121,"gen":2585,"pq":1106192,"ph":543952,"pre":0,"ok":44,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,6,7,8,8,11,18,23,27,47,47,47,47,47,47,47,47,47,47,47],"sum":36.78471255302429,"count":47},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[2376,2454,2525,2535,2537,2538,2538,2538,2538,2538,2538,2538,2538,2538,2538,2538,2538,2538,2538,2538],"sum":20.67332247682498,"count":2538},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,7,13,17,25,40,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44],"sum":56.70971465110779,"count":44},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,0,0,0,44],"sum":94513,"count":44},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,14,44,44,44,44,44,44],"sum":2520,"count":44},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[17,19,23,26,41,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44,44],"sum":30.309746003884356,"count":44},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]}}
+{"t":0.02739,"e":"metrics","m":{"at":0.02674,"path":"/metrics","running":0,"waiting":0,"kv":0,"prompt":103438,"gen":2790,"pq":1108509,"ph":546064,"pre":1,"ok":48,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,19,24,28,48,48,48,48,48,48,48,48,48,48,48],"sum":36.8224983215332,"count":48},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[2574,2657,2729,2739,2741,2742,2742,2742,2742,2742,2742,2742,2742,2742,2742,2742,2742,2742,2742,2742],"sum":22.115925314865308,"count":2742},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,17,21,29,44,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48],"sum":58.680296182632446,"count":48},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,0,0,0,48],"sum":103438,"count":48},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,14,48,48,48,48,48,48],"sum":2790,"count":48},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[21,23,27,30,45,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48],"sum":30.3097766249266,"count":48},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]}}
+{"t":0.114215,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":120.97,"limit":220,"at":0.114205}}
+{"t":0.31521,"e":"batch","agents":16}
+{"t":0.316741,"e":"call","id":9,"agent":2,"step":"plan","prompt":2208,"max":80}
+{"t":0.317059,"e":"call","id":19,"agent":10,"step":"plan","prompt":2192,"max":80}
+{"t":0.317066,"e":"call","id":21,"agent":5,"step":"plan","prompt":2211,"max":80}
+{"t":0.317075,"e":"call","id":22,"agent":11,"step":"plan","prompt":2209,"max":80}
+{"t":0.316846,"e":"call","id":13,"agent":15,"step":"plan","prompt":2104,"max":80}
+{"t":0.316764,"e":"call","id":10,"agent":0,"step":"plan","prompt":2105,"max":80}
+{"t":0.316792,"e":"call","id":11,"agent":1,"step":"plan","prompt":2191,"max":80}
+{"t":0.316828,"e":"call","id":12,"agent":9,"step":"plan","prompt":2105,"max":80}
+{"t":0.316895,"e":"call","id":14,"agent":8,"step":"plan","prompt":2209,"max":80}
+{"t":0.317039,"e":"call","id":15,"agent":3,"step":"plan","prompt":2100,"max":80}
+{"t":0.317041,"e":"call","id":16,"agent":4,"step":"plan","prompt":2191,"max":80}
+{"t":0.317047,"e":"call","id":17,"agent":12,"step":"plan","prompt":2106,"max":80}
+{"t":0.317054,"e":"call","id":18,"agent":6,"step":"plan","prompt":2101,"max":80}
+{"t":0.31706,"e":"call","id":20,"agent":7,"step":"plan","prompt":2191,"max":80}
+{"t":0.321273,"e":"call","id":24,"agent":14,"step":"plan","prompt":2215,"max":80}
+{"t":0.321229,"e":"call","id":23,"agent":13,"step":"plan","prompt":2192,"max":80}
+{"t":0.528178,"e":"metrics","m":{"at":0.527596,"path":"/metrics","running":0,"waiting":0,"kv":0,"prompt":103438,"gen":2790,"pq":1108509,"ph":546064,"pre":1,"ok":48,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,19,24,28,48,48,48,48,48,48,48,48,48,48,48],"sum":36.8224983215332,"count":48},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[2574,2657,2729,2739,2741,2742,2742,2742,2742,2742,2742,2742,2742,2742,2742,2742,2742,2742,2742,2742],"sum":22.115925314865308,"count":2742},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,17,21,29,44,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48],"sum":58.680296182632446,"count":48},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,0,0,0,48],"sum":103438,"count":48},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,14,48,48,48,48,48,48],"sum":2790,"count":48},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[21,23,27,30,45,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48],"sum":30.3097766249266,"count":48},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]}}
+{"t":0.629696,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":1,"used":5575,"total":8192,"power":106.2,"limit":220,"at":0.629688}}
+{"t":0.781665,"e":"tok","id":14,"text":"1"}
+{"t":0.781539,"e":"tok","id":15,"text":"1"}
+{"t":0.804828,"e":"tok","id":15,"text":"."}
+{"t":0.804866,"e":"tok","id":14,"text":"."}
+{"t":0.80499,"e":"tok","id":20,"text":"1"}
+{"t":0.812711,"e":"tok","id":14,"text":" Check"}
+{"t":0.812711,"e":"tok","id":15,"text":" Check"}
+{"t":0.812789,"e":"tok","id":20,"text":"."}
+{"t":0.8204,"e":"tok","id":14,"text":" the"}
+{"t":0.820387,"e":"tok","id":15,"text":" the"}
+{"t":0.820541,"e":"tok","id":20,"text":" Check"}
+{"t":0.828204,"e":"tok","id":15,"text":" KV"}
+{"t":0.828243,"e":"tok","id":14,"text":" IT"}
+{"t":0.828298,"e":"tok","id":20,"text":" the"}
+{"t":0.835862,"e":"tok","id":15,"text":" cache"}
+{"t":0.835887,"e":"tok","id":14,"text":"L"}
+{"t":0.835949,"e":"tok","id":20,"text":" IT"}
+{"t":0.844494,"e":"tok","id":15,"text":" usage"}
+{"t":0.844541,"e":"tok","id":14,"text":" against"}
+{"t":0.844555,"e":"tok","id":20,"text":"L"}
+{"t":0.852332,"e":"tok","id":14,"text":" the"}
+{"t":0.852325,"e":"tok","id":15,"text":" percentage"}
+{"t":0.852398,"e":"tok","id":20,"text":" and"}
+{"t":0.861198,"e":"tok","id":15,"text":" to"}
+{"t":0.861237,"e":"tok","id":14,"text":" floor"}
+{"t":0.861278,"e":"tok","id":20,"text":" KV"}
+{"t":0.868863,"e":"tok","id":15,"text":" identify"}
+{"t":0.868872,"e":"tok","id":14,"text":"."}
+{"t":0.86892,"e":"tok","id":20,"text":" cache"}
+{"t":0.87742,"e":"tok","id":15,"text":" if"}
+{"t":0.877487,"e":"tok","id":20,"text":" usage"}
+{"t":0.877473,"e":"tok","id":14,"text":"  \n"}
+{"t":0.885165,"e":"tok","id":15,"text":" the"}
+{"t":0.885213,"e":"tok","id":14,"text":"2"}
+{"t":0.88527,"e":"tok","id":20,"text":" to"}
+{"t":0.893827,"e":"tok","id":15,"text":" bottleneck"}
+{"t":0.893866,"e":"tok","id":14,"text":"."}
+{"t":0.893938,"e":"tok","id":20,"text":" identify"}
+{"t":0.901085,"e":"tok","id":15,"text":" is"}
+{"t":0.901105,"e":"tok","id":14,"text":" Monitor"}
+{"t":0.901198,"e":"tok","id":20,"text":" the"}
+{"t":0.909962,"e":"tok","id":15,"text":" related"}
+{"t":0.910057,"e":"tok","id":14,"text":" the"}
+{"t":0.910175,"e":"tok","id":20,"text":" bottleneck"}
+{"t":0.917379,"e":"tok","id":15,"text":" to"}
+{"t":0.917434,"e":"tok","id":14,"text":" KV"}
+{"t":0.917457,"e":"tok","id":20,"text":"."}
+{"t":0.925798,"e":"tok","id":15,"text":" memory"}
+{"t":0.925798,"e":"tok","id":14,"text":" cache"}
+{"t":0.925859,"e":"tok","id":20,"text":"  \n"}
+{"t":0.933424,"e":"tok","id":14,"text":" usage"}
+{"t":0.933424,"e":"tok","id":15,"text":"."}
+{"t":0.933518,"e":"tok","id":20,"text":"2"}
+{"t":0.941829,"e":"tok","id":14,"text":"."}
+{"t":0.941842,"e":"tok","id":20,"text":"."}
+{"t":0.941829,"e":"tok","id":15,"text":"  \n"}
+{"t":0.948705,"e":"tok","id":15,"text":"2"}
+{"t":0.94873,"e":"tok","id":14,"text":"  \n"}
+{"t":0.948776,"e":"tok","id":20,"text":" Compare"}
+{"t":0.957267,"e":"tok","id":15,"text":"."}
+{"t":0.957309,"e":"tok","id":14,"text":"3"}
+{"t":0.957389,"e":"tok","id":20,"text":" TT"}
+{"t":0.965051,"e":"tok","id":15,"text":" Compare"}
+{"t":0.965082,"e":"tok","id":14,"text":"."}
+{"t":0.965125,"e":"tok","id":20,"text":"FT"}
+{"t":0.973571,"e":"tok","id":14,"text":" Compare"}
+{"t":0.973539,"e":"tok","id":15,"text":" the"}
+{"t":0.973646,"e":"tok","id":20,"text":" with"}
+{"t":0.981509,"e":"tok","id":15,"text":" IT"}
+{"t":0.981563,"e":"tok","id":14,"text":" TT"}
+{"t":0.981616,"e":"tok","id":20,"text":" pre"}
+{"t":0.98919,"e":"tok","id":15,"text":"L"}
+{"t":0.989272,"e":"tok","id":14,"text":"FT"}
+{"t":0.989304,"e":"tok","id":20,"text":"fill"}
+{"t":0.996951,"e":"tok","id":15,"text":" with"}
+{"t":0.996994,"e":"tok","id":14,"text":" with"}
+{"t":0.997068,"e":"tok","id":20,"text":" time"}
+{"t":1.004864,"e":"tok","id":15,"text":" the"}
+{"t":1.004944,"e":"tok","id":14,"text":" pre"}
+{"t":1.004974,"e":"tok","id":20,"text":" to"}
+{"t":1.013131,"e":"tok","id":15,"text":" floor"}
+{"t":1.013131,"e":"tok","id":14,"text":"fill"}
+{"t":1.01323,"e":"tok","id":20,"text":" determine"}
+{"t":1.026369,"e":"tok","id":15,"text":" to"}
+{"t":1.026369,"e":"tok","id":14,"text":" time"}
+{"t":1.026369,"e":"tok","id":20,"text":" the"}
+{"t":1.028044,"e":"metrics","m":{"at":1.027449,"path":"/metrics","running":7,"waiting":13,"kv":0.9331550802139037,"prompt":110871,"gen":2988,"pq":1174798,"ph":579744,"pre":1,"ok":48,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,35,55,55,55,55,55,55,55,55,55,55,55],"sum":41.02050542831421,"count":55},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[2756,2845,2917,2930,2932,2933,2933,2933,2933,2933,2933,2933,2933,2933,2933,2933,2933,2933,2933,2933],"sum":23.920807432878064,"count":2933},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,17,21,29,44,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48],"sum":58.680296182632446,"count":48},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,0,0,0,48],"sum":103438,"count":48},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,14,48,48,48,48,48,48],"sum":2790,"count":48},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[21,23,27,30,45,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48,48],"sum":30.3097766249266,"count":48},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]}}
+{"t":1.029121,"e":"tok","id":15,"text":" determine"}
+{"t":1.029161,"e":"tok","id":14,"text":"."}
+{"t":1.029194,"e":"tok","id":20,"text":" main"}
+{"t":1.037674,"e":"tok","id":15,"text":" if"}
+{"t":1.038079,"e":"tok","id":20,"text":" constraint"}
+{"t":1.037845,"e":"done","id":14,"usage":{"prompt":2120,"completion":31,"cached":null},"text":"1. Check the ITL against the floor.  \n2. Monitor the KV cache usage.  \n3. Compare TTFT with prefill time."}
+{"t":1.038227,"e":"tool","agent":8}
+{"t":1.065219,"e":"tok","id":20,"text":"."}
+{"t":1.065223,"e":"tok","id":15,"text":" the"}
+{"t":1.097941,"e":"tok","id":15,"text":" bottleneck"}
+{"t":1.097948,"e":"tok","id":20,"text":"  \n"}
+{"t":1.098082,"e":"tok","id":11,"text":"1"}
+{"t":1.103834,"e":"tok","id":20,"text":"3"}
+{"t":1.103824,"e":"tok","id":15,"text":" is"}
+{"t":1.10388,"e":"tok","id":11,"text":"."}
+{"t":1.112895,"e":"tok","id":15,"text":" memory"}
+{"t":1.112947,"e":"tok","id":20,"text":"."}
+{"t":1.112979,"e":"tok","id":11,"text":" Check"}
+{"t":1.12044,"e":"tok","id":20,"text":" Monitor"}
+{"t":1.12044,"e":"tok","id":15,"text":" or"}
+{"t":1.120525,"e":"tok","id":11,"text":" the"}
+{"t":1.128624,"e":"tok","id":15,"text":" processing"}
+{"t":1.128669,"e":"tok","id":20,"text":" the"}
+{"t":1.128686,"e":"tok","id":11,"text":" IT"}
+{"t":1.136294,"e":"tok","id":15,"text":"."}
+{"t":1.136312,"e":"tok","id":20,"text":" token"}
+{"t":1.136402,"e":"tok","id":11,"text":"L"}
+{"t":1.140245,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":103.67,"limit":220,"at":1.140234}}
+{"t":1.144352,"e":"tok","id":20,"text":" throughput"}
+{"t":1.14434,"e":"tok","id":15,"text":"  \n"}
+{"t":1.144432,"e":"tok","id":11,"text":" ("}
+{"t":1.151703,"e":"tok","id":15,"text":"3"}
+{"t":1.151724,"e":"tok","id":20,"text":" to"}
+{"t":1.151771,"e":"tok","id":11,"text":"Inter"}
+{"t":1.159461,"e":"tok","id":15,"text":"."}
+{"t":1.159488,"e":"tok","id":20,"text":" assess"}
+{"t":1.159611,"e":"tok","id":11,"text":"-T"}
+{"t":1.167068,"e":"tok","id":15,"text":" Look"}
+{"t":1.167127,"e":"tok","id":20,"text":" the"}
+{"t":1.167164,"e":"tok","id":11,"text":"oken"}
+{"t":1.175062,"e":"tok","id":15,"text":" at"}
+{"t":1.175085,"e":"tok","id":20,"text":" overall"}
+{"t":1.175118,"e":"tok","id":11,"text":" Lat"}
+{"t":1.182796,"e":"tok","id":15,"text":" the"}
+{"t":1.182835,"e":"tok","id":20,"text":" performance"}
+{"t":1.18288,"e":"tok","id":11,"text":"ency"}
+{"t":1.190694,"e":"tok","id":15,"text":" token"}
+{"t":1.190764,"e":"tok","id":11,"text":")"}
+{"t":1.19076,"e":"tok","id":20,"text":"."}
+{"t":1.199115,"e":"tok","id":15,"text":" throughput"}
+{"t":1.199447,"e":"tok","id":11,"text":" against"}
+{"t":1.200947,"e":"done","id":20,"usage":{"prompt":2102,"completion":45,"cached":null},"text":"1. Check the ITL and KV cache usage to identify the bottleneck.  \n2. Compare TTFT with prefill time to determine the main constraint.  \n3. Monitor the token throughput to assess the overall performance."}
+{"t":1.20098,"e":"tool","agent":7}
+{"t":1.222998,"e":"tok","id":11,"text":" the"}
+{"t":1.22298,"e":"tok","id":15,"text":" to"}
+{"t":1.252667,"e":"tok","id":15,"text":" identify"}
+{"t":1.252683,"e":"tok","id":11,"text":" floor"}
+{"t":1.252781,"e":"tok","id":17,"text":"1"}
+{"t":1.259703,"e":"tok","id":15,"text":" if"}
+{"t":1.259717,"e":"tok","id":11,"text":"."}
+{"t":1.259781,"e":"tok","id":17,"text":"."}
+{"t":1.267145,"e":"tok","id":15,"text":" the"}
+{"t":1.267175,"e":"tok","id":11,"text":"  \n"}
+{"t":1.267247,"e":"tok","id":17,"text":" Check"}
+{"t":1.274972,"e":"tok","id":15,"text":" bottleneck"}
+{"t":1.275003,"e":"tok","id":11,"text":"2"}
+{"t":1.27502,"e":"tok","id":17,"text":" the"}
+{"t":1.282921,"e":"tok","id":15,"text":" is"}
+{"t":1.282943,"e":"tok","id":11,"text":"."}
+{"t":1.282984,"e":"tok","id":17,"text":" IT"}
+{"t":1.290565,"e":"tok","id":15,"text":" memory"}
+{"t":1.290629,"e":"tok","id":17,"text":"L"}
+{"t":1.290648,"e":"tok","id":11,"text":" Monitor"}
+{"t":1.297957,"e":"tok","id":15,"text":" or"}
+{"t":1.297994,"e":"tok","id":11,"text":" the"}
+{"t":1.298045,"e":"tok","id":17,"text":" against"}
+{"t":1.305556,"e":"tok","id":11,"text":" KV"}
+{"t":1.305556,"e":"tok","id":15,"text":" processing"}
+{"t":1.305652,"e":"tok","id":17,"text":" the"}
+{"t":1.314489,"e":"tok","id":15,"text":"."}
+{"t":1.314489,"e":"tok","id":11,"text":" cache"}
+{"t":1.314547,"e":"tok","id":17,"text":" floor"}
+{"t":1.321947,"e":"done","id":15,"usage":{"prompt":2011,"completion":57,"cached":null},"text":"1. Check the KV cache usage percentage to identify if the bottleneck is related to memory.  \n2. Compare the ITL with the floor to determine if the bottleneck is memory or processing.  \n3. Look at the token throughput to identify if the bottleneck is memory or processing."}
+{"t":1.321984,"e":"tool","agent":3}
+{"t":1.32211,"e":"tok","id":11,"text":" usage"}
+{"t":1.322167,"e":"tok","id":17,"text":"."}
+{"t":1.345925,"e":"tok","id":11,"text":" to"}
+{"t":1.34597,"e":"tok","id":17,"text":"  \n"}
+{"t":1.381507,"e":"tok","id":11,"text":" identify"}
+{"t":1.381555,"e":"tok","id":17,"text":"2"}
+{"t":1.381612,"e":"tok","id":9,"text":"1"}
+{"t":1.388154,"e":"tok","id":11,"text":" potential"}
+{"t":1.388159,"e":"tok","id":17,"text":"."}
+{"t":1.388224,"e":"tok","id":9,"text":"."}
+{"t":1.396187,"e":"tok","id":11,"text":" bott"}
+{"t":1.396234,"e":"tok","id":17,"text":" Look"}
+{"t":1.396264,"e":"tok","id":9,"text":" Check"}
+{"t":1.403458,"e":"tok","id":11,"text":"lene"}
+{"t":1.403498,"e":"tok","id":17,"text":" at"}
+{"t":1.403623,"e":"tok","id":9,"text":" the"}
+{"t":1.41216,"e":"tok","id":11,"text":"cks"}
+{"t":1.412218,"e":"tok","id":17,"text":" the"}
+{"t":1.412263,"e":"tok","id":9,"text":" IT"}
+{"t":1.419372,"e":"tok","id":11,"text":"."}
+{"t":1.419386,"e":"tok","id":17,"text":" KV"}
+{"t":1.419541,"e":"tok","id":9,"text":"L"}
+{"t":1.42795,"e":"tok","id":17,"text":" cache"}
+{"t":1.42795,"e":"tok","id":11,"text":"  \n"}
+{"t":1.428002,"e":"tok","id":9,"text":" for"}
+{"t":1.435176,"e":"tok","id":11,"text":"3"}
+{"t":1.435181,"e":"tok","id":17,"text":" usage"}
+{"t":1.435272,"e":"tok","id":9,"text":" the"}
+{"t":1.443822,"e":"tok","id":11,"text":"."}
+{"t":1.443842,"e":"tok","id":17,"text":"."}
+{"t":1.443887,"e":"tok","id":9,"text":" last"}
+{"t":1.451268,"e":"tok","id":11,"text":" Compare"}
+{"t":1.451363,"e":"tok","id":9,"text":" step"}
+{"t":1.45136,"e":"tok","id":17,"text":"  \n"}
+{"t":1.459441,"e":"tok","id":11,"text":" TT"}
+{"t":1.459528,"e":"tok","id":17,"text":"3"}
+{"t":1.459583,"e":"tok","id":9,"text":" to"}
+{"t":1.466723,"e":"tok","id":11,"text":"FT"}
+{"t":1.466818,"e":"tok","id":17,"text":"."}
+{"t":1.466828,"e":"tok","id":9,"text":" identify"}
+{"t":1.474861,"e":"tok","id":11,"text":" ("}
+{"t":1.474916,"e":"tok","id":17,"text":" Compare"}
+{"t":1.474925,"e":"tok","id":9,"text":" the"}
+{"t":1.482424,"e":"tok","id":11,"text":"Time"}
+{"t":1.482457,"e":"tok","id":17,"text":" TT"}
+{"t":1.482563,"e":"tok","id":9,"text":" bottleneck"}
+{"t":1.490256,"e":"tok","id":11,"text":" to"}
+{"t":1.490316,"e":"tok","id":17,"text":"FT"}
+{"t":1.490328,"e":"tok","id":9,"text":"."}
+{"t":1.498018,"e":"tok","id":11,"text":" First"}
+{"t":1.498061,"e":"tok","id":17,"text":" with"}
+{"t":1.498131,"e":"tok","id":9,"text":"  \n"}
+{"t":1.505641,"e":"tok","id":11,"text":" Token"}
+{"t":1.50566,"e":"tok","id":17,"text":" pre"}
+{"t":1.505692,"e":"tok","id":9,"text":"2"}
+{"t":1.513934,"e":"tok","id":11,"text":")"}
+{"t":1.513965,"e":"tok","id":17,"text":"fill"}
+{"t":1.51402,"e":"tok","id":9,"text":"."}
+{"t":1.521732,"e":"tok","id":11,"text":" with"}
+{"t":1.521807,"e":"tok","id":17,"text":" time"}
+{"t":1.521851,"e":"tok","id":9,"text":" Compare"}
+{"t":1.529864,"e":"tok","id":11,"text":" pre"}
+{"t":1.529864,"e":"tok","id":17,"text":"."}
+{"t":1.529948,"e":"tok","id":9,"text":" the"}
+{"t":1.538818,"e":"tok","id":11,"text":"fill"}
+{"t":1.538953,"e":"done","id":17,"usage":{"prompt":2017,"completion":32,"cached":null},"text":"1. Check the ITL against the floor.  \n2. Look at the KV cache usage.  \n3. Compare TTFT with prefill time."}
+{"t":1.538983,"e":"tool","agent":12}
+{"t":1.539409,"e":"tok","id":9,"text":" TT"}
+{"t":1.541369,"e":"metrics","m":{"at":1.540486,"path":"/metrics","running":7,"waiting":10,"kv":0.9652406417112299,"prompt":117109,"gen":3335,"pq":1285426,"ph":636048,"pre":1,"ok":51,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,58,58,58,58,58,58,58,58,58,58,58],"sum":43.78690576553345,"count":58},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[3064,3165,3261,3274,3276,3277,3277,3277,3277,3277,3277,3277,3277,3277,3277,3277,3277,3277,3277,3277],"sum":27.391495526913786,"count":3277},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,32,47,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51],"sum":61.28319191932678,"count":51},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,0,0,0,51],"sum":109671,"count":51},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,16,51,51,51,51,51,51],"sum":2923,"count":51},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[24,26,30,33,48,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51,51],"sum":30.309992652881192,"count":51},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]},"ext":{"in":1,"run":1,"wait":0,"tokps":389.836,"reqps":0}}
+{"t":1.567142,"e":"tok","id":11,"text":" time"}
+{"t":1.567205,"e":"tok","id":9,"text":"FT"}
+{"t":1.597321,"e":"tok","id":11,"text":" to"}
+{"t":1.597326,"e":"tok","id":9,"text":" with"}
+{"t":1.597442,"e":"tok","id":22,"text":"1"}
+{"t":1.604103,"e":"tok","id":11,"text":" determine"}
+{"t":1.604154,"e":"tok","id":9,"text":" the"}
+{"t":1.604187,"e":"tok","id":22,"text":"."}
+{"t":1.612489,"e":"tok","id":11,"text":" the"}
+{"t":1.612573,"e":"tok","id":9,"text":" pre"}
+{"t":1.612619,"e":"tok","id":22,"text":" Check"}
+{"t":1.620063,"e":"tok","id":11,"text":" main"}
+{"t":1.620105,"e":"tok","id":9,"text":"fill"}
+{"t":1.620189,"e":"tok","id":22,"text":" the"}
+{"t":1.627878,"e":"tok","id":11,"text":" bottleneck"}
+{"t":1.627937,"e":"tok","id":9,"text":" time"}
+{"t":1.627985,"e":"tok","id":22,"text":" IT"}
+{"t":1.635825,"e":"tok","id":11,"text":"."}
+{"t":1.635846,"e":"tok","id":22,"text":"L"}
+{"t":1.635844,"e":"tok","id":9,"text":" to"}
+{"t":1.64421,"e":"done","id":11,"usage":{"prompt":2102,"completion":55,"cached":null},"text":"1. Check the ITL (Inter-Token Latency) against the floor.  \n2. Monitor the KV cache usage to identify potential bottlenecks.  \n3. Compare TTFT (Time to First Token) with prefill time to determine the main bottleneck."}
+{"t":1.644252,"e":"tool","agent":1}
+{"t":1.644522,"e":"tok","id":9,"text":" determine"}
+{"t":1.644609,"e":"tok","id":22,"text":" and"}
+{"t":1.644424,"e":"tool_done","agent":8,"result":"kv_and_decode_floor: samples=24 peak_waiting=10 peak_kv=99% mean_itl=9.9ms p50_ttft=735ms decode_floor=2.7ms itl_over_floor=3.7x kv_per_token=112KiB verdict_hint=kv-bound"}
+{"t":1.644832,"e":"call","id":25,"agent":8,"step":"answer","prompt":2400,"max":160}
+{"t":1.654214,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":151.03,"limit":220,"at":1.654204}}
+{"t":1.666155,"e":"tok","id":9,"text":" if"}
+{"t":1.666165,"e":"tok","id":22,"text":" KV"}
+{"t":1.697023,"e":"tok","id":9,"text":" the"}
+{"t":1.697023,"e":"tok","id":22,"text":" cache"}
+{"t":1.69713,"e":"tok","id":10,"text":"1"}
+{"t":1.704383,"e":"tok","id":9,"text":" bottleneck"}
+{"t":1.704417,"e":"tok","id":22,"text":" usage"}
+{"t":1.70447,"e":"tok","id":10,"text":"."}
+{"t":1.712271,"e":"tok","id":22,"text":" to"}
+{"t":1.712271,"e":"tok","id":10,"text":" Check"}
+{"t":1.712271,"e":"tok","id":9,"text":" is"}
+{"t":1.719946,"e":"tok","id":22,"text":" identify"}
+{"t":1.719946,"e":"tok","id":9,"text":" in"}
+{"t":1.720085,"e":"tok","id":10,"text":" the"}
+{"t":1.728299,"e":"tok","id":22,"text":" the"}
+{"t":1.728299,"e":"tok","id":9,"text":" the"}
+{"t":1.728346,"e":"tok","id":10,"text":" IT"}
+{"t":1.735792,"e":"tok","id":9,"text":" pre"}
+{"t":1.735813,"e":"tok","id":22,"text":" bottleneck"}
+{"t":1.735855,"e":"tok","id":10,"text":"L"}
+{"t":1.74432,"e":"tok","id":22,"text":"."}
+{"t":1.74432,"e":"tok","id":9,"text":"fill"}
+{"t":1.744367,"e":"tok","id":10,"text":" against"}
+{"t":1.751785,"e":"tok","id":9,"text":" or"}
+{"t":1.751837,"e":"tok","id":22,"text":"  \n"}
+{"t":1.751882,"e":"tok","id":10,"text":" the"}
+{"t":1.759644,"e":"tok","id":22,"text":"2"}
+{"t":1.759634,"e":"tok","id":9,"text":" decode"}
+{"t":1.759696,"e":"tok","id":10,"text":" floor"}
+{"t":1.767211,"e":"tok","id":9,"text":" phase"}
+{"t":1.767249,"e":"tok","id":22,"text":"."}
+{"t":1.767284,"e":"tok","id":10,"text":"."}
+{"t":1.77529,"e":"tok","id":22,"text":" Compare"}
+{"t":1.775278,"e":"tok","id":9,"text":"."}
+{"t":1.775335,"e":"tok","id":10,"text":"  \n"}
+{"t":1.782873,"e":"tok","id":9,"text":"  \n"}
+{"t":1.782947,"e":"tok","id":22,"text":" TT"}
+{"t":1.78295,"e":"tok","id":10,"text":"2"}
+{"t":1.790464,"e":"tok","id":9,"text":"3"}
+{"t":1.790534,"e":"tok","id":22,"text":"FT"}
+{"t":1.790645,"e":"tok","id":10,"text":"."}
+{"t":1.799448,"e":"tok","id":22,"text":" with"}
+{"t":1.799448,"e":"tok","id":9,"text":"."}
+{"t":1.799512,"e":"tok","id":10,"text":" Look"}
+{"t":1.807363,"e":"tok","id":9,"text":" Analy"}
+{"t":1.807398,"e":"tok","id":22,"text":" pre"}
+{"t":1.807434,"e":"tok","id":10,"text":" at"}
+{"t":1.80913,"e":"tool_done","agent":7,"result":"kv_and_decode_floor: samples=24 peak_waiting=8 peak_kv=59% mean_itl=8.0ms p50_ttft=494ms decode_floor=2.7ms itl_over_floor=3.0x kv_per_token=112KiB verdict_hint=queue-bound"}
+{"t":1.809262,"e":"call","id":26,"agent":7,"step":"answer","prompt":2401,"max":160}
+{"t":1.815756,"e":"tok","id":9,"text":"ze"}
+{"t":1.815775,"e":"tok","id":22,"text":"fill"}
+{"t":1.815816,"e":"tok","id":10,"text":" the"}
+{"t":1.82329,"e":"tok","id":9,"text":" the"}
+{"t":1.823338,"e":"tok","id":22,"text":" time"}
+{"t":1.82349,"e":"tok","id":10,"text":" KV"}
+{"t":1.831327,"e":"tok","id":9,"text":" KV"}
+{"t":1.831348,"e":"tok","id":22,"text":" to"}
+{"t":1.831387,"e":"tok","id":10,"text":" cache"}
+{"t":1.838956,"e":"tok","id":9,"text":" cache"}
+{"t":1.838988,"e":"tok","id":22,"text":" determine"}
+{"t":1.83903,"e":"tok","id":10,"text":" usage"}
+{"t":1.847014,"e":"tok","id":9,"text":" usage"}
+{"t":1.847021,"e":"tok","id":22,"text":" the"}
+{"t":1.847026,"e":"tok","id":10,"text":"."}
+{"t":1.854612,"e":"tok","id":9,"text":" to"}
+{"t":1.854655,"e":"tok","id":10,"text":"  \n"}
+{"t":1.854657,"e":"tok","id":22,"text":" main"}
+{"t":1.863538,"e":"tok","id":9,"text":" assess"}
+{"t":1.863593,"e":"tok","id":22,"text":" constraint"}
+{"t":1.863604,"e":"tok","id":10,"text":"3"}
+{"t":1.870985,"e":"tok","id":9,"text":" if"}
+{"t":1.870985,"e":"tok","id":22,"text":"."}
+{"t":1.87109,"e":"tok","id":10,"text":"."}
+{"t":1.879968,"e":"tok","id":9,"text":" the"}
+{"t":1.88,"e":"tok","id":10,"text":" Compare"}
+{"t":1.880012,"e":"tok","id":22,"text":"  \n"}
+{"t":1.887371,"e":"tok","id":9,"text":" bottleneck"}
+{"t":1.887414,"e":"tok","id":22,"text":"3"}
+{"t":1.887533,"e":"tok","id":10,"text":" TT"}
+{"t":1.895878,"e":"tok","id":22,"text":"."}
+{"t":1.895878,"e":"tok","id":9,"text":" is"}
+{"t":1.895991,"e":"tok","id":10,"text":"FT"}
+{"t":1.903768,"e":"tok","id":9,"text":" in"}
+{"t":1.903821,"e":"tok","id":22,"text":" Analy"}
+{"t":1.903856,"e":"tok","id":10,"text":" with"}
+{"t":1.912362,"e":"tok","id":9,"text":" memory"}
+{"t":1.912382,"e":"tok","id":22,"text":"ze"}
+{"t":1.9124,"e":"tok","id":10,"text":" pre"}
+{"t":1.920447,"e":"tok","id":22,"text":" the"}
+{"t":1.92044,"e":"tok","id":9,"text":" or"}
+{"t":1.920494,"e":"tok","id":10,"text":"fill"}
+{"t":1.927709,"e":"tok","id":9,"text":" the"}
+{"t":1.927724,"e":"tok","id":22,"text":" token"}
+{"t":1.933192,"e":"tool_done","agent":3,"result":"kv_and_decode_floor: samples=24 peak_waiting=0 peak_kv=11% mean_itl=4.6ms p50_ttft=50ms decode_floor=2.7ms itl_over_floor=1.7x kv_per_token=112KiB verdict_hint=decode-bound"}
+{"t":1.93332,"e":"call","id":27,"agent":3,"step":"answer","prompt":2327,"max":160}
+{"t":1.934994,"e":"tok","id":22,"text":" throughput"}
+{"t":1.934994,"e":"tok","id":9,"text":" KV"}
+{"t":1.94313,"e":"tok","id":9,"text":" cache"}
+{"t":1.943136,"e":"tok","id":22,"text":" to"}
+{"t":1.950522,"e":"tok","id":9,"text":"."}
+{"t":1.950583,"e":"tok","id":22,"text":" identify"}
+{"t":1.95881,"e":"done","id":9,"usage":{"prompt":2119,"completion":64,"cached":null},"text":"1. Check the ITL for the last step to identify the bottleneck.  \n2. Compare the TTFT with the prefill time to determine if the bottleneck is in the prefill or decode phase.  \n3. Analyze the KV cache usage to assess if the bottleneck is in memory or the KV cache."}
+{"t":1.958952,"e":"tool","agent":2}
+{"t":1.95921,"e":"tok","id":22,"text":" the"}
+{"t":1.989023,"e":"tok","id":22,"text":" limiting"}
+{"t":2.018443,"e":"tok","id":23,"text":"1"}
+{"t":2.01843,"e":"tok","id":10,"text":" time"}
+{"t":2.01843,"e":"tok","id":22,"text":" factor"}
+{"t":2.02545,"e":"tok","id":22,"text":"."}
+{"t":2.02545,"e":"tok","id":10,"text":"."}
+{"t":2.025535,"e":"tok","id":23,"text":"."}
+{"t":2.032789,"e":"metrics","m":{"at":2.032541,"path":"/metrics","running":7,"waiting":10,"kv":0.9893048128342246,"prompt":123348,"gen":3655,"pq":1377278,"ph":683216,"pre":2,"ok":54,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,61,61,61,61,61,61,61,61,61,61,61],"sum":48.13770604133606,"count":61},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[3346,3453,3577,3590,3593,3594,3594,3594,3594,3594,3594,3594,3594,3594,3594,3594,3594,3594,3594,3594],"sum":30.714298832957866,"count":3594},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,50,54,54,54,54,54,54,54,54,54,54,54,54,54,54,54,54],"sum":65.47226476669312,"count":54},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,0,0,0,54],"sum":115909,"count":54},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,17,54,54,54,54,54,54],"sum":3074,"count":54},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[24,27,33,36,51,54,54,54,54,54,54,54,54,54,54,54,54,54,54,54,54,54],"sum":31.799335970921675,"count":54},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]},"ext":{"in":3,"run":3,"wait":0,"tokps":388.168,"reqps":2.0323}}
+{"t":2.033676,"e":"done","id":22,"usage":{"prompt":2120,"completion":46,"cached":null},"text":"1. Check the ITL and KV cache usage to identify the bottleneck.  \n2. Compare TTFT with prefill time to determine the main constraint.  \n3. Analyze the token throughput to identify the limiting factor."}
+{"t":2.033701,"e":"tool","agent":11}
+{"t":2.033914,"e":"done","id":10,"usage":{"prompt":2016,"completion":32,"cached":null},"text":"1. Check the ITL against the floor.  \n2. Look at the KV cache usage.  \n3. Compare TTFT with prefill time."}
+{"t":2.033928,"e":"tool","agent":0}
+{"t":2.034132,"e":"tok","id":23,"text":" Check"}
+{"t":2.057786,"e":"tok","id":23,"text":" the"}
+{"t":2.128707,"e":"tok","id":23,"text":" IT"}
+{"t":2.128755,"e":"tok","id":24,"text":"1"}
+{"t":2.139931,"e":"tok","id":23,"text":"L"}
+{"t":2.140038,"e":"tok","id":24,"text":"."}
+{"t":2.140076,"e":"tok","id":19,"text":"1"}
+{"t":2.147374,"e":"tok","id":23,"text":" against"}
+{"t":2.147422,"e":"tok","id":24,"text":" Check"}
+{"t":2.14746,"e":"tok","id":19,"text":"."}
+{"t":2.152852,"e":"tool_done","agent":12,"result":"kv_and_decode_floor: samples=24 peak_waiting=0 peak_kv=11% mean_itl=4.6ms p50_ttft=53ms decode_floor=2.7ms itl_over_floor=1.7x kv_per_token=112KiB verdict_hint=decode-bound"}
+{"t":2.15297,"e":"call","id":28,"agent":12,"step":"answer","prompt":2296,"max":160}
+{"t":2.155407,"e":"tok","id":23,"text":" the"}
+{"t":2.155458,"e":"tok","id":24,"text":" the"}
+{"t":2.155548,"e":"tok","id":19,"text":" Check"}
+{"t":2.163834,"e":"tok","id":23,"text":" floor"}
+{"t":2.16397,"e":"tok","id":24,"text":" IT"}
+{"t":2.163989,"e":"tok","id":19,"text":" the"}
+{"t":2.169866,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":169.78,"limit":220,"at":2.169859}}
+{"t":2.171205,"e":"tok","id":23,"text":"."}
+{"t":2.171263,"e":"tok","id":24,"text":"L"}
+{"t":2.178913,"e":"tok","id":23,"text":"  \n"}
+{"t":2.178944,"e":"tok","id":24,"text":" against"}
+{"t":2.186739,"e":"tok","id":23,"text":"2"}
+{"t":2.186799,"e":"tok","id":24,"text":" the"}
+{"t":2.194088,"e":"tok","id":23,"text":"."}
+{"t":2.19412,"e":"tok","id":24,"text":" floor"}
+{"t":2.201577,"e":"tok","id":23,"text":" Monitor"}
+{"t":2.201615,"e":"tok","id":24,"text":"."}
+{"t":2.209152,"e":"tok","id":23,"text":" the"}
+{"t":2.209176,"e":"tok","id":24,"text":"  \n"}
+{"t":2.217288,"e":"tok","id":23,"text":" KV"}
+{"t":2.217309,"e":"tok","id":24,"text":"2"}
+{"t":2.224515,"e":"tok","id":23,"text":" cache"}
+{"t":2.224599,"e":"tok","id":24,"text":"."}
+{"t":2.23235,"e":"tok","id":23,"text":" usage"}
+{"t":2.23235,"e":"tok","id":24,"text":" Monitor"}
+{"t":2.239625,"e":"tok","id":23,"text":"."}
+{"t":2.239641,"e":"tok","id":24,"text":" the"}
+{"t":2.247195,"e":"tool_done","agent":1,"result":"kv_and_decode_floor: samples=24 peak_waiting=7 peak_kv=60% mean_itl=7.9ms p50_ttft=480ms decode_floor=2.7ms itl_over_floor=3.0x kv_per_token=112KiB verdict_hint=queue-bound"}
+{"t":2.24728,"e":"tok","id":23,"text":"  \n"}
+{"t":2.247342,"e":"call","id":29,"agent":1,"step":"answer","prompt":2409,"max":160}
+{"t":2.247412,"e":"tok","id":24,"text":" KV"}
+{"t":2.254595,"e":"tok","id":23,"text":"3"}
+{"t":2.254616,"e":"tok","id":24,"text":" cache"}
+{"t":2.262406,"e":"tok","id":23,"text":"."}
+{"t":2.262474,"e":"tok","id":24,"text":" usage"}
+{"t":2.269717,"e":"tok","id":23,"text":" Compare"}
+{"t":2.269755,"e":"tok","id":24,"text":"."}
+{"t":2.277476,"e":"tok","id":23,"text":" TT"}
+{"t":2.277517,"e":"tok","id":24,"text":"  \n"}
+{"t":2.285278,"e":"tok","id":23,"text":"FT"}
+{"t":2.285335,"e":"tok","id":24,"text":"3"}
+{"t":2.292808,"e":"tok","id":23,"text":" with"}
+{"t":2.29287,"e":"tok","id":24,"text":"."}
+{"t":2.299894,"e":"tok","id":24,"text":" Compare"}
+{"t":2.299894,"e":"tok","id":23,"text":" pre"}
+{"t":2.307412,"e":"tok","id":23,"text":"fill"}
+{"t":2.307412,"e":"tok","id":24,"text":" TT"}
+{"t":2.315644,"e":"tok","id":23,"text":" time"}
+{"t":2.315685,"e":"tok","id":24,"text":"FT"}
+{"t":2.322664,"e":"tok","id":23,"text":"."}
+{"t":2.32276,"e":"tok","id":24,"text":" with"}
+{"t":2.331425,"e":"done","id":23,"usage":{"prompt":2103,"completion":31,"cached":null},"text":"1. Check the ITL against the floor.  \n2. Monitor the KV cache usage.  \n3. Compare TTFT with prefill time."}
+{"t":2.33145,"e":"tool","agent":13}
+{"t":2.331717,"e":"tok","id":24,"text":" pre"}
+{"t":2.338263,"e":"tok","id":24,"text":"fill"}
+{"t":2.354928,"e":"tok","id":24,"text":" time"}
+{"t":2.354928,"e":"tok","id":19,"text":" IT"}
+{"t":2.36294,"e":"tok","id":19,"text":"L"}
+{"t":2.36294,"e":"tok","id":24,"text":"."}
+{"t":2.371183,"e":"done","id":24,"usage":{"prompt":2126,"completion":31,"cached":null},"text":"1. Check the ITL against the floor.  \n2. Monitor the KV cache usage.  \n3. Compare TTFT with prefill time."}
+{"t":2.371223,"e":"tool","agent":14}
+{"t":2.371434,"e":"tok","id":19,"text":" against"}
+{"t":2.394997,"e":"tok","id":19,"text":" the"}
+{"t":2.457343,"e":"tok","id":19,"text":" floor"}
+{"t":2.457458,"e":"tok","id":13,"text":"1"}
+{"t":2.457576,"e":"tok","id":12,"text":"1"}
+{"t":2.464062,"e":"tok","id":19,"text":"."}
+{"t":2.464124,"e":"tok","id":13,"text":"."}
+{"t":2.464293,"e":"tok","id":12,"text":"."}
+{"t":2.47187,"e":"tok","id":19,"text":"  \n"}
+{"t":2.471923,"e":"tok","id":13,"text":" Check"}
+{"t":2.472003,"e":"tok","id":12,"text":" Check"}
+{"t":2.480008,"e":"tok","id":19,"text":"2"}
+{"t":2.480094,"e":"tok","id":13,"text":" the"}
+{"t":2.480228,"e":"tok","id":12,"text":" the"}
+{"t":2.487309,"e":"tok","id":19,"text":"."}
+{"t":2.487362,"e":"tok","id":13,"text":" IT"}
+{"t":2.487442,"e":"tok","id":12,"text":" IT"}
+{"t":2.4952,"e":"tok","id":19,"text":" Monitor"}
+{"t":2.495256,"e":"tok","id":13,"text":"L"}
+{"t":2.495336,"e":"tok","id":12,"text":"L"}
+{"t":2.502666,"e":"tok","id":19,"text":" the"}
+{"t":2.50272,"e":"tok","id":13,"text":" against"}
+{"t":2.502806,"e":"tok","id":12,"text":" against"}
+{"t":2.510748,"e":"tok","id":19,"text":" KV"}
+{"t":2.510783,"e":"tok","id":13,"text":" the"}
+{"t":2.510979,"e":"tok","id":12,"text":" the"}
+{"t":2.518774,"e":"tok","id":19,"text":" cache"}
+{"t":2.518813,"e":"tok","id":13,"text":" floor"}
+{"t":2.518896,"e":"tok","id":12,"text":" floor"}
+{"t":2.526387,"e":"tok","id":19,"text":" usage"}
+{"t":2.526489,"e":"tok","id":13,"text":"."}
+{"t":2.526625,"e":"tok","id":12,"text":"."}
+{"t":2.533808,"e":"tok","id":19,"text":"."}
+{"t":2.533848,"e":"tok","id":13,"text":"  \n"}
+{"t":2.533898,"e":"tok","id":12,"text":"  \n"}
+{"t":2.533865,"e":"metrics","m":{"at":2.533544,"path":"/metrics","running":7,"waiting":8,"kv":0.9973262032085561,"prompt":131608,"gen":3931,"pq":1425916,"ph":708768,"pre":3,"ok":58,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,65,65,65,65,65,65,65,65,65,65,65],"sum":55.975587129592896,"count":65},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[3586,3714,3838,3861,3864,3865,3866,3866,3866,3866,3866,3866,3866,3866,3866,3866,3866,3866,3866,3866],"sum":33.83427909287275,"count":3866},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,52,58,58,58,58,58,58,58,58,58,58,58,58,58,58,58,58],"sum":72.97322821617126,"count":58},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,0,0,0,58],"sum":124274,"count":58},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,21,58,58,58,58,58,58],"sum":3214,"count":58},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[24,27,33,38,55,58,58,58,58,58,58,58,58,58,58,58,58,58,58,58,58,58],"sum":36.23283855893533,"count":58},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]},"ext":{"in":2,"run":2,"wait":0,"tokps":347.303,"reqps":0}}
+{"t":2.541876,"e":"tok","id":13,"text":"2"}
+{"t":2.541876,"e":"tok","id":19,"text":"  \n"}
+{"t":2.54202,"e":"tok","id":12,"text":"2"}
+{"t":2.55105,"e":"tok","id":19,"text":"3"}
+{"t":2.551088,"e":"tok","id":13,"text":"."}
+{"t":2.551217,"e":"tok","id":12,"text":"."}
+{"t":2.558371,"e":"tok","id":13,"text":" Look"}
+{"t":2.558371,"e":"tok","id":19,"text":"."}
+{"t":2.558445,"e":"tok","id":12,"text":" Look"}
+{"t":2.56608,"e":"tok","id":19,"text":" Compare"}
+{"t":2.566113,"e":"tok","id":13,"text":" at"}
+{"t":2.566197,"e":"tok","id":12,"text":" at"}
+{"t":2.572188,"e":"tool_done","agent":2,"result":"kv_and_decode_floor: samples=24 peak_waiting=10 peak_kv=98% mean_itl=9.9ms p50_ttft=762ms decode_floor=2.7ms itl_over_floor=3.7x kv_per_token=112KiB verdict_hint=kv-bound"}
+{"t":2.572311,"e":"call","id":30,"agent":2,"step":"answer","prompt":2435,"max":160}
+{"t":2.574075,"e":"tok","id":19,"text":" TT"}
+{"t":2.574122,"e":"tok","id":13,"text":" the"}
+{"t":2.574226,"e":"tok","id":12,"text":" the"}
+{"t":2.582096,"e":"tok","id":13,"text":" KV"}
+{"t":2.582083,"e":"tok","id":19,"text":"FT"}
+{"t":2.582106,"e":"tok","id":12,"text":" KV"}
+{"t":2.58969,"e":"tok","id":13,"text":" cache"}
+{"t":2.58969,"e":"tok","id":19,"text":" with"}
+{"t":2.589731,"e":"tok","id":12,"text":" cache"}
+{"t":2.597448,"e":"tok","id":13,"text":" usage"}
+{"t":2.597448,"e":"tok","id":19,"text":" pre"}
+{"t":2.605456,"e":"tok","id":19,"text":"fill"}
+{"t":2.605515,"e":"tok","id":13,"text":"."}
+{"t":2.612482,"e":"tok","id":19,"text":" time"}
+{"t":2.612482,"e":"tok","id":13,"text":"  \n"}
+{"t":2.619911,"e":"tok","id":19,"text":"."}
+{"t":2.619947,"e":"tok","id":13,"text":"3"}
+{"t":2.62788,"e":"done","id":19,"usage":{"prompt":2103,"completion":31,"cached":null},"text":"1. Check the ITL against the floor.  \n2. Monitor the KV cache usage.  \n3. Compare TTFT with prefill time."}
+{"t":2.62791,"e":"tool","agent":10}
+{"t":2.628211,"e":"tok","id":13,"text":"."}
+{"t":2.634169,"e":"tool_done","agent":0,"result":"kv_and_decode_floor: samples=24 peak_waiting=0 peak_kv=11% mean_itl=4.6ms p50_ttft=52ms decode_floor=2.7ms itl_over_floor=1.7x kv_per_token=112KiB verdict_hint=decode-bound"}
+{"t":2.634228,"e":"tool_done","agent":11,"result":"kv_and_decode_floor: samples=24 peak_waiting=10 peak_kv=98% mean_itl=9.9ms p50_ttft=725ms decode_floor=2.7ms itl_over_floor=3.7x kv_per_token=112KiB verdict_hint=kv-bound"}
+{"t":2.634324,"e":"call","id":31,"agent":0,"step":"answer","prompt":2295,"max":160}
+{"t":2.634335,"e":"call","id":32,"agent":11,"step":"answer","prompt":2421,"max":160}
+{"t":2.656896,"e":"tok","id":13,"text":" Compare"}
+{"t":2.681802,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":167.26,"limit":220,"at":2.681795}}
+{"t":2.687893,"e":"tok","id":13,"text":" TT"}
+{"t":2.687927,"e":"tok","id":12,"text":" usage"}
+{"t":2.688005,"e":"tok","id":18,"text":"1"}
+{"t":2.695585,"e":"tok","id":13,"text":"FT"}
+{"t":2.695631,"e":"tok","id":18,"text":"."}
+{"t":2.695639,"e":"tok","id":12,"text":"."}
+{"t":2.703574,"e":"tok","id":13,"text":" with"}
+{"t":2.703574,"e":"tok","id":12,"text":"  \n"}
+{"t":2.703626,"e":"tok","id":18,"text":" Check"}
+{"t":2.711707,"e":"tok","id":12,"text":"3"}
+{"t":2.711707,"e":"tok","id":13,"text":" pre"}
+{"t":2.711787,"e":"tok","id":18,"text":" the"}
+{"t":2.720152,"e":"tok","id":13,"text":"fill"}
+{"t":2.720192,"e":"tok","id":12,"text":"."}
+{"t":2.720242,"e":"tok","id":18,"text":" IT"}
+{"t":2.728253,"e":"tok","id":12,"text":" Compare"}
+{"t":2.728253,"e":"tok","id":13,"text":" time"}
+{"t":2.728304,"e":"tok","id":18,"text":"L"}
+{"t":2.735861,"e":"tok","id":13,"text":"."}
+{"t":2.735924,"e":"tok","id":12,"text":" TT"}
+{"t":2.735955,"e":"tok","id":18,"text":" against"}
+{"t":2.745537,"e":"done","id":13,"usage":{"prompt":2015,"completion":32,"cached":null},"text":"1. Check the ITL against the floor.  \n2. Look at the KV cache usage.  \n3. Compare TTFT with prefill time."}
+{"t":2.745568,"e":"tool","agent":15}
+{"t":2.746081,"e":"tok","id":12,"text":"FT"}
+{"t":2.74608,"e":"tok","id":18,"text":" the"}
+{"t":2.752788,"e":"tok","id":18,"text":" floor"}
+{"t":2.752788,"e":"tok","id":12,"text":" with"}
+{"t":2.760433,"e":"tok","id":18,"text":"."}
+{"t":2.760433,"e":"tok","id":12,"text":" pre"}
+{"t":2.767536,"e":"tok","id":12,"text":"fill"}
+{"t":2.767542,"e":"tok","id":18,"text":"  \n"}
+{"t":2.775068,"e":"tok","id":12,"text":" time"}
+{"t":2.775091,"e":"tok","id":18,"text":"2"}
+{"t":2.781971,"e":"tok","id":12,"text":"."}
+{"t":2.782007,"e":"tok","id":18,"text":"."}
+{"t":2.790334,"e":"done","id":12,"usage":{"prompt":2016,"completion":32,"cached":null},"text":"1. Check the ITL against the floor.  \n2. Look at the KV cache usage.  \n3. Compare TTFT with prefill time."}
+{"t":2.790375,"e":"tool","agent":9}
+{"t":2.790637,"e":"tok","id":18,"text":" Monitor"}
+{"t":2.816837,"e":"tok","id":18,"text":" the"}
+{"t":2.849348,"e":"tok","id":18,"text":" KV"}
+{"t":2.849418,"e":"tok","id":21,"text":"1"}
+{"t":2.855767,"e":"tok","id":21,"text":"."}
+{"t":2.855767,"e":"tok","id":18,"text":" cache"}
+{"t":2.864018,"e":"tok","id":18,"text":" usage"}
+{"t":2.864066,"e":"tok","id":21,"text":" Check"}
+{"t":2.871194,"e":"tok","id":18,"text":"."}
+{"t":2.871234,"e":"tok","id":21,"text":" the"}
+{"t":2.878919,"e":"tok","id":18,"text":"  \n"}
+{"t":2.878971,"e":"tok","id":21,"text":" IT"}
+{"t":2.886443,"e":"tok","id":18,"text":"3"}
+{"t":2.886475,"e":"tok","id":21,"text":"L"}
+{"t":2.893809,"e":"tok","id":18,"text":"."}
+{"t":2.893826,"e":"tok","id":21,"text":" and"}
+{"t":2.901713,"e":"tok","id":21,"text":" KV"}
+{"t":2.901713,"e":"tok","id":18,"text":" Compare"}
+{"t":2.90815,"e":"tok","id":18,"text":" TT"}
+{"t":2.908192,"e":"tok","id":21,"text":" cache"}
+{"t":2.916706,"e":"tok","id":18,"text":"FT"}
+{"t":2.916706,"e":"tok","id":21,"text":" usage"}
+{"t":2.923577,"e":"tok","id":18,"text":" with"}
+{"t":2.923613,"e":"tok","id":21,"text":" to"}
+{"t":2.932118,"e":"tok","id":18,"text":" pre"}
+{"t":2.932153,"e":"tok","id":21,"text":" identify"}
+{"t":2.939299,"e":"tok","id":18,"text":"fill"}
+{"t":2.939303,"e":"tok","id":21,"text":" the"}
+{"t":2.94517,"e":"tool_done","agent":13,"result":"kv_and_decode_floor: samples=24 peak_waiting=8 peak_kv=58% mean_itl=7.9ms p50_ttft=490ms decode_floor=2.7ms itl_over_floor=2.9x kv_per_token=112KiB verdict_hint=queue-bound"}
+{"t":2.945309,"e":"call","id":33,"agent":13,"step":"answer","prompt":2382,"max":160}
+{"t":2.947555,"e":"tok","id":18,"text":" time"}
+{"t":2.947584,"e":"tok","id":21,"text":" bottleneck"}
+{"t":2.954927,"e":"tok","id":18,"text":"."}
+{"t":2.954927,"e":"tok","id":21,"text":"."}
+{"t":2.963306,"e":"done","id":18,"usage":{"prompt":2012,"completion":31,"cached":null},"text":"1. Check the ITL against the floor.  \n2. Monitor the KV cache usage.  \n3. Compare TTFT with prefill time."}
+{"t":2.963336,"e":"tool","agent":6}
+{"t":2.963448,"e":"tok","id":21,"text":"  \n"}
+{"t":2.976662,"e":"tool_done","agent":14,"result":"kv_and_decode_floor: samples=24 peak_waiting=10 peak_kv=98% mean_itl=10.1ms p50_ttft=766ms decode_floor=2.7ms itl_over_floor=3.8x kv_per_token=112KiB verdict_hint=kv-bound"}
+{"t":2.976787,"e":"call","id":34,"agent":14,"step":"answer","prompt":2407,"max":160}
+{"t":2.985834,"e":"tok","id":21,"text":"2"}
+{"t":3.021889,"e":"tok","id":21,"text":"."}
+{"t":3.021928,"e":"tok","id":16,"text":"1"}
+{"t":3.029476,"e":"tok","id":21,"text":" Compare"}
+{"t":3.029377,"e":"metrics","m":{"at":3.029088,"path":"/metrics","running":6,"waiting":8,"kv":0.8877005347593583,"prompt":137844,"gen":4226,"pq":1518344,"ph":755232,"pre":4,"ok":62,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,67,68,68,68,68,68,68,68,68,68,68],"sum":63.4845769405365,"count":68},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[3847,3980,4129,4152,4156,4157,4158,4158,4158,4158,4158,4158,4158,4158,4158,4158,4158,4158,4158,4158],"sum":36.86998830182711,"count":4158},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,52,61,62,62,62,62,62,62,62,62,62,62,62,62,62,62,62],"sum":82.73778462409973,"count":62},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,0,0,0,62],"sum":132420,"count":62},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,25,62,62,62,62,62,62],"sum":3340,"count":62},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[24,27,33,38,56,62,62,62,62,62,62,62,62,62,62,62,62,62,62,62,62,62],"sum":42.91338583198376,"count":62},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]},"ext":{"in":1,"run":1,"wait":0,"tokps":383.417,"reqps":0}}
+{"t":3.029589,"e":"tok","id":16,"text":"."}
+{"t":3.03678,"e":"tok","id":21,"text":" TT"}
+{"t":3.036786,"e":"tok","id":16,"text":" Check"}
+{"t":3.044768,"e":"tok","id":21,"text":"FT"}
+{"t":3.04492,"e":"tok","id":16,"text":" the"}
+{"t":3.051949,"e":"tok","id":21,"text":" with"}
+{"t":3.052073,"e":"tok","id":16,"text":" IT"}
+{"t":3.059794,"e":"tok","id":21,"text":" pre"}
+{"t":3.059794,"e":"tok","id":16,"text":"L"}
+{"t":3.06706,"e":"tok","id":21,"text":"fill"}
+{"t":3.067133,"e":"tok","id":16,"text":" against"}
+{"t":3.074641,"e":"tok","id":21,"text":" time"}
+{"t":3.074708,"e":"tok","id":16,"text":" the"}
+{"t":3.083057,"e":"tok","id":21,"text":" to"}
+{"t":3.083216,"e":"tok","id":16,"text":" floor"}
+{"t":3.090487,"e":"tok","id":21,"text":" determine"}
+{"t":3.090596,"e":"tok","id":16,"text":"."}
+{"t":3.09857,"e":"tok","id":21,"text":" the"}
+{"t":3.098727,"e":"tok","id":16,"text":"  \n"}
+{"t":3.105958,"e":"tok","id":21,"text":" main"}
+{"t":3.106054,"e":"tok","id":16,"text":"2"}
+{"t":3.114439,"e":"tok","id":21,"text":" constraint"}
+{"t":3.114549,"e":"tok","id":16,"text":"."}
+{"t":3.121758,"e":"tok","id":21,"text":"."}
+{"t":3.121834,"e":"tok","id":16,"text":" Look"}
+{"t":3.129814,"e":"tok","id":16,"text":" at"}
+{"t":3.129814,"e":"tok","id":21,"text":"  \n"}
+{"t":3.137916,"e":"tok","id":21,"text":"3"}
+{"t":3.137972,"e":"tok","id":16,"text":" the"}
+{"t":3.145478,"e":"tok","id":21,"text":"."}
+{"t":3.145605,"e":"tok","id":16,"text":" KV"}
+{"t":3.152718,"e":"tok","id":21,"text":" Analy"}
+{"t":3.152758,"e":"tok","id":16,"text":" cache"}
+{"t":3.160792,"e":"tok","id":21,"text":"ze"}
+{"t":3.160816,"e":"tok","id":16,"text":" usage"}
+{"t":3.167834,"e":"tok","id":16,"text":"."}
+{"t":3.167834,"e":"tok","id":21,"text":" the"}
+{"t":3.175305,"e":"tok","id":21,"text":" token"}
+{"t":3.175357,"e":"tok","id":16,"text":"  \n"}
+{"t":3.183151,"e":"tok","id":21,"text":" throughput"}
+{"t":3.183151,"e":"tok","id":16,"text":"3"}
+{"t":3.190334,"e":"tok","id":16,"text":"."}
+{"t":3.190312,"e":"tok","id":21,"text":" to"}
+{"t":3.193953,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":165.73,"limit":220,"at":3.193944}}
+{"t":3.198248,"e":"tok","id":21,"text":" identify"}
+{"t":3.198251,"e":"tok","id":16,"text":" Compare"}
+{"t":3.205668,"e":"tok","id":21,"text":" the"}
+{"t":3.205694,"e":"tok","id":16,"text":" TT"}
+{"t":3.213778,"e":"tok","id":21,"text":" limiting"}
+{"t":3.213778,"e":"tok","id":16,"text":"FT"}
+{"t":3.221402,"e":"tok","id":21,"text":" factor"}
+{"t":3.221499,"e":"tok","id":16,"text":" with"}
+{"t":3.229671,"e":"tok","id":21,"text":"."}
+{"t":3.229671,"e":"tok","id":16,"text":" pre"}
+{"t":3.237518,"e":"done","id":21,"usage":{"prompt":2122,"completion":46,"cached":null},"text":"1. Check the ITL and KV cache usage to identify the bottleneck.  \n2. Compare TTFT with prefill time to determine the main constraint.  \n3. Analyze the token throughput to identify the limiting factor."}
+{"t":3.237541,"e":"tool","agent":5}
+{"t":3.237537,"e":"tool_done","agent":10,"result":"kv_and_decode_floor: samples=24 peak_waiting=8 peak_kv=59% mean_itl=7.8ms p50_ttft=487ms decode_floor=2.7ms itl_over_floor=2.9x kv_per_token=112KiB verdict_hint=queue-bound"}
+{"t":3.237629,"e":"call","id":35,"agent":10,"step":"answer","prompt":2382,"max":160}
+{"t":3.237767,"e":"tok","id":16,"text":"fill"}
+{"t":3.260394,"e":"tok","id":16,"text":" time"}
+{"t":3.300307,"e":"tok","id":16,"text":"."}
+{"t":3.300344,"e":"tok","id":25,"text":"This"}
+{"t":3.307304,"e":"done","id":16,"usage":{"prompt":2102,"completion":32,"cached":null},"text":"1. Check the ITL against the floor.  \n2. Look at the KV cache usage.  \n3. Compare TTFT with prefill time."}
+{"t":3.307332,"e":"tool","agent":4}
+{"t":3.307557,"e":"tok","id":25,"text":" replica"}
+{"t":3.329087,"e":"tok","id":25,"text":" is"}
+{"t":3.349214,"e":"tool_done","agent":15,"result":"kv_and_decode_floor: samples=24 peak_waiting=0 peak_kv=11% mean_itl=4.6ms p50_ttft=50ms decode_floor=2.7ms itl_over_floor=1.7x kv_per_token=112KiB verdict_hint=decode-bound"}
+{"t":3.349325,"e":"call","id":36,"agent":15,"step":"answer","prompt":2294,"max":160}
+{"t":3.372912,"e":"tok","id":25,"text":" limited"}
+{"t":3.373005,"e":"tok","id":26,"text":"-"}
+{"t":3.378955,"e":"tok","id":25,"text":" by"}
+{"t":3.379002,"e":"tok","id":26,"text":" This"}
+{"t":3.386292,"e":"tok","id":25,"text":" decode"}
+{"t":3.386291,"e":"tok","id":26,"text":" replica"}
+{"t":3.394034,"e":"tok","id":25,"text":" bandwidth"}
+{"t":3.394077,"e":"tok","id":26,"text":" is"}
+{"t":3.395025,"e":"tool_done","agent":9,"result":"kv_and_decode_floor: samples=24 peak_waiting=0 peak_kv=11% mean_itl=4.6ms p50_ttft=53ms decode_floor=2.7ms itl_over_floor=1.7x kv_per_token=112KiB verdict_hint=decode-bound"}
+{"t":3.395127,"e":"call","id":37,"agent":9,"step":"answer","prompt":2295,"max":160}
+{"t":3.401445,"e":"tok","id":26,"text":" limited"}
+{"t":3.401445,"e":"tok","id":25,"text":","}
+{"t":3.408724,"e":"tok","id":25,"text":" as"}
+{"t":3.408778,"e":"tok","id":26,"text":" by"}
+{"t":3.41645,"e":"tok","id":26,"text":" decode"}
+{"t":3.41645,"e":"tok","id":25,"text":" the"}
+{"t":3.423829,"e":"tok","id":25,"text":" IT"}
+{"t":3.423863,"e":"tok","id":26,"text":" bandwidth"}
+{"t":3.432227,"e":"tok","id":25,"text":"L"}
+{"t":3.432246,"e":"tok","id":26,"text":","}
+{"t":3.439547,"e":"tok","id":25,"text":" ("}
+{"t":3.439599,"e":"tok","id":26,"text":" as"}
+{"t":3.448421,"e":"tok","id":26,"text":" the"}
+{"t":3.448421,"e":"tok","id":25,"text":"1"}
+{"t":3.455507,"e":"tok","id":25,"text":"0"}
+{"t":3.455536,"e":"tok","id":26,"text":" decode"}
+{"t":3.46399,"e":"tok","id":26,"text":"_floor"}
+{"t":3.46399,"e":"tok","id":25,"text":"."}
+{"t":3.471083,"e":"tok","id":25,"text":"1"}
+{"t":3.471149,"e":"tok","id":26,"text":" is"}
+{"t":3.479221,"e":"tok","id":25,"text":"ms"}
+{"t":3.479221,"e":"tok","id":26,"text":" "}
+{"t":3.486639,"e":"tok","id":25,"text":")"}
+{"t":3.4867,"e":"tok","id":26,"text":"2"}
+{"t":3.494396,"e":"tok","id":25,"text":" is"}
+{"t":3.494396,"e":"tok","id":26,"text":"."}
+{"t":3.501555,"e":"tok","id":25,"text":" below"}
+{"t":3.501579,"e":"tok","id":26,"text":"7"}
+{"t":3.509664,"e":"tok","id":25,"text":" the"}
+{"t":3.50971,"e":"tok","id":26,"text":" ms"}
+{"t":3.516919,"e":"tok","id":25,"text":" decode"}
+{"t":3.516946,"e":"tok","id":26,"text":","}
+{"t":3.524742,"e":"tok","id":25,"text":" floor"}
+{"t":3.524808,"e":"tok","id":26,"text":" which"}
+{"t":3.525818,"e":"metrics","m":{"at":3.525398,"path":"/metrics","running":6,"waiting":11,"kv":0.9759358288770054,"prompt":142383,"gen":4536,"pq":1639227,"ph":812256,"pre":4,"ok":64,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,69,70,70,70,70,70,70,70,70,70,70],"sum":66.68340063095093,"count":70},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[4135,4278,4437,4460,4464,4465,4466,4466,4466,4466,4466,4466,4466,4466,4466,4466,4466,4466,4466,4466],"sum":39.743007573939394,"count":4466},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,52,61,64,64,64,64,64,64,64,64,64,64,64,64,64,64,64],"sum":88.58970618247986,"count":64},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,0,0,0,64],"sum":136644,"count":64},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,27,64,64,64,64,64,64],"sum":3418,"count":64},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[24,27,33,38,56,62,64,64,64,64,64,64,64,64,64,64,64,64,64,64,64,64],"sum":47.31342155399034,"count":64},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]},"ext":{"in":4,"run":4,"wait":0,"tokps":415.063,"reqps":0}}
+{"t":3.532827,"e":"tok","id":25,"text":" ("}
+{"t":3.532835,"e":"tok","id":26,"text":" is"}
+{"t":3.540309,"e":"tok","id":25,"text":"2"}
+{"t":3.540309,"e":"tok","id":26,"text":" below"}
+{"t":3.548484,"e":"tok","id":25,"text":"."}
+{"t":3.548525,"e":"tok","id":26,"text":" the"}
+{"t":3.556292,"e":"tok","id":26,"text":" IT"}
+{"t":3.556292,"e":"tok","id":25,"text":"7"}
+{"t":3.564024,"e":"tok","id":25,"text":"ms"}
+{"t":3.56411,"e":"tok","id":26,"text":"L"}
+{"t":3.565643,"e":"tool_done","agent":6,"result":"kv_and_decode_floor: samples=24 peak_waiting=0 peak_kv=11% mean_itl=4.5ms p50_ttft=48ms decode_floor=2.7ms itl_over_floor=1.7x kv_per_token=112KiB verdict_hint=decode-bound"}
+{"t":3.565766,"e":"call","id":38,"agent":6,"step":"answer","prompt":2290,"max":160}
+{"t":3.57152,"e":"tok","id":25,"text":")."}
+{"t":3.571568,"e":"tok","id":26,"text":" of"}
+{"t":3.579906,"e":"tok","id":26,"text":" "}
+{"t":3.579906,"e":"tok","id":25,"text":" The"}
+{"t":3.587774,"e":"tok","id":25,"text":" KV"}
+{"t":3.587826,"e":"tok","id":26,"text":"8"}
+{"t":3.595907,"e":"tok","id":25,"text":" cache"}
+{"t":3.595957,"e":"tok","id":26,"text":"."}
+{"t":3.602765,"e":"tok","id":25,"text":" usage"}
+{"t":3.602801,"e":"tok","id":26,"text":"0"}
+{"t":3.610728,"e":"tok","id":25,"text":" is"}
+{"t":3.610827,"e":"tok","id":26,"text":" ms"}
+{"t":3.61872,"e":"tok","id":26,"text":"."}
+{"t":3.61872,"e":"tok","id":25,"text":" high"}
+{"t":3.625778,"e":"tok","id":25,"text":" ("}
+{"t":3.625778,"e":"tok","id":26,"text":"  \n"}
+{"t":3.633476,"e":"tok","id":25,"text":"9"}
+{"t":3.633585,"e":"tok","id":26,"text":"-"}
+{"t":3.641907,"e":"tok","id":26,"text":" The"}
+{"t":3.641907,"e":"tok","id":25,"text":"9"}
+{"t":3.648877,"e":"tok","id":26,"text":" KV"}
+{"t":3.648877,"e":"tok","id":25,"text":"%),"}
+{"t":3.656245,"e":"tok","id":25,"text":" indicating"}
+{"t":3.656274,"e":"tok","id":26,"text":" cache"}
+{"t":3.664966,"e":"tok","id":25,"text":" it"}
+{"t":3.664984,"e":"tok","id":26,"text":" usage"}
+{"t":3.672189,"e":"tok","id":25,"text":" is"}
+{"t":3.672237,"e":"tok","id":26,"text":" is"}
+{"t":3.681982,"e":"tok","id":25,"text":" limited"}
+{"t":3.682022,"e":"tok","id":26,"text":" "}
+{"t":3.688908,"e":"tok","id":25,"text":" by"}
+{"t":3.688948,"e":"tok","id":26,"text":"5"}
+{"t":3.697271,"e":"tok","id":25,"text":" KV"}
+{"t":3.697321,"e":"tok","id":26,"text":"9"}
+{"t":3.704809,"e":"tok","id":25,"text":"-cache"}
+{"t":3.704845,"e":"tok","id":26,"text":"%,"}
+{"t":3.706054,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":164.27,"limit":220,"at":3.706047}}
+{"t":3.711951,"e":"tok","id":25,"text":" capacity"}
+{"t":3.718023,"e":"tok","id":25,"text":"."}
+{"t":3.725015,"e":"tok","id":25,"text":" To"}
+{"t":3.731684,"e":"tok","id":25,"text":" improve"}
+{"t":3.738339,"e":"tok","id":25,"text":" performance"}
+{"t":3.745778,"e":"tok","id":25,"text":","}
+{"t":3.751944,"e":"tok","id":25,"text":" first"}
+{"t":3.758984,"e":"tok","id":25,"text":" increase"}
+{"t":3.766054,"e":"tok","id":25,"text":" the"}
+{"t":3.772872,"e":"tok","id":25,"text":" KV"}
+{"t":3.780554,"e":"tok","id":25,"text":" cache"}
+{"t":3.787177,"e":"tok","id":25,"text":" size"}
+{"t":3.794097,"e":"tok","id":25,"text":"."}
+{"t":3.801727,"e":"done","id":25,"usage":{"prompt":2272,"completion":61,"cached":null},"text":"This replica is limited by decode bandwidth, as the ITL (10.1ms) is below the decode floor (2.7ms). The KV cache usage is high (99%), indicating it is limited by KV-cache capacity. To improve performance, first increase the KV cache size."}
+{"t":3.801752,"e":"agent_done","agent":8,"status":"done","error":null}
+{"t":3.848332,"e":"tool_done","agent":5,"result":"kv_and_decode_floor: samples=24 peak_waiting=10 peak_kv=98% mean_itl=9.9ms p50_ttft=718ms decode_floor=2.7ms itl_over_floor=3.7x kv_per_token=112KiB verdict_hint=kv-bound"}
+{"t":3.848445,"e":"call","id":39,"agent":5,"step":"answer","prompt":2423,"max":160}
+{"t":3.864547,"e":"tok","id":26,"text":" which"}
+{"t":3.864608,"e":"tok","id":27,"text":"This"}
+{"t":3.871034,"e":"tok","id":26,"text":" is"}
+{"t":3.871067,"e":"tok","id":27,"text":" replica"}
+{"t":3.878744,"e":"tok","id":26,"text":" close"}
+{"t":3.878766,"e":"tok","id":27,"text":" is"}
+{"t":3.886239,"e":"tok","id":27,"text":" limited"}
+{"t":3.886239,"e":"tok","id":26,"text":" to"}
+{"t":3.893839,"e":"tok","id":26,"text":" the"}
+{"t":3.89388,"e":"tok","id":27,"text":" by"}
+{"t":3.901086,"e":"tok","id":26,"text":" floor"}
+{"t":3.901177,"e":"tok","id":27,"text":" decode"}
+{"t":3.908621,"e":"tok","id":26,"text":","}
+{"t":3.908714,"e":"tok","id":27,"text":" bandwidth"}
+{"t":3.910605,"e":"tool_done","agent":4,"result":"kv_and_decode_floor: samples=24 peak_waiting=8 peak_kv=60% mean_itl=7.9ms p50_ttft=481ms decode_floor=2.7ms itl_over_floor=3.0x kv_per_token=112KiB verdict_hint=queue-bound"}
+{"t":3.910723,"e":"call","id":40,"agent":4,"step":"answer","prompt":2382,"max":160}
+{"t":3.917093,"e":"tok","id":26,"text":" indicating"}
+{"t":3.917157,"e":"tok","id":27,"text":","}
+{"t":3.924693,"e":"tok","id":26,"text":" potential"}
+{"t":3.924709,"e":"tok","id":27,"text":" as"}
+{"t":3.932795,"e":"tok","id":26,"text":" capacity"}
+{"t":3.932818,"e":"tok","id":27,"text":" the"}
+{"t":3.940273,"e":"tok","id":26,"text":" limitations"}
+{"t":3.940361,"e":"tok","id":27,"text":" IT"}
+{"t":3.947842,"e":"tok","id":27,"text":"L"}
+{"t":3.947842,"e":"tok","id":26,"text":"."}
+{"t":3.955248,"e":"tok","id":26,"text":"  \n"}
+{"t":3.955382,"e":"tok","id":27,"text":" ("}
+{"t":3.963197,"e":"tok","id":26,"text":"-"}
+{"t":3.963293,"e":"tok","id":27,"text":"4"}
+{"t":3.970791,"e":"tok","id":26,"text":" To"}
+{"t":3.970823,"e":"tok","id":27,"text":"."}
+{"t":3.978863,"e":"tok","id":26,"text":" improve"}
+{"t":3.978863,"e":"tok","id":27,"text":"6"}
+{"t":3.986146,"e":"tok","id":26,"text":" performance"}
+{"t":3.986228,"e":"tok","id":27,"text":"ms"}
+{"t":3.99347,"e":"tok","id":26,"text":","}
+{"t":4.000096,"e":"tok","id":26,"text":" first"}
+{"t":4.007064,"e":"tok","id":26,"text":" increase"}
+{"t":4.014354,"e":"tok","id":26,"text":" the"}
+{"t":4.025608,"e":"tok","id":26,"text":" KV"}
+{"t":4.028659,"e":"tok","id":26,"text":" cache"}
+{"t":4.029262,"e":"metrics","m":{"at":4.028981,"path":"/metrics","running":5,"waiting":14,"kv":0.8181818181818181,"prompt":144570,"gen":4876,"pq":1728571,"ph":855552,"pre":6,"ok":65,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,70,71,71,71,71,71,71,71,71,71,71],"sum":68.58578562736511,"count":71},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[4465,4608,4775,4798,4802,4803,4805,4805,4805,4805,4805,4805,4805,4805,4805,4805,4805,4805,4805,4805],"sum":42.65855415593251,"count":4805},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,52,62,65,65,65,65,65,65,65,65,65,65,65,65,65,65,65],"sum":90.72169375419617,"count":65},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,0,0,0,65],"sum":138916,"count":65},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,27,65,65,65,65,65,65],"sum":3479,"count":65},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[24,27,33,38,56,63,65,65,65,65,65,65,65,65,65,65,65,65,65,65,65,65],"sum":48.86592928998289,"count":65},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]},"ext":{"in":4,"run":3,"wait":1,"tokps":476.585,"reqps":0}}
+{"t":4.03596,"e":"tok","id":26,"text":" capacity"}
+{"t":4.042352,"e":"tok","id":26,"text":"."}
+{"t":4.049745,"e":"tok","id":26,"text":"  \n"}
+{"t":4.056146,"e":"tok","id":26,"text":"-"}
+{"t":4.063734,"e":"tok","id":26,"text":" Additionally"}
+{"t":4.070569,"e":"tok","id":26,"text":","}
+{"t":4.077564,"e":"tok","id":26,"text":" reduce"}
+{"t":4.085546,"e":"tok","id":26,"text":" the"}
+{"t":4.091519,"e":"tok","id":26,"text":" number"}
+{"t":4.098906,"e":"tok","id":26,"text":" of"}
+{"t":4.105713,"e":"tok","id":26,"text":" requests"}
+{"t":4.113587,"e":"tok","id":26,"text":" waiting"}
+{"t":4.119771,"e":"tok","id":26,"text":" in"}
+{"t":4.126593,"e":"tok","id":26,"text":" the"}
+{"t":4.134353,"e":"tok","id":26,"text":" queue"}
+{"t":4.14079,"e":"tok","id":26,"text":" to"}
+{"t":4.148289,"e":"tok","id":26,"text":" optimize"}
+{"t":4.154826,"e":"tok","id":26,"text":" TT"}
+{"t":4.16229,"e":"tok","id":26,"text":"FT"}
+{"t":4.168785,"e":"tok","id":26,"text":"."}
+{"t":4.17644,"e":"done","id":26,"usage":{"prompt":2267,"completion":88,"cached":null},"text":"- This replica is limited by decode bandwidth, as the decode_floor is 2.7 ms, which is below the ITL of 8.0 ms.  \n- The KV cache usage is 59%, which is close to the floor, indicating potential capacity limitations.  \n- To improve performance, first increase the KV cache capacity.  \n- Additionally, reduce the number of requests waiting in the queue to optimize TTFT."}
+{"t":4.176471,"e":"agent_done","agent":7,"status":"done","error":null}
+{"t":4.221911,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":161.74,"limit":220,"at":4.221902}}
+{"t":4.241723,"e":"tok","id":27,"text":")"}
+{"t":4.24177,"e":"tok","id":28,"text":"This"}
+{"t":4.250194,"e":"tok","id":28,"text":" replica"}
+{"t":4.250194,"e":"tok","id":27,"text":" is"}
+{"t":4.257895,"e":"tok","id":27,"text":" above"}
+{"t":4.257918,"e":"tok","id":28,"text":" is"}
+{"t":4.266141,"e":"tok","id":27,"text":" the"}
+{"t":4.266146,"e":"tok","id":28,"text":" limited"}
+{"t":4.272675,"e":"tok","id":27,"text":" decode"}
+{"t":4.280272,"e":"tok","id":27,"text":" floor"}
+{"t":4.287103,"e":"tok","id":27,"text":" ("}
+{"t":4.293902,"e":"tok","id":27,"text":"2"}
+{"t":4.301213,"e":"tok","id":27,"text":"."}
+{"t":4.307738,"e":"tok","id":27,"text":"7"}
+{"t":4.316175,"e":"tok","id":27,"text":"ms"}
+{"t":4.322889,"e":"tok","id":27,"text":")."}
+{"t":4.330439,"e":"tok","id":27,"text":" The"}
+{"t":4.337012,"e":"tok","id":27,"text":" bottleneck"}
+{"t":4.344224,"e":"tok","id":27,"text":" is"}
+{"t":4.350996,"e":"tok","id":27,"text":" likely"}
+{"t":4.357559,"e":"tok","id":27,"text":" due"}
+{"t":4.366346,"e":"tok","id":27,"text":" to"}
+{"t":4.373017,"e":"tok","id":27,"text":" decode"}
+{"t":4.380291,"e":"tok","id":27,"text":" operations"}
+{"t":4.386991,"e":"tok","id":27,"text":"."}
+{"t":4.394501,"e":"tok","id":27,"text":" To"}
+{"t":4.401297,"e":"tok","id":27,"text":" resolve"}
+{"t":4.407638,"e":"tok","id":27,"text":" this"}
+{"t":4.415371,"e":"tok","id":27,"text":","}
+{"t":4.422488,"e":"tok","id":27,"text":" we"}
+{"t":4.429051,"e":"tok","id":27,"text":" should"}
+{"t":4.436259,"e":"tok","id":27,"text":" prioritize"}
+{"t":4.442724,"e":"tok","id":27,"text":" reducing"}
+{"t":4.450808,"e":"tok","id":27,"text":" the"}
+{"t":4.457657,"e":"tok","id":27,"text":" number"}
+{"t":4.465162,"e":"tok","id":27,"text":" of"}
+{"t":4.471723,"e":"tok","id":27,"text":" decode"}
+{"t":4.478874,"e":"tok","id":27,"text":" operations"}
+{"t":4.485934,"e":"tok","id":27,"text":" by"}
+{"t":4.492742,"e":"tok","id":27,"text":" optimizing"}
+{"t":4.500104,"e":"tok","id":27,"text":" the"}
+{"t":4.506537,"e":"tok","id":27,"text":" prompt"}
+{"t":4.514302,"e":"tok","id":27,"text":" or"}
+{"t":4.520566,"e":"tok","id":27,"text":" using"}
+{"t":4.527827,"e":"tok","id":27,"text":" a"}
+{"t":4.534572,"e":"metrics","m":{"at":4.534345,"path":"/metrics","running":5,"waiting":13,"kv":0.8475935828877006,"prompt":146738,"gen":5204,"pq":1739843,"ph":860832,"pre":7,"ok":66,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,71,72,72,72,72,72,72,72,72,72,72],"sum":70.68947839736938,"count":72},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[4783,4930,5101,5124,5128,5129,5131,5132,5132,5132,5132,5132,5132,5132,5132,5132,5132,5132,5132,5132],"sum":45.463408310868545,"count":5132},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,52,63,66,66,66,66,66,66,66,66,66,66,66,66,66,66,66],"sum":93.10642433166504,"count":66},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,0,0,0,66],"sum":141183,"count":66},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,27,66,66,66,66,66,66],"sum":3567,"count":66},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[24,27,33,38,57,64,66,66,66,66,66,66,66,66,66,66,66,66,66,66,66,66],"sum":50.361545027961256,"count":66},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]},"ext":{"in":3,"run":2,"wait":1,"tokps":518.438,"reqps":0}}
+{"t":4.535675,"e":"tok","id":27,"text":" smaller"}
+{"t":4.542505,"e":"tok","id":27,"text":" KV"}
+{"t":4.549929,"e":"tok","id":27,"text":" precision"}
+{"t":4.556511,"e":"tok","id":27,"text":"."}
+{"t":4.564665,"e":"done","id":27,"usage":{"prompt":2187,"completion":63,"cached":null},"text":"This replica is limited by decode bandwidth, as the ITL (4.6ms) is above the decode floor (2.7ms). The bottleneck is likely due to decode operations. To resolve this, we should prioritize reducing the number of decode operations by optimizing the prompt or using a smaller KV precision."}
+{"t":4.564686,"e":"agent_done","agent":3,"status":"done","error":null}
+{"t":4.587051,"e":"tok","id":28,"text":" by"}
+{"t":4.593755,"e":"tok","id":28,"text":" decode"}
+{"t":4.60191,"e":"tok","id":28,"text":" bandwidth"}
+{"t":4.608938,"e":"tok","id":28,"text":","}
+{"t":4.616165,"e":"tok","id":28,"text":" as"}
+{"t":4.623148,"e":"tok","id":28,"text":" the"}
+{"t":4.630345,"e":"tok","id":28,"text":" decode"}
+{"t":4.637028,"e":"tok","id":28,"text":" floor"}
+{"t":4.643483,"e":"tok","id":28,"text":" is"}
+{"t":4.651055,"e":"tok","id":28,"text":" "}
+{"t":4.657821,"e":"tok","id":28,"text":"2"}
+{"t":4.665037,"e":"tok","id":28,"text":"."}
+{"t":4.672229,"e":"tok","id":28,"text":"7"}
+{"t":4.679388,"e":"tok","id":28,"text":" ms"}
+{"t":4.686145,"e":"tok","id":28,"text":","}
+{"t":4.692865,"e":"tok","id":28,"text":" while"}
+{"t":4.700563,"e":"tok","id":28,"text":" the"}
+{"t":4.707235,"e":"tok","id":28,"text":" measured"}
+{"t":4.714656,"e":"tok","id":28,"text":" IT"}
+{"t":4.721409,"e":"tok","id":28,"text":"L"}
+{"t":4.728415,"e":"tok","id":28,"text":" is"}
+{"t":4.7317,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":159.47,"limit":220,"at":4.731691}}
+{"t":4.735538,"e":"tok","id":28,"text":" "}
+{"t":4.742062,"e":"tok","id":28,"text":"4"}
+{"t":4.749629,"e":"tok","id":28,"text":"."}
+{"t":4.756123,"e":"tok","id":28,"text":"5"}
+{"t":4.764438,"e":"tok","id":28,"text":" ms"}
+{"t":4.770989,"e":"tok","id":28,"text":"."}
+{"t":4.778613,"e":"tok","id":28,"text":" The"}
+{"t":4.785456,"e":"tok","id":28,"text":" bottleneck"}
+{"t":4.792294,"e":"tok","id":28,"text":" is"}
+{"t":4.799685,"e":"tok","id":28,"text":" likely"}
+{"t":4.806446,"e":"tok","id":28,"text":" due"}
+{"t":4.814501,"e":"tok","id":28,"text":" to"}
+{"t":4.821216,"e":"tok","id":28,"text":" decode"}
+{"t":4.828249,"e":"tok","id":28,"text":"-bound"}
+{"t":4.83525,"e":"tok","id":28,"text":" operations"}
+{"t":4.842061,"e":"tok","id":28,"text":"."}
+{"t":4.850487,"e":"tok","id":28,"text":" To"}
+{"t":4.857436,"e":"tok","id":28,"text":" resolve"}
+{"t":4.864736,"e":"tok","id":28,"text":" this"}
+{"t":4.871393,"e":"tok","id":28,"text":","}
+{"t":4.8791,"e":"tok","id":28,"text":" we"}
+{"t":4.886574,"e":"tok","id":28,"text":" should"}
+{"t":4.893316,"e":"tok","id":28,"text":" increase"}
+{"t":4.900869,"e":"tok","id":28,"text":" the"}
+{"t":4.907522,"e":"tok","id":28,"text":" decode"}
+{"t":4.915878,"e":"tok","id":28,"text":" floor"}
+{"t":4.922807,"e":"tok","id":28,"text":" or"}
+{"t":4.930091,"e":"tok","id":28,"text":" reduce"}
+{"t":4.936734,"e":"tok","id":28,"text":" the"}
+{"t":4.943475,"e":"tok","id":28,"text":" decode"}
+{"t":4.95138,"e":"tok","id":28,"text":" time"}
+{"t":4.958143,"e":"tok","id":28,"text":"."}
+{"t":4.965992,"e":"done","id":28,"usage":{"prompt":2168,"completion":58,"cached":null},"text":"This replica is limited by decode bandwidth, as the decode floor is 2.7 ms, while the measured ITL is 4.5 ms. The bottleneck is likely due to decode-bound operations. To resolve this, we should increase the decode floor or reduce the decode time."}
+{"t":4.966011,"e":"agent_done","agent":12,"status":"done","error":null}
+{"t":5.031678,"e":"tok","id":29,"text":"This"}
+{"t":5.031742,"e":"metrics","m":{"at":5.031537,"path":"/metrics","running":5,"waiting":11,"kv":0.8957219251336899,"prompt":146738,"gen":5507,"pq":1869603,"ph":921024,"pre":7,"ok":68,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,71,72,72,72,72,72,72,72,72,72,72],"sum":70.68947839736938,"count":72},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[5077,5232,5403,5426,5430,5431,5433,5434,5435,5435,5435,5435,5435,5435,5435,5435,5435,5435,5435,5435],"sum":48.05930633182288,"count":5435},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,52,63,68,68,68,68,68,68,68,68,68,68,68,68,68,68,68],"sum":98.55053472518921,"count":68},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,0,0,0,68],"sum":145538,"count":68},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,27,68,68,68,68,68,68],"sum":3688,"count":68},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[24,27,33,38,57,65,68,68,68,68,68,68,68,68,68,68,68,68,68,68,68,68],"sum":54.21702249694499,"count":68},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]},"ext":{"in":2,"run":2,"wait":0,"tokps":488.744,"reqps":0}}
+{"t":5.035954,"e":"tok","id":29,"text":" replica"}
+{"t":5.042895,"e":"tok","id":29,"text":" is"}
+{"t":5.051347,"e":"tok","id":29,"text":" limited"}
+{"t":5.058197,"e":"tok","id":29,"text":" by"}
+{"t":5.065625,"e":"tok","id":29,"text":" decode"}
+{"t":5.072179,"e":"tok","id":29,"text":" bandwidth"}
+{"t":5.080196,"e":"tok","id":29,"text":","}
+{"t":5.086816,"e":"tok","id":29,"text":" as"}
+{"t":5.093909,"e":"tok","id":29,"text":" the"}
+{"t":5.101406,"e":"tok","id":29,"text":" IT"}
+{"t":5.108448,"e":"tok","id":29,"text":"L"}
+{"t":5.115989,"e":"tok","id":29,"text":" ("}
+{"t":5.123725,"e":"tok","id":29,"text":"Inter"}
+{"t":5.131267,"e":"tok","id":29,"text":"-Token"}
+{"t":5.138176,"e":"tok","id":29,"text":" Lat"}
+{"t":5.14536,"e":"tok","id":29,"text":"ency"}
+{"t":5.152278,"e":"tok","id":29,"text":")"}
+{"t":5.15906,"e":"tok","id":29,"text":" is"}
+{"t":5.167294,"e":"tok","id":29,"text":" "}
+{"t":5.173505,"e":"tok","id":29,"text":"7"}
+{"t":5.18145,"e":"tok","id":29,"text":"."}
+{"t":5.187871,"e":"tok","id":29,"text":"9"}
+{"t":5.194825,"e":"tok","id":29,"text":"ms"}
+{"t":5.202147,"e":"tok","id":29,"text":","}
+{"t":5.208892,"e":"tok","id":29,"text":" which"}
+{"t":5.217033,"e":"tok","id":29,"text":" is"}
+{"t":5.223993,"e":"tok","id":29,"text":" above"}
+{"t":5.231553,"e":"tok","id":29,"text":" the"}
+{"t":5.238124,"e":"tok","id":29,"text":" decode"}
+{"t":5.243941,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":159.02,"limit":220,"at":5.243925}}
+{"t":5.24628,"e":"tok","id":29,"text":" floor"}
+{"t":5.252527,"e":"tok","id":29,"text":" of"}
+{"t":5.259413,"e":"tok","id":29,"text":" "}
+{"t":5.266053,"e":"tok","id":29,"text":"2"}
+{"t":5.273082,"e":"tok","id":29,"text":"."}
+{"t":5.28058,"e":"tok","id":29,"text":"7"}
+{"t":5.287227,"e":"tok","id":29,"text":"ms"}
+{"t":5.294558,"e":"tok","id":29,"text":"."}
+{"t":5.301706,"e":"tok","id":29,"text":" To"}
+{"t":5.308617,"e":"tok","id":29,"text":" address"}
+{"t":5.316352,"e":"tok","id":29,"text":" this"}
+{"t":5.32323,"e":"tok","id":29,"text":","}
+{"t":5.330617,"e":"tok","id":29,"text":" we"}
+{"t":5.337898,"e":"tok","id":29,"text":" should"}
+{"t":5.344909,"e":"tok","id":29,"text":" prioritize"}
+{"t":5.351971,"e":"tok","id":29,"text":" reducing"}
+{"t":5.35839,"e":"tok","id":29,"text":" the"}
+{"t":5.36601,"e":"tok","id":29,"text":" number"}
+{"t":5.372819,"e":"tok","id":29,"text":" of"}
+{"t":5.38028,"e":"tok","id":29,"text":" tokens"}
+{"t":5.387245,"e":"tok","id":29,"text":" processed"}
+{"t":5.393612,"e":"tok","id":29,"text":" per"}
+{"t":5.401057,"e":"tok","id":29,"text":" step"}
+{"t":5.407856,"e":"tok","id":29,"text":"."}
+{"t":5.415258,"e":"tok","id":29,"text":" The"}
+{"t":5.42198,"e":"tok","id":29,"text":" KV"}
+{"t":5.429313,"e":"tok","id":29,"text":" cache"}
+{"t":5.43628,"e":"tok","id":29,"text":" usage"}
+{"t":5.44296,"e":"tok","id":29,"text":" is"}
+{"t":5.450267,"e":"tok","id":29,"text":" "}
+{"t":5.456928,"e":"tok","id":29,"text":"6"}
+{"t":5.464847,"e":"tok","id":29,"text":"0"}
+{"t":5.472021,"e":"tok","id":29,"text":"%,"}
+{"t":5.479253,"e":"tok","id":29,"text":" which"}
+{"t":5.486212,"e":"tok","id":29,"text":" is"}
+{"t":5.493122,"e":"tok","id":29,"text":" close"}
+{"t":5.500536,"e":"tok","id":29,"text":" to"}
+{"t":5.507335,"e":"tok","id":29,"text":" the"}
+{"t":5.514639,"e":"tok","id":29,"text":" maximum"}
+{"t":5.521585,"e":"tok","id":29,"text":" capacity"}
+{"t":5.530176,"e":"tok","id":29,"text":" of"}
+{"t":5.530905,"e":"metrics","m":{"at":5.5307,"path":"/metrics","running":5,"waiting":11,"kv":0.9491978609625669,"prompt":149014,"gen":5857,"pq":2030883,"ph":994944,"pre":7,"ok":68,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,71,73,73,73,73,73,73,73,73,73,73],"sum":73.49459075927734,"count":73},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[5422,5577,5752,5775,5779,5780,5782,5783,5784,5784,5784,5784,5784,5784,5784,5784,5784,5784,5784,5784],"sum":50.71212365780957,"count":5784},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,52,63,68,68,68,68,68,68,68,68,68,68,68,68,68,68,68],"sum":98.55053472518921,"count":68},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,0,0,0,68],"sum":145538,"count":68},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,27,68,68,68,68,68,68],"sum":3688,"count":68},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[24,27,33,38,57,65,68,68,68,68,68,68,68,68,68,68,68,68,68,68,68,68],"sum":54.21702249694499,"count":68},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]},"ext":{"in":4,"run":4,"wait":0,"tokps":560.939,"reqps":0}}
+{"t":5.53536,"e":"tok","id":29,"text":" "}
+{"t":5.542434,"e":"tok","id":29,"text":"1"}
+{"t":5.549936,"e":"tok","id":29,"text":"0"}
+{"t":5.556697,"e":"tok","id":29,"text":"0"}
+{"t":5.5638,"e":"tok","id":29,"text":"%,"}
+{"t":5.570707,"e":"tok","id":29,"text":" indicating"}
+{"t":5.57761,"e":"tok","id":29,"text":" potential"}
+{"t":5.585384,"e":"tok","id":29,"text":" bott"}
+{"t":5.592389,"e":"tok","id":29,"text":"lene"}
+{"t":5.599922,"e":"tok","id":29,"text":"cks"}
+{"t":5.606701,"e":"tok","id":29,"text":"."}
+{"t":5.614212,"e":"tok","id":29,"text":" To"}
+{"t":5.621106,"e":"tok","id":29,"text":" resolve"}
+{"t":5.628442,"e":"tok","id":29,"text":" this"}
+{"t":5.635204,"e":"tok","id":29,"text":","}
+{"t":5.642075,"e":"tok","id":29,"text":" we"}
+{"t":5.64944,"e":"tok","id":29,"text":" should"}
+{"t":5.656723,"e":"tok","id":29,"text":" increase"}
+{"t":5.663633,"e":"tok","id":29,"text":" the"}
+{"t":5.670796,"e":"tok","id":29,"text":" KV"}
+{"t":5.677631,"e":"tok","id":29,"text":" cache"}
+{"t":5.684963,"e":"tok","id":29,"text":" size"}
+{"t":5.691585,"e":"tok","id":29,"text":" or"}
+{"t":5.69979,"e":"tok","id":29,"text":" reduce"}
+{"t":5.706323,"e":"tok","id":29,"text":" the"}
+{"t":5.713854,"e":"tok","id":29,"text":" token"}
+{"t":5.720649,"e":"tok","id":29,"text":" budget"}
+{"t":5.728119,"e":"tok","id":29,"text":"."}
+{"t":5.735439,"e":"done","id":29,"usage":{"prompt":2276,"completion":100,"cached":null},"text":"This replica is limited by decode bandwidth, as the ITL (Inter-Token Latency) is 7.9ms, which is above the decode floor of 2.7ms. To address this, we should prioritize reducing the number of tokens processed per step. The KV cache usage is 60%, which is close to the maximum capacity of 100%, indicating potential bottlenecks. To resolve this, we should increase the KV cache size or reduce the token budget."}
+{"t":5.735461,"e":"agent_done","agent":1,"status":"done","error":null}
+{"t":5.758867,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":158.21,"limit":220,"at":5.75886}}
+{"t":5.80032,"e":"tok","id":30,"text":"This"}
+{"t":5.80568,"e":"tok","id":30,"text":" replica"}
+{"t":5.812978,"e":"tok","id":30,"text":" is"}
+{"t":5.820322,"e":"tok","id":30,"text":" limited"}
+{"t":5.827143,"e":"tok","id":30,"text":" by"}
+{"t":5.834615,"e":"tok","id":30,"text":" KV"}
+{"t":5.841716,"e":"tok","id":30,"text":"-cache"}
+{"t":5.849308,"e":"tok","id":30,"text":" capacity"}
+{"t":5.856356,"e":"tok","id":30,"text":"."}
+{"t":5.863772,"e":"tok","id":30,"text":" The"}
+{"t":5.870881,"e":"tok","id":30,"text":" bottleneck"}
+{"t":5.877584,"e":"tok","id":30,"text":" is"}
+{"t":5.884945,"e":"tok","id":30,"text":" in"}
+{"t":5.891672,"e":"tok","id":30,"text":" the"}
+{"t":5.899689,"e":"tok","id":30,"text":" decode"}
+{"t":5.906507,"e":"tok","id":30,"text":" phase"}
+{"t":5.914282,"e":"tok","id":30,"text":","}
+{"t":5.921286,"e":"tok","id":30,"text":" with"}
+{"t":5.928245,"e":"tok","id":30,"text":" a"}
+{"t":5.936211,"e":"tok","id":30,"text":" decode"}
+{"t":5.942915,"e":"tok","id":30,"text":"_floor"}
+{"t":5.950477,"e":"tok","id":30,"text":" of"}
+{"t":5.957089,"e":"tok","id":30,"text":" "}
+{"t":5.964868,"e":"tok","id":30,"text":"2"}
+{"t":5.971456,"e":"tok","id":30,"text":"."}
+{"t":5.979111,"e":"tok","id":30,"text":"7"}
+{"t":5.98605,"e":"tok","id":30,"text":"ms"}
+{"t":5.993148,"e":"tok","id":30,"text":" and"}
+{"t":6.000817,"e":"tok","id":30,"text":" IT"}
+{"t":6.00774,"e":"tok","id":30,"text":"L"}
+{"t":6.015326,"e":"tok","id":30,"text":" of"}
+{"t":6.022428,"e":"tok","id":30,"text":" "}
+{"t":6.029492,"e":"tok","id":30,"text":"1"}
+{"t":6.030204,"e":"metrics","m":{"at":6.030008,"path":"/metrics","running":5,"waiting":10,"kv":0.9893048128342246,"prompt":151318,"gen":6171,"pq":2173818,"ph":1062528,"pre":7,"ok":69,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,71,74,74,74,74,74,74,74,74,74,74],"sum":76.7046205997467,"count":74},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[5727,5882,6065,6088,6092,6093,6095,6096,6097,6097,6097,6097,6097,6097,6097,6097,6097,6097,6097,6097],"sum":53.17340531790978,"count":6097},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,52,63,69,69,69,69,69,69,69,69,69,69,69,69,69,69,69],"sum":102.06587243080139,"count":69},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,0,0,0,69],"sum":147814,"count":69},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,27,69,69,69,69,69,69],"sum":3788,"count":69},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[24,27,33,38,57,65,68,69,69,69,69,69,69,69,69,69,69,69,69,69,69,69],"sum":56.94284290296491,"count":69},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]},"ext":{"in":3,"run":3,"wait":0,"tokps":504.698,"reqps":0}}
+{"t":6.036703,"e":"tok","id":30,"text":"0"}
+{"t":6.043874,"e":"tok","id":30,"text":"."}
+{"t":6.051294,"e":"tok","id":30,"text":"3"}
+{"t":6.058233,"e":"tok","id":30,"text":"ms"}
+{"t":6.06575,"e":"tok","id":30,"text":"."}
+{"t":6.072768,"e":"tok","id":30,"text":" To"}
+{"t":6.08018,"e":"tok","id":30,"text":" improve"}
+{"t":6.086693,"e":"tok","id":30,"text":","}
+{"t":6.093729,"e":"tok","id":30,"text":" increase"}
+{"t":6.238343,"e":"tok","id":31,"text":"This"}
+{"t":6.238336,"e":"tok","id":30,"text":" the"}
+{"t":6.272769,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":90,"used":5575,"total":8192,"power":157.63,"limit":220,"at":6.272762}}
+{"t":6.306316,"e":"tok","id":30,"text":" KV"}
+{"t":6.306353,"e":"tok","id":31,"text":" replica"}
+{"t":6.306407,"e":"tok","id":32,"text":"This"}
+{"t":6.3066,"e":"tok","id":33,"text":"This"}
+{"t":6.311073,"e":"tok","id":30,"text":" precision"}
+{"t":6.311102,"e":"tok","id":31,"text":" is"}
+{"t":6.311207,"e":"tok","id":32,"text":" replica"}
+{"t":6.311333,"e":"tok","id":33,"text":" replica"}
+{"t":6.318921,"e":"tok","id":30,"text":" or"}
+{"t":6.318949,"e":"tok","id":31,"text":" limited"}
+{"t":6.319062,"e":"tok","id":32,"text":" is"}
+{"t":6.319165,"e":"tok","id":33,"text":" is"}
+{"t":6.325627,"e":"tok","id":30,"text":" reduce"}
+{"t":6.325649,"e":"tok","id":31,"text":" by"}
+{"t":6.325729,"e":"tok","id":32,"text":" limited"}
+{"t":6.3258,"e":"tok","id":33,"text":" limited"}
+{"t":6.3332,"e":"tok","id":30,"text":" the"}
+{"t":6.333201,"e":"tok","id":31,"text":" decode"}
+{"t":6.333281,"e":"tok","id":32,"text":" by"}
+{"t":6.333379,"e":"tok","id":33,"text":" by"}
+{"t":6.340099,"e":"tok","id":30,"text":" context"}
+{"t":6.340137,"e":"tok","id":31,"text":" bandwidth"}
+{"t":6.340202,"e":"tok","id":32,"text":" decode"}
+{"t":6.34029,"e":"tok","id":33,"text":" decode"}
+{"t":6.347215,"e":"tok","id":30,"text":" length"}
+{"t":6.347215,"e":"tok","id":31,"text":","}
+{"t":6.347293,"e":"tok","id":32,"text":" bandwidth"}
+{"t":6.347385,"e":"tok","id":33,"text":" bandwidth"}
+{"t":6.353978,"e":"tok","id":30,"text":"."}
+{"t":6.353995,"e":"tok","id":31,"text":" as"}
+{"t":6.354064,"e":"tok","id":32,"text":"."}
+{"t":6.354197,"e":"tok","id":33,"text":","}
+{"t":6.3614,"e":"done","id":30,"usage":{"prompt":2304,"completion":52,"cached":null},"text":"This replica is limited by KV-cache capacity. The bottleneck is in the decode phase, with a decode_floor of 2.7ms and ITL of 10.3ms. To improve, increase the KV precision or reduce the context length."}
+{"t":6.361422,"e":"agent_done","agent":2,"status":"done","error":null}
+{"t":6.361649,"e":"tok","id":31,"text":" the"}
+{"t":6.361811,"e":"tok","id":32,"text":" The"}
+{"t":6.361882,"e":"tok","id":33,"text":" as"}
+{"t":6.384556,"e":"tok","id":31,"text":" IT"}
+{"t":6.384563,"e":"tok","id":32,"text":" IT"}
+{"t":6.384683,"e":"tok","id":33,"text":" the"}
+{"t":6.424272,"e":"tok","id":31,"text":"L"}
+{"t":6.424366,"e":"tok","id":32,"text":"L"}
+{"t":6.424528,"e":"tok","id":33,"text":" IT"}
+{"t":6.424674,"e":"tok","id":34,"text":"This"}
+{"t":6.430566,"e":"tok","id":31,"text":" ("}
+{"t":6.430657,"e":"tok","id":32,"text":" ("}
+{"t":6.430699,"e":"tok","id":33,"text":"L"}
+{"t":6.430817,"e":"tok","id":34,"text":" replica"}
+{"t":6.436936,"e":"tok","id":31,"text":"4"}
+{"t":6.436971,"e":"tok","id":32,"text":"1"}
+{"t":6.437029,"e":"tok","id":33,"text":" ("}
+{"t":6.437112,"e":"tok","id":34,"text":" is"}
+{"t":6.444098,"e":"tok","id":31,"text":"."}
+{"t":6.444107,"e":"tok","id":32,"text":"0"}
+{"t":6.444157,"e":"tok","id":33,"text":"4"}
+{"t":6.44427,"e":"tok","id":34,"text":" limited"}
+{"t":6.450861,"e":"tok","id":31,"text":"6"}
+{"t":6.450876,"e":"tok","id":32,"text":"."}
+{"t":6.450965,"e":"tok","id":33,"text":"9"}
+{"t":6.450996,"e":"tok","id":34,"text":" by"}
+{"t":6.4582,"e":"tok","id":31,"text":"ms"}
+{"t":6.458249,"e":"tok","id":32,"text":"5"}
+{"t":6.458353,"e":"tok","id":33,"text":"0"}
+{"t":6.458429,"e":"tok","id":34,"text":" decode"}
+{"t":6.46551,"e":"tok","id":31,"text":")"}
+{"t":6.465534,"e":"tok","id":32,"text":"ms"}
+{"t":6.465593,"e":"tok","id":33,"text":"ms"}
+{"t":6.465677,"e":"tok","id":34,"text":" bandwidth"}
+{"t":6.472462,"e":"tok","id":31,"text":" is"}
+{"t":6.472524,"e":"tok","id":32,"text":")"}
+{"t":6.472693,"e":"tok","id":33,"text":")"}
+{"t":6.472806,"e":"tok","id":34,"text":","}
+{"t":6.479363,"e":"tok","id":31,"text":" below"}
+{"t":6.479403,"e":"tok","id":32,"text":" is"}
+{"t":6.479633,"e":"tok","id":33,"text":" exceeds"}
+{"t":6.479737,"e":"tok","id":34,"text":" as"}
+{"t":6.486377,"e":"tok","id":31,"text":" the"}
+{"t":6.486438,"e":"tok","id":32,"text":" above"}
+{"t":6.486485,"e":"tok","id":33,"text":" the"}
+{"t":6.486617,"e":"tok","id":34,"text":" the"}
+{"t":6.493633,"e":"tok","id":31,"text":" decode"}
+{"t":6.49368,"e":"tok","id":32,"text":" the"}
+{"t":6.493789,"e":"tok","id":33,"text":" decode"}
+{"t":6.493852,"e":"tok","id":34,"text":" IT"}
+{"t":6.500623,"e":"tok","id":32,"text":" decode"}
+{"t":6.500623,"e":"tok","id":31,"text":" floor"}
+{"t":6.500718,"e":"tok","id":33,"text":" floor"}
+{"t":6.500755,"e":"tok","id":34,"text":"L"}
+{"t":6.507801,"e":"tok","id":31,"text":" ("}
+{"t":6.507866,"e":"tok","id":32,"text":" floor"}
+{"t":6.507953,"e":"tok","id":33,"text":" ("}
+{"t":6.508017,"e":"tok","id":34,"text":" ("}
+{"t":6.514723,"e":"tok","id":31,"text":"2"}
+{"t":6.514748,"e":"tok","id":32,"text":" ("}
+{"t":6.514858,"e":"tok","id":33,"text":"2"}
+{"t":6.514892,"e":"tok","id":34,"text":"1"}
+{"t":6.52166,"e":"tok","id":32,"text":"2"}
+{"t":6.52166,"e":"tok","id":31,"text":"."}
+{"t":6.52178,"e":"tok","id":33,"text":"."}
+{"t":6.521803,"e":"tok","id":34,"text":"0"}
+{"t":6.526826,"e":"metrics","m":{"at":6.526638,"path":"/metrics","running":4,"waiting":10,"kv":0.9866310160427807,"prompt":160305,"gen":6331,"pq":2261162,"ph":1104176,"pre":8,"ok":74,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,71,78,78,78,78,78,78,78,78,78,78],"sum":90.76803684234619,"count":78},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[5869,6028,6218,6243,6247,6249,6251,6252,6253,6253,6253,6253,6253,6253,6253,6253,6253,6253,6253,6253],"sum":54.86609122084337,"count":6253},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,52,63,70,74,74,74,74,74,74,74,74,74,74,74,74,74,74],"sum":130.50185990333557,"count":74},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,4,4,4,74],"sum":151318,"count":74},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,27,70,70,70,74,74,74],"sum":6240,"count":74},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[28,31,37,42,61,69,72,74,74,74,74,74,74,74,74,74,74,74,74,74,74,74],"sum":60.07679038992501,"count":74},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]},"ext":{"in":3,"run":0,"wait":3,"tokps":100.679,"reqps":8.0543}}
+{"t":6.528158,"e":"tok","id":31,"text":"7"}
+{"t":6.528174,"e":"tok","id":32,"text":"."}
+{"t":6.528354,"e":"tok","id":33,"text":"7"}
+{"t":6.528366,"e":"tok","id":34,"text":"."}
+{"t":6.53586,"e":"tok","id":31,"text":"ms"}
+{"t":6.535894,"e":"tok","id":32,"text":"7"}
+{"t":6.535984,"e":"tok","id":33,"text":"ms"}
+{"t":6.536026,"e":"tok","id":34,"text":"1"}
+{"t":6.542698,"e":"tok","id":31,"text":")."}
+{"t":6.542698,"e":"tok","id":32,"text":"ms"}
+{"t":6.542722,"e":"tok","id":33,"text":")."}
+{"t":6.542831,"e":"tok","id":34,"text":"ms"}
+{"t":6.550311,"e":"tok","id":31,"text":" The"}
+{"t":6.550336,"e":"tok","id":32,"text":"),"}
+{"t":6.550368,"e":"tok","id":33,"text":" To"}
+{"t":6.550478,"e":"tok","id":34,"text":")"}
+{"t":6.557349,"e":"tok","id":31,"text":" KV"}
+{"t":6.557382,"e":"tok","id":32,"text":" indicating"}
+{"t":6.55747,"e":"tok","id":33,"text":" improve"}
+{"t":6.557524,"e":"tok","id":34,"text":" is"}
+{"t":6.56423,"e":"tok","id":31,"text":" cache"}
+{"t":6.564257,"e":"tok","id":32,"text":" the"}
+{"t":6.56438,"e":"tok","id":33,"text":" performance"}
+{"t":6.564479,"e":"tok","id":34,"text":" above"}
+{"t":6.571236,"e":"tok","id":31,"text":" usage"}
+{"t":6.57127,"e":"tok","id":32,"text":" bottleneck"}
+{"t":6.571334,"e":"tok","id":33,"text":","}
+{"t":6.571415,"e":"tok","id":34,"text":" the"}
+{"t":6.577781,"e":"tok","id":31,"text":" is"}
+{"t":6.577836,"e":"tok","id":32,"text":" is"}
+{"t":6.577889,"e":"tok","id":33,"text":" first"}
+{"t":6.577958,"e":"tok","id":34,"text":" decode"}
+{"t":6.585205,"e":"tok","id":31,"text":" "}
+{"t":6.585241,"e":"tok","id":32,"text":" in"}
+{"t":6.585342,"e":"tok","id":33,"text":" increase"}
+{"t":6.585365,"e":"tok","id":34,"text":" floor"}
+{"t":6.591684,"e":"tok","id":31,"text":"1"}
+{"t":6.591709,"e":"tok","id":32,"text":" the"}
+{"t":6.591831,"e":"tok","id":33,"text":" the"}
+{"t":6.591876,"e":"tok","id":34,"text":" ("}
+{"t":6.600051,"e":"tok","id":31,"text":"1"}
+{"t":6.600086,"e":"tok","id":32,"text":" decoding"}
+{"t":6.600118,"e":"tok","id":33,"text":" KV"}
+{"t":6.600281,"e":"tok","id":34,"text":"2"}
+{"t":6.606668,"e":"tok","id":31,"text":"%,"}
+{"t":6.606707,"e":"tok","id":32,"text":" process"}
+{"t":6.60673,"e":"tok","id":33,"text":" cache"}
+{"t":6.606854,"e":"tok","id":34,"text":"."}
+{"t":6.613853,"e":"tok","id":31,"text":" which"}
+{"t":6.613857,"e":"tok","id":32,"text":"."}
+{"t":6.613975,"e":"tok","id":33,"text":" capacity"}
+{"t":6.614088,"e":"tok","id":34,"text":"7"}
+{"t":6.621337,"e":"tok","id":31,"text":" is"}
+{"t":6.621376,"e":"tok","id":32,"text":" To"}
+{"t":6.621441,"e":"tok","id":33,"text":" to"}
+{"t":6.621481,"e":"tok","id":34,"text":"ms"}
+{"t":6.628085,"e":"tok","id":31,"text":" within"}
+{"t":6.628114,"e":"tok","id":32,"text":" address"}
+{"t":6.628192,"e":"tok","id":33,"text":" reduce"}
+{"t":6.62826,"e":"tok","id":34,"text":")."}
+{"t":6.635383,"e":"tok","id":31,"text":" the"}
+{"t":6.635407,"e":"tok","id":32,"text":" this"}
+{"t":6.635476,"e":"tok","id":33,"text":" the"}
+{"t":6.635561,"e":"tok","id":34,"text":" The"}
+{"t":6.642069,"e":"tok","id":32,"text":","}
+{"t":6.642069,"e":"tok","id":31,"text":" allowed"}
+{"t":6.642162,"e":"tok","id":33,"text":" number"}
+{"t":6.642247,"e":"tok","id":34,"text":" KV"}
+{"t":6.649466,"e":"tok","id":31,"text":" limit"}
+{"t":6.649544,"e":"tok","id":32,"text":" we"}
+{"t":6.64967,"e":"tok","id":33,"text":" of"}
+{"t":6.64976,"e":"tok","id":34,"text":" cache"}
+{"t":6.65625,"e":"tok","id":31,"text":"."}
+{"t":6.656314,"e":"tok","id":32,"text":" should"}
+{"t":6.656379,"e":"tok","id":33,"text":" tokens"}
+{"t":6.656449,"e":"tok","id":34,"text":" usage"}
+{"t":6.663558,"e":"tok","id":32,"text":" increase"}
+{"t":6.663554,"e":"tok","id":31,"text":" To"}
+{"t":6.663612,"e":"tok","id":33,"text":" waiting"}
+{"t":6.663731,"e":"tok","id":34,"text":" is"}
+{"t":6.670374,"e":"tok","id":31,"text":" improve"}
+{"t":6.670391,"e":"tok","id":32,"text":" the"}
+{"t":6.670427,"e":"tok","id":33,"text":"."}
+{"t":6.670537,"e":"tok","id":34,"text":" high"}
+{"t":6.678065,"e":"tok","id":31,"text":" performance"}
+{"t":6.678101,"e":"tok","id":32,"text":" decode"}
+{"t":6.678337,"e":"done","id":33,"usage":{"prompt":2254,"completion":47,"cached":null},"text":"This replica is limited by decode bandwidth, as the ITL (490ms) exceeds the decode floor (2.7ms). To improve performance, first increase the KV cache capacity to reduce the number of tokens waiting."}
+{"t":6.678357,"e":"agent_done","agent":13,"status":"done","error":null}
+{"t":6.678636,"e":"tok","id":34,"text":" ("}
+{"t":6.699572,"e":"tok","id":31,"text":","}
+{"t":6.69971,"e":"tok","id":32,"text":" floor"}
+{"t":6.69984,"e":"tok","id":34,"text":"9"}
+{"t":6.740914,"e":"tok","id":31,"text":" first"}
+{"t":6.741002,"e":"tok","id":32,"text":" or"}
+{"t":6.741095,"e":"tok","id":34,"text":"8"}
+{"t":6.741281,"e":"tok","id":35,"text":"This"}
+{"t":6.747318,"e":"tok","id":31,"text":" increase"}
+{"t":6.747361,"e":"tok","id":32,"text":" reduce"}
+{"t":6.747466,"e":"tok","id":34,"text":"%),"}
+{"t":6.747605,"e":"tok","id":35,"text":" replica"}
+{"t":6.753931,"e":"tok","id":31,"text":" the"}
+{"t":6.753974,"e":"tok","id":32,"text":" the"}
+{"t":6.754043,"e":"tok","id":34,"text":" indicating"}
+{"t":6.754148,"e":"tok","id":35,"text":" is"}
+{"t":6.760508,"e":"tok","id":31,"text":" KV"}
+{"t":6.760546,"e":"tok","id":32,"text":" context"}
+{"t":6.760585,"e":"tok","id":34,"text":" it"}
+{"t":6.760694,"e":"tok","id":35,"text":" limited"}
+{"t":6.768265,"e":"tok","id":31,"text":" cache"}
+{"t":6.768302,"e":"tok","id":32,"text":" length"}
+{"t":6.768352,"e":"tok","id":34,"text":" may"}
+{"t":6.76843,"e":"tok","id":35,"text":" by"}
+{"t":6.774908,"e":"tok","id":31,"text":" capacity"}
+{"t":6.774941,"e":"tok","id":32,"text":"."}
+{"t":6.774999,"e":"tok","id":34,"text":" be"}
+{"t":6.775047,"e":"tok","id":35,"text":" decode"}
+{"t":6.782851,"e":"tok","id":31,"text":" to"}
+{"t":6.782964,"e":"done","id":32,"usage":{"prompt":2287,"completion":55,"cached":null},"text":"This replica is limited by decode bandwidth. The ITL (10.5ms) is above the decode floor (2.7ms), indicating the bottleneck is in the decoding process. To address this, we should increase the decode floor or reduce the context length."}
+{"t":6.782981,"e":"agent_done","agent":11,"status":"done","error":null}
+{"t":6.783249,"e":"tok","id":34,"text":" limited"}
+{"t":6.783281,"e":"tok","id":35,"text":" bandwidth"}
+{"t":6.783959,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":165.96,"limit":220,"at":6.783952}}
+{"t":6.80505,"e":"tok","id":31,"text":" "}
+{"t":6.805069,"e":"tok","id":34,"text":" by"}
+{"t":6.805149,"e":"tok","id":35,"text":"."}
+{"t":6.839973,"e":"tok","id":31,"text":"1"}
+{"t":6.839973,"e":"tok","id":34,"text":" KV"}
+{"t":6.840105,"e":"tok","id":35,"text":" The"}
+{"t":6.840132,"e":"tok","id":36,"text":"This"}
+{"t":6.845715,"e":"tok","id":31,"text":"0"}
+{"t":6.845804,"e":"tok","id":34,"text":"-cache"}
+{"t":6.845893,"e":"tok","id":35,"text":" IT"}
+{"t":6.846033,"e":"tok","id":36,"text":" replica"}
+{"t":6.853374,"e":"tok","id":34,"text":" capacity"}
+{"t":6.853374,"e":"tok","id":31,"text":"0"}
+{"t":6.853407,"e":"tok","id":35,"text":"L"}
+{"t":6.853472,"e":"tok","id":36,"text":" is"}
+{"t":6.860131,"e":"tok","id":31,"text":"%"}
+{"t":6.860179,"e":"tok","id":34,"text":"."}
+{"t":6.860267,"e":"tok","id":35,"text":" ("}
+{"t":6.860288,"e":"tok","id":36,"text":" limited"}
+{"t":6.867515,"e":"tok","id":31,"text":" and"}
+{"t":6.867544,"e":"tok","id":34,"text":" To"}
+{"t":6.867569,"e":"tok","id":35,"text":"4"}
+{"t":6.867676,"e":"tok","id":36,"text":" by"}
+{"t":6.874248,"e":"tok","id":31,"text":" reduce"}
+{"t":6.874397,"e":"tok","id":34,"text":" resolve"}
+{"t":6.874418,"e":"tok","id":35,"text":"8"}
+{"t":6.874523,"e":"tok","id":36,"text":" decode"}
+{"t":6.881542,"e":"tok","id":31,"text":" the"}
+{"t":6.881554,"e":"tok","id":34,"text":" this"}
+{"t":6.881616,"e":"tok","id":35,"text":"7"}
+{"t":6.881672,"e":"tok","id":36,"text":" bandwidth"}
+{"t":6.888226,"e":"tok","id":31,"text":" decode"}
+{"t":6.888285,"e":"tok","id":34,"text":","}
+{"t":6.888311,"e":"tok","id":35,"text":"ms"}
+{"t":6.88841,"e":"tok","id":36,"text":","}
+{"t":6.89551,"e":"tok","id":31,"text":" time"}
+{"t":6.89556,"e":"tok","id":34,"text":" first"}
+{"t":6.895764,"e":"tok","id":35,"text":")"}
+{"t":6.895795,"e":"tok","id":36,"text":" as"}
+{"t":6.903242,"e":"tok","id":31,"text":" to"}
+{"t":6.903242,"e":"tok","id":34,"text":" increase"}
+{"t":6.903388,"e":"tok","id":35,"text":" is"}
+{"t":6.903398,"e":"tok","id":36,"text":" the"}
+{"t":6.910021,"e":"tok","id":31,"text":" match"}
+{"t":6.910055,"e":"tok","id":34,"text":" the"}
+{"t":6.910096,"e":"tok","id":35,"text":" above"}
+{"t":6.910173,"e":"tok","id":36,"text":" IT"}
+{"t":6.917207,"e":"tok","id":31,"text":" the"}
+{"t":6.917236,"e":"tok","id":34,"text":" KV"}
+{"t":6.917305,"e":"tok","id":35,"text":" the"}
+{"t":6.917358,"e":"tok","id":36,"text":"L"}
+{"t":6.924095,"e":"tok","id":31,"text":" floor"}
+{"t":6.92413,"e":"tok","id":34,"text":" cache"}
+{"t":6.924223,"e":"tok","id":35,"text":" decode"}
+{"t":6.924267,"e":"tok","id":36,"text":" ("}
+{"t":6.931748,"e":"tok","id":31,"text":"."}
+{"t":6.931784,"e":"tok","id":34,"text":" size"}
+{"t":6.931856,"e":"tok","id":35,"text":" floor"}
+{"t":6.93189,"e":"tok","id":36,"text":"4"}
+{"t":6.939094,"e":"done","id":31,"usage":{"prompt":2167,"completion":72,"cached":null},"text":"This replica is limited by decode bandwidth, as the ITL (4.6ms) is below the decode floor (2.7ms). The KV cache usage is 11%, which is within the allowed limit. To improve performance, first increase the KV cache capacity to 100% and reduce the decode time to match the floor."}
+{"t":6.939112,"e":"agent_done","agent":0,"status":"done","error":null}
+{"t":6.939238,"e":"tok","id":34,"text":" or"}
+{"t":6.939347,"e":"tok","id":35,"text":" ("}
+{"t":6.939361,"e":"tok","id":36,"text":"."}
+{"t":6.958646,"e":"tok","id":34,"text":" reduce"}
+{"t":6.958768,"e":"tok","id":35,"text":"2"}
+{"t":6.958828,"e":"tok","id":36,"text":"6"}
+{"t":6.997193,"e":"tok","id":34,"text":" the"}
+{"t":6.997227,"e":"tok","id":35,"text":"."}
+{"t":6.997284,"e":"tok","id":36,"text":"ms"}
+{"t":6.997398,"e":"tok","id":37,"text":"This"}
+{"t":7.00342,"e":"tok","id":34,"text":" context"}
+{"t":7.00342,"e":"tok","id":35,"text":"7"}
+{"t":7.003455,"e":"tok","id":36,"text":")"}
+{"t":7.003609,"e":"tok","id":37,"text":" replica"}
+{"t":7.010126,"e":"tok","id":34,"text":" length"}
+{"t":7.010186,"e":"tok","id":36,"text":" is"}
+{"t":7.010212,"e":"tok","id":35,"text":"ms"}
+{"t":7.010233,"e":"tok","id":37,"text":" is"}
+{"t":7.018227,"e":"tok","id":35,"text":"),"}
+{"t":7.018227,"e":"tok","id":34,"text":"."}
+{"t":7.01825,"e":"tok","id":36,"text":" above"}
+{"t":7.018334,"e":"tok","id":37,"text":" limited"}
+{"t":7.024809,"e":"done","id":34,"usage":{"prompt":2279,"completion":67,"cached":null},"text":"This replica is limited by decode bandwidth, as the ITL (10.1ms) is above the decode floor (2.7ms). The KV cache usage is high (98%), indicating it may be limited by KV-cache capacity. To resolve this, first increase the KV cache size or reduce the context length."}
+{"t":7.024826,"e":"agent_done","agent":14,"status":"done","error":null}
+{"t":7.025052,"e":"tok","id":35,"text":" indicating"}
+{"t":7.025212,"e":"tok","id":36,"text":" the"}
+{"t":7.025234,"e":"tok","id":37,"text":" by"}
+{"t":7.030966,"e":"metrics","m":{"at":7.030751,"path":"/metrics","running":3,"waiting":7,"kv":0.7540106951871658,"prompt":166892,"gen":6536,"pq":2382309,"ph":1163040,"pre":8,"ok":78,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,71,81,81,81,81,81,81,81,81,81,81],"sum":101.31991362571716,"count":81},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[6053,6221,6420,6445,6449,6451,6453,6454,6455,6455,6455,6455,6455,6455,6455,6455,6455,6455,6455,6455],"sum":56.71889986388851,"count":6455},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,52,63,74,78,78,78,78,78,78,78,78,78,78,78,78,78,78],"sum":146.73818492889404,"count":78},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,4,4,4,78],"sum":160305,"count":78},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,28,74,74,74,78,78,78],"sum":6481,"count":78},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[28,31,37,42,61,69,72,78,78,78,78,78,78,78,78,78,78,78,78,78,78,78],"sum":73.60685393589665,"count":78},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]}}
+{"t":7.045246,"e":"tok","id":35,"text":" decode"}
+{"t":7.045275,"e":"tok","id":36,"text":" decode"}
+{"t":7.045454,"e":"tok","id":37,"text":" decode"}
+{"t":7.082995,"e":"tok","id":35,"text":"-bound"}
+{"t":7.082995,"e":"tok","id":36,"text":" floor"}
+{"t":7.08303,"e":"tok","id":37,"text":" bandwidth"}
+{"t":7.083116,"e":"tok","id":38,"text":"This"}
+{"t":7.088725,"e":"tok","id":35,"text":"."}
+{"t":7.088841,"e":"tok","id":36,"text":" ("}
+{"t":7.088848,"e":"tok","id":37,"text":","}
+{"t":7.088943,"e":"tok","id":38,"text":" replica"}
+{"t":7.095991,"e":"tok","id":36,"text":"2"}
+{"t":7.095991,"e":"tok","id":35,"text":" To"}
+{"t":7.096014,"e":"tok","id":37,"text":" as"}
+{"t":7.096086,"e":"tok","id":38,"text":" is"}
+{"t":7.102378,"e":"tok","id":35,"text":" improve"}
+{"t":7.102377,"e":"tok","id":36,"text":"."}
+{"t":7.102402,"e":"tok","id":37,"text":" the"}
+{"t":7.10254,"e":"tok","id":38,"text":" limited"}
+{"t":7.109177,"e":"tok","id":35,"text":","}
+{"t":7.109199,"e":"tok","id":36,"text":"7"}
+{"t":7.109229,"e":"tok","id":37,"text":" IT"}
+{"t":7.109302,"e":"tok","id":38,"text":" by"}
+{"t":7.116972,"e":"tok","id":36,"text":"ms"}
+{"t":7.116972,"e":"tok","id":35,"text":" increase"}
+{"t":7.117035,"e":"tok","id":37,"text":"L"}
+{"t":7.117154,"e":"tok","id":38,"text":" decode"}
+{"t":7.123792,"e":"tok","id":35,"text":" the"}
+{"t":7.123834,"e":"tok","id":36,"text":")."}
+{"t":7.123888,"e":"tok","id":37,"text":" ("}
+{"t":7.124011,"e":"tok","id":38,"text":" bandwidth"}
+{"t":7.13059,"e":"tok","id":35,"text":" KV"}
+{"t":7.130691,"e":"tok","id":36,"text":" The"}
+{"t":7.130762,"e":"tok","id":37,"text":"4"}
+{"t":7.130859,"e":"tok","id":38,"text":","}
+{"t":7.137466,"e":"tok","id":35,"text":" cache"}
+{"t":7.13751,"e":"tok","id":36,"text":" KV"}
+{"t":7.137562,"e":"tok","id":37,"text":"."}
+{"t":7.137628,"e":"tok","id":38,"text":" as"}
+{"t":7.144489,"e":"tok","id":35,"text":" capacity"}
+{"t":7.144512,"e":"tok","id":36,"text":" cache"}
+{"t":7.144656,"e":"tok","id":37,"text":"6"}
+{"t":7.144769,"e":"tok","id":38,"text":" the"}
+{"t":7.152157,"e":"tok","id":35,"text":" or"}
+{"t":7.152194,"e":"tok","id":36,"text":" usage"}
+{"t":7.152264,"e":"tok","id":37,"text":"ms"}
+{"t":7.152364,"e":"tok","id":38,"text":" IT"}
+{"t":7.158816,"e":"tok","id":35,"text":" reduce"}
+{"t":7.158842,"e":"tok","id":36,"text":" is"}
+{"t":7.158917,"e":"tok","id":37,"text":")"}
+{"t":7.158987,"e":"tok","id":38,"text":"L"}
+{"t":7.166434,"e":"tok","id":35,"text":" the"}
+{"t":7.166443,"e":"tok","id":36,"text":" "}
+{"t":7.166594,"e":"tok","id":37,"text":" is"}
+{"t":7.166617,"e":"tok","id":38,"text":" is"}
+{"t":7.173204,"e":"tok","id":35,"text":" context"}
+{"t":7.173241,"e":"tok","id":36,"text":"1"}
+{"t":7.173332,"e":"tok","id":37,"text":" above"}
+{"t":7.173398,"e":"tok","id":38,"text":" above"}
+{"t":7.180146,"e":"tok","id":35,"text":" length"}
+{"t":7.180165,"e":"tok","id":36,"text":"1"}
+{"t":7.180241,"e":"tok","id":37,"text":" the"}
+{"t":7.180298,"e":"tok","id":38,"text":" the"}
+{"t":7.187223,"e":"tok","id":35,"text":"."}
+{"t":7.187254,"e":"tok","id":36,"text":"%,"}
+{"t":7.187301,"e":"tok","id":37,"text":" decode"}
+{"t":7.187368,"e":"tok","id":38,"text":" decode"}
+{"t":7.194423,"e":"done","id":35,"usage":{"prompt":2254,"completion":47,"cached":null},"text":"This replica is limited by decode bandwidth. The ITL (487ms) is above the decode floor (2.7ms), indicating decode-bound. To improve, increase the KV cache capacity or reduce the context length."}
+{"t":7.194443,"e":"agent_done","agent":10,"status":"done","error":null}
+{"t":7.194615,"e":"tok","id":36,"text":" which"}
+{"t":7.194683,"e":"tok","id":37,"text":" floor"}
+{"t":7.194737,"e":"tok","id":38,"text":" floor"}
+{"t":7.214235,"e":"tok","id":36,"text":" is"}
+{"t":7.214282,"e":"tok","id":37,"text":" ("}
+{"t":7.214291,"e":"tok","id":38,"text":" ("}
+{"t":7.258737,"e":"tok","id":36,"text":" within"}
+{"t":7.258773,"e":"tok","id":37,"text":"2"}
+{"t":7.258841,"e":"tok","id":38,"text":"4"}
+{"t":7.258924,"e":"tok","id":39,"text":"This"}
+{"t":7.265428,"e":"tok","id":36,"text":" the"}
+{"t":7.265498,"e":"tok","id":37,"text":"."}
+{"t":7.265591,"e":"tok","id":38,"text":"."}
+{"t":7.26571,"e":"tok","id":39,"text":" replica"}
+{"t":7.271747,"e":"tok","id":36,"text":" allowed"}
+{"t":7.271799,"e":"tok","id":37,"text":"7"}
+{"t":7.271864,"e":"tok","id":38,"text":"5"}
+{"t":7.271914,"e":"tok","id":39,"text":" is"}
+{"t":7.278316,"e":"tok","id":36,"text":" limit"}
+{"t":7.27835,"e":"tok","id":37,"text":"ms"}
+{"t":7.278433,"e":"tok","id":38,"text":"ms"}
+{"t":7.27848,"e":"tok","id":39,"text":" limited"}
+{"t":7.285532,"e":"tok","id":36,"text":"."}
+{"t":7.285616,"e":"tok","id":37,"text":")."}
+{"t":7.285721,"e":"tok","id":38,"text":" vs"}
+{"t":7.285787,"e":"tok","id":39,"text":" by"}
+{"t":7.292007,"e":"tok","id":36,"text":" To"}
+{"t":7.29204,"e":"tok","id":37,"text":" The"}
+{"t":7.292119,"e":"tok","id":38,"text":"."}
+{"t":7.292174,"e":"tok","id":39,"text":" decode"}
+{"t":7.296496,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":174.74,"limit":220,"at":7.296489}}
+{"t":7.29977,"e":"tok","id":36,"text":" improve"}
+{"t":7.299786,"e":"tok","id":37,"text":" KV"}
+{"t":7.299883,"e":"tok","id":38,"text":" "}
+{"t":7.299944,"e":"tok","id":39,"text":" bandwidth"}
+{"t":7.306428,"e":"tok","id":37,"text":" cache"}
+{"t":7.306418,"e":"tok","id":36,"text":" performance"}
+{"t":7.3065,"e":"tok","id":38,"text":"2"}
+{"t":7.30659,"e":"tok","id":39,"text":","}
+{"t":7.313089,"e":"tok","id":36,"text":","}
+{"t":7.313126,"e":"tok","id":37,"text":" usage"}
+{"t":7.313202,"e":"tok","id":38,"text":"."}
+{"t":7.313251,"e":"tok","id":39,"text":" as"}
+{"t":7.319838,"e":"tok","id":36,"text":" first"}
+{"t":7.319886,"e":"tok","id":37,"text":" is"}
+{"t":7.31999,"e":"tok","id":38,"text":"7"}
+{"t":7.320011,"e":"tok","id":39,"text":" the"}
+{"t":7.326966,"e":"tok","id":36,"text":" increase"}
+{"t":7.327034,"e":"tok","id":37,"text":" "}
+{"t":7.327152,"e":"tok","id":38,"text":"ms"}
+{"t":7.327183,"e":"tok","id":39,"text":" IT"}
+{"t":7.333963,"e":"tok","id":36,"text":" the"}
+{"t":7.333979,"e":"tok","id":37,"text":"1"}
+{"t":7.334068,"e":"tok","id":38,"text":")."}
+{"t":7.334158,"e":"tok","id":39,"text":"L"}
+{"t":7.340469,"e":"tok","id":36,"text":" KV"}
+{"t":7.340497,"e":"tok","id":37,"text":"1"}
+{"t":7.34057,"e":"tok","id":38,"text":" The"}
+{"t":7.340605,"e":"tok","id":39,"text":" ("}
+{"t":7.347876,"e":"tok","id":36,"text":" cache"}
+{"t":7.347919,"e":"tok","id":37,"text":"%,"}
+{"t":7.348004,"e":"tok","id":38,"text":" KV"}
+{"t":7.34806,"e":"tok","id":39,"text":"1"}
+{"t":7.355165,"e":"tok","id":36,"text":" capacity"}
+{"t":7.355205,"e":"tok","id":37,"text":" which"}
+{"t":7.355276,"e":"tok","id":38,"text":" cache"}
+{"t":7.355363,"e":"tok","id":39,"text":"0"}
+{"t":7.362054,"e":"tok","id":36,"text":" to"}
+{"t":7.362065,"e":"tok","id":37,"text":" is"}
+{"t":7.362142,"e":"tok","id":38,"text":" usage"}
+{"t":7.362242,"e":"tok","id":39,"text":"."}
+{"t":7.369508,"e":"tok","id":36,"text":" "}
+{"t":7.369518,"e":"tok","id":37,"text":" within"}
+{"t":7.369608,"e":"tok","id":38,"text":" is"}
+{"t":7.369703,"e":"tok","id":39,"text":"3"}
+{"t":7.376326,"e":"tok","id":36,"text":"1"}
+{"t":7.376326,"e":"tok","id":37,"text":" the"}
+{"t":7.376376,"e":"tok","id":38,"text":" "}
+{"t":7.376448,"e":"tok","id":39,"text":"ms"}
+{"t":7.384024,"e":"tok","id":36,"text":"0"}
+{"t":7.384062,"e":"tok","id":37,"text":" allowed"}
+{"t":7.384142,"e":"tok","id":38,"text":"1"}
+{"t":7.384281,"e":"tok","id":39,"text":")"}
+{"t":7.390814,"e":"tok","id":36,"text":"0"}
+{"t":7.390842,"e":"tok","id":37,"text":" limit"}
+{"t":7.390924,"e":"tok","id":38,"text":"1"}
+{"t":7.390994,"e":"tok","id":39,"text":" is"}
+{"t":7.397544,"e":"tok","id":36,"text":"%"}
+{"t":7.397627,"e":"tok","id":37,"text":"."}
+{"t":7.397728,"e":"tok","id":38,"text":"%,"}
+{"t":7.39788,"e":"tok","id":39,"text":" above"}
+{"t":7.405096,"e":"tok","id":36,"text":" and"}
+{"t":7.405096,"e":"tok","id":37,"text":" To"}
+{"t":7.405179,"e":"tok","id":38,"text":" which"}
+{"t":7.405256,"e":"tok","id":39,"text":" the"}
+{"t":7.411891,"e":"tok","id":37,"text":" improve"}
+{"t":7.411891,"e":"tok","id":36,"text":" reduce"}
+{"t":7.412006,"e":"tok","id":38,"text":" is"}
+{"t":7.412089,"e":"tok","id":39,"text":" decode"}
+{"t":7.419181,"e":"tok","id":36,"text":" the"}
+{"t":7.419279,"e":"tok","id":37,"text":" performance"}
+{"t":7.419341,"e":"tok","id":38,"text":" within"}
+{"t":7.419452,"e":"tok","id":39,"text":" floor"}
+{"t":7.426273,"e":"tok","id":36,"text":" decode"}
+{"t":7.426321,"e":"tok","id":37,"text":","}
+{"t":7.426403,"e":"tok","id":38,"text":" the"}
+{"t":7.426506,"e":"tok","id":39,"text":" ("}
+{"t":7.433167,"e":"tok","id":36,"text":" time"}
+{"t":7.4332,"e":"tok","id":37,"text":" first"}
+{"t":7.433306,"e":"tok","id":38,"text":" allowed"}
+{"t":7.433442,"e":"tok","id":39,"text":"2"}
+{"t":7.44014,"e":"tok","id":37,"text":" increase"}
+{"t":7.44014,"e":"tok","id":36,"text":" to"}
+{"t":7.440186,"e":"tok","id":38,"text":" limit"}
+{"t":7.440268,"e":"tok","id":39,"text":"."}
+{"t":7.447075,"e":"tok","id":36,"text":" match"}
+{"t":7.447106,"e":"tok","id":37,"text":" the"}
+{"t":7.447196,"e":"tok","id":38,"text":"."}
+{"t":7.447271,"e":"tok","id":39,"text":"7"}
+{"t":7.453907,"e":"tok","id":36,"text":" the"}
+{"t":7.453982,"e":"tok","id":37,"text":" KV"}
+{"t":7.454016,"e":"tok","id":38,"text":" To"}
+{"t":7.454094,"e":"tok","id":39,"text":"ms"}
+{"t":7.460498,"e":"tok","id":36,"text":" floor"}
+{"t":7.460596,"e":"tok","id":37,"text":" cache"}
+{"t":7.460656,"e":"tok","id":38,"text":" improve"}
+{"t":7.460725,"e":"tok","id":39,"text":")."}
+{"t":7.46822,"e":"tok","id":36,"text":"."}
+{"t":7.468249,"e":"tok","id":37,"text":" capacity"}
+{"t":7.46826,"e":"tok","id":38,"text":" performance"}
+{"t":7.468406,"e":"tok","id":39,"text":" To"}
+{"t":7.475123,"e":"done","id":36,"usage":{"prompt":2166,"completion":72,"cached":null},"text":"This replica is limited by decode bandwidth, as the ITL (4.6ms) is above the decode floor (2.7ms). The KV cache usage is 11%, which is within the allowed limit. To improve performance, first increase the KV cache capacity to 100% and reduce the decode time to match the floor."}
+{"t":7.475137,"e":"agent_done","agent":15,"status":"done","error":null}
+{"t":7.475285,"e":"tok","id":37,"text":" to"}
+{"t":7.475393,"e":"tok","id":38,"text":","}
+{"t":7.475453,"e":"tok","id":39,"text":" address"}
+{"t":7.495041,"e":"tok","id":37,"text":" "}
+{"t":7.495065,"e":"tok","id":38,"text":" first"}
+{"t":7.495189,"e":"tok","id":39,"text":" this"}
+{"t":7.538227,"e":"tok","id":37,"text":"1"}
+{"t":7.538257,"e":"tok","id":38,"text":" increase"}
+{"t":7.538339,"e":"tok","id":39,"text":","}
+{"t":7.538453,"e":"tok","id":40,"text":"This"}
+{"t":7.54277,"e":"metrics","m":{"at":7.542542,"path":"/metrics","running":4,"waiting":4,"kv":0.9812834224598931,"prompt":171343,"gen":6741,"pq":2504898,"ph":1220064,"pre":8,"ok":80,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,71,83,83,83,83,83,83,83,83,83,83],"sum":108.21842503547668,"count":83},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[6241,6418,6623,6648,6652,6654,6656,6657,6658,6658,6658,6658,6658,6658,6658,6658,6658,6658,6658,6658],"sum":58.475267786794575,"count":6658},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,52,63,76,80,80,80,80,80,80,80,80,80,80,80,80,80,80],"sum":154.8002324104309,"count":80},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,4,4,4,80],"sum":164725,"count":80},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,29,76,76,76,80,80,80],"sum":6600,"count":80},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[28,31,37,42,61,69,72,80,80,80,80,80,80,80,80,80,80,80,80,80,80,80],"sum":80.41600460189511,"count":80},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]}}
+{"t":7.544335,"e":"tok","id":37,"text":"0"}
+{"t":7.544377,"e":"tok","id":38,"text":" the"}
+{"t":7.544451,"e":"tok","id":39,"text":" we"}
+{"t":7.544567,"e":"tok","id":40,"text":" replica"}
+{"t":7.551435,"e":"tok","id":37,"text":"0"}
+{"t":7.551466,"e":"tok","id":38,"text":" KV"}
+{"t":7.551563,"e":"tok","id":39,"text":" should"}
+{"t":7.551572,"e":"tok","id":40,"text":" is"}
+{"t":7.558108,"e":"tok","id":37,"text":"%"}
+{"t":7.558138,"e":"tok","id":38,"text":" cache"}
+{"t":7.558254,"e":"tok","id":39,"text":" increase"}
+{"t":7.558337,"e":"tok","id":40,"text":" limited"}
+{"t":7.5661,"e":"tok","id":37,"text":" and"}
+{"t":7.566132,"e":"tok","id":38,"text":" precision"}
+{"t":7.566258,"e":"tok","id":39,"text":" the"}
+{"t":7.566349,"e":"tok","id":40,"text":" by"}
+{"t":7.5726,"e":"tok","id":37,"text":" reduce"}
+{"t":7.572743,"e":"tok","id":38,"text":" to"}
+{"t":7.572746,"e":"tok","id":39,"text":" KV"}
+{"t":7.572807,"e":"tok","id":40,"text":" decode"}
+{"t":7.580066,"e":"tok","id":37,"text":" the"}
+{"t":7.580108,"e":"tok","id":38,"text":" reduce"}
+{"t":7.5802,"e":"tok","id":39,"text":" cache"}
+{"t":7.580308,"e":"tok","id":40,"text":" bandwidth"}
+{"t":7.587378,"e":"tok","id":37,"text":" decode"}
+{"t":7.587401,"e":"tok","id":38,"text":" the"}
+{"t":7.587478,"e":"tok","id":39,"text":" capacity"}
+{"t":7.587572,"e":"tok","id":40,"text":","}
+{"t":7.594008,"e":"tok","id":37,"text":" time"}
+{"t":7.594023,"e":"tok","id":38,"text":" token"}
+{"t":7.594119,"e":"tok","id":39,"text":"."}
+{"t":7.594147,"e":"tok","id":40,"text":" as"}
+{"t":7.60198,"e":"tok","id":37,"text":" to"}
+{"t":7.602011,"e":"tok","id":38,"text":" size"}
+{"t":7.602102,"e":"tok","id":39,"text":" The"}
+{"t":7.602173,"e":"tok","id":40,"text":" the"}
+{"t":7.609074,"e":"tok","id":37,"text":" match"}
+{"t":7.609084,"e":"tok","id":38,"text":"."}
+{"t":7.609179,"e":"tok","id":39,"text":" current"}
+{"t":7.609232,"e":"tok","id":40,"text":" IT"}
+{"t":7.61711,"e":"tok","id":37,"text":" the"}
+{"t":7.617167,"e":"done","id":38,"usage":{"prompt":2162,"completion":63,"cached":null},"text":"This replica is limited by decode bandwidth, as the ITL is above the decode floor (4.5ms vs. 2.7ms). The KV cache usage is 11%, which is within the allowed limit. To improve performance, first increase the KV cache precision to reduce the token size."}
+{"t":7.617182,"e":"agent_done","agent":6,"status":"done","error":null}
+{"t":7.617411,"e":"tok","id":39,"text":" KV"}
+{"t":7.617497,"e":"tok","id":40,"text":"L"}
+{"t":7.640309,"e":"tok","id":37,"text":" floor"}
+{"t":7.640317,"e":"tok","id":40,"text":" ("}
+{"t":7.640309,"e":"tok","id":39,"text":" cache"}
+{"t":7.669778,"e":"tok","id":37,"text":"."}
+{"t":7.669898,"e":"tok","id":39,"text":" usage"}
+{"t":7.670005,"e":"tok","id":40,"text":"4"}
+{"t":7.676309,"e":"done","id":37,"usage":{"prompt":2167,"completion":72,"cached":null},"text":"This replica is limited by decode bandwidth, as the ITL (4.6ms) is above the decode floor (2.7ms). The KV cache usage is 11%, which is within the allowed limit. To improve performance, first increase the KV cache capacity to 100% and reduce the decode time to match the floor."}
+{"t":7.676328,"e":"agent_done","agent":9,"status":"done","error":null}
+{"t":7.676495,"e":"tok","id":39,"text":" is"}
+{"t":7.676602,"e":"tok","id":40,"text":"8"}
+{"t":7.684327,"e":"tok","id":39,"text":" "}
+{"t":7.684425,"e":"tok","id":40,"text":"1"}
+{"t":7.691293,"e":"tok","id":39,"text":"9"}
+{"t":7.691304,"e":"tok","id":40,"text":"ms"}
+{"t":7.698372,"e":"tok","id":40,"text":")"}
+{"t":7.698381,"e":"tok","id":39,"text":"8"}
+{"t":7.705241,"e":"tok","id":39,"text":"%,"}
+{"t":7.705281,"e":"tok","id":40,"text":" exceeds"}
+{"t":7.712209,"e":"tok","id":40,"text":" the"}
+{"t":7.712209,"e":"tok","id":39,"text":" which"}
+{"t":7.720171,"e":"tok","id":40,"text":" decode"}
+{"t":7.72017,"e":"tok","id":39,"text":" is"}
+{"t":7.727503,"e":"tok","id":39,"text":" close"}
+{"t":7.727571,"e":"tok","id":40,"text":" floor"}
+{"t":7.73532,"e":"tok","id":40,"text":" ("}
+{"t":7.73532,"e":"tok","id":39,"text":" to"}
+{"t":7.742186,"e":"tok","id":40,"text":"2"}
+{"t":7.742169,"e":"tok","id":39,"text":" the"}
+{"t":7.74938,"e":"tok","id":39,"text":" maximum"}
+{"t":7.74938,"e":"tok","id":40,"text":"."}
+{"t":7.756091,"e":"tok","id":40,"text":"7"}
+{"t":7.756091,"e":"tok","id":39,"text":","}
+{"t":7.764084,"e":"tok","id":40,"text":"ms"}
+{"t":7.764092,"e":"tok","id":39,"text":" so"}
+{"t":7.770416,"e":"tok","id":39,"text":" improving"}
+{"t":7.770463,"e":"tok","id":40,"text":")."}
+{"t":7.777724,"e":"tok","id":40,"text":" The"}
+{"t":7.77772,"e":"tok","id":39,"text":" the"}
+{"t":7.784738,"e":"tok","id":39,"text":" KV"}
+{"t":7.784791,"e":"tok","id":40,"text":" KV"}
+{"t":7.791487,"e":"tok","id":39,"text":" cache"}
+{"t":7.791537,"e":"tok","id":40,"text":" cache"}
+{"t":7.798956,"e":"tok","id":39,"text":" would"}
+{"t":7.798991,"e":"tok","id":40,"text":" usage"}
+{"t":7.805947,"e":"tok","id":39,"text":" help"}
+{"t":7.805983,"e":"tok","id":40,"text":" is"}
+{"t":7.808337,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":99,"used":5575,"total":8192,"power":175.82,"limit":220,"at":7.808331}}
+{"t":7.812608,"e":"tok","id":39,"text":" reduce"}
+{"t":7.812713,"e":"tok","id":40,"text":" "}
+{"t":7.819759,"e":"tok","id":40,"text":"6"}
+{"t":7.819759,"e":"tok","id":39,"text":" the"}
+{"t":7.826912,"e":"tok","id":39,"text":" bottleneck"}
+{"t":7.826924,"e":"tok","id":40,"text":"0"}
+{"t":7.833998,"e":"tok","id":39,"text":"."}
+{"t":7.834045,"e":"tok","id":40,"text":"%,"}
+{"t":7.841305,"e":"done","id":39,"usage":{"prompt":2289,"completion":71,"cached":null},"text":"This replica is limited by decode bandwidth, as the ITL (10.3ms) is above the decode floor (2.7ms). To address this, we should increase the KV cache capacity. The current KV cache usage is 98%, which is close to the maximum, so improving the KV cache would help reduce the bottleneck."}
+{"t":7.841322,"e":"agent_done","agent":5,"status":"done","error":null}
+{"t":7.841568,"e":"tok","id":40,"text":" which"}
+{"t":7.848635,"e":"tok","id":40,"text":" is"}
+{"t":7.855817,"e":"tok","id":40,"text":" within"}
+{"t":7.861671,"e":"tok","id":40,"text":" the"}
+{"t":7.869263,"e":"tok","id":40,"text":" capacity"}
+{"t":7.875539,"e":"tok","id":40,"text":" limit"}
+{"t":7.882216,"e":"tok","id":40,"text":"."}
+{"t":7.888014,"e":"tok","id":40,"text":" To"}
+{"t":7.894504,"e":"tok","id":40,"text":" improve"}
+{"t":7.90093,"e":"tok","id":40,"text":" performance"}
+{"t":7.907194,"e":"tok","id":40,"text":","}
+{"t":7.913663,"e":"tok","id":40,"text":" first"}
+{"t":7.920722,"e":"tok","id":40,"text":" check"}
+{"t":7.927345,"e":"tok","id":40,"text":" the"}
+{"t":7.942282,"e":"tok","id":40,"text":" decode"}
+{"t":7.946985,"e":"tok","id":40,"text":" floor"}
+{"t":7.952638,"e":"tok","id":40,"text":" and"}
+{"t":7.959281,"e":"tok","id":40,"text":" reduce"}
+{"t":7.968873,"e":"tok","id":40,"text":" the"}
+{"t":7.972156,"e":"tok","id":40,"text":" number"}
+{"t":7.97876,"e":"tok","id":40,"text":" of"}
+{"t":7.990884,"e":"tok","id":40,"text":" tokens"}
+{"t":7.995145,"e":"tok","id":40,"text":" per"}
+{"t":8.000318,"e":"tok","id":40,"text":" step"}
+{"t":8.011782,"e":"tok","id":40,"text":"."}
+{"t":8.019437,"e":"done","id":40,"usage":{"prompt":2254,"completion":63,"cached":null},"text":"This replica is limited by decode bandwidth, as the ITL (481ms) exceeds the decode floor (2.7ms). The KV cache usage is 60%, which is within the capacity limit. To improve performance, first check the decode floor and reduce the number of tokens per step."}
+{"t":8.01946,"e":"agent_done","agent":4,"status":"done","error":null}
+{"t":8.019471,"e":"end_batch"}
+{"t":8.036391,"e":"metrics","m":{"at":8.036067,"path":"/metrics","running":4,"waiting":0,"kv":0.23529411764705888,"prompt":174797,"gen":7073,"pq":2509698,"ph":1220064,"pre":8,"ok":84,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,75,88,88,88,88,88,88,88,88,88,88],"sum":117.97542119026184,"count":88},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[6544,6739,6950,6975,6979,6981,6983,6984,6985,6985,6985,6985,6985,6985,6985,6985,6985,6985,6985,6985],"sum":61.04288777083275,"count":6985},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,52,63,80,84,84,84,84,84,84,84,84,84,84,84,84,84,84],"sum":171.2439250946045,"count":84},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,4,4,4,84],"sum":173597,"count":84},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,29,80,80,80,84,84,84],"sum":6869,"count":84},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[28,31,37,42,61,69,72,84,84,84,84,84,84,84,84,84,84,84,84,84,84,84],"sum":94.26566270683543,"count":84},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]},"ext":{"in":0,"run":0,"wait":0,"tokps":421.457,"reqps":0}}
+{"t":8.322732,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":59,"used":5575,"total":8192,"power":149.84,"limit":220,"at":8.32272}}
+{"t":8.533926,"e":"metrics","m":{"at":8.533611,"path":"/metrics","running":0,"waiting":0,"kv":0,"prompt":174797,"gen":7085,"pq":2509698,"ph":1220064,"pre":8,"ok":84,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,75,88,88,88,88,88,88,88,88,88,88],"sum":117.97542119026184,"count":88},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[6556,6751,6962,6987,6991,6993,6995,6996,6997,6997,6997,6997,6997,6997,6997,6997,6997,6997,6997,6997],"sum":61.111197798891226,"count":6997},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,52,63,80,84,84,84,84,84,84,84,84,84,84,84,84,84,84],"sum":171.2439250946045,"count":84},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,4,4,4,84],"sum":173597,"count":84},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,29,80,80,80,84,84,84],"sum":6869,"count":84},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[28,31,37,42,61,69,72,84,84,84,84,84,84,84,84,84,84,84,84,84,84,84],"sum":94.26566270683543,"count":84},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]}}
+{"t":8.836078,"e":"gpu","gpu":{"name":"NVIDIA GeForce RTX 3070","util":1,"used":5575,"total":8192,"power":86.65,"limit":220,"at":8.83607}}
+{"t":9.02723,"e":"metrics","m":{"at":9.027016,"path":"/metrics","running":0,"waiting":0,"kv":0,"prompt":174797,"gen":7085,"pq":2509698,"ph":1220064,"pre":8,"ok":84,"ttft":{"le":[0.001,0.005,0.01,0.02,0.04,0.06,0.08,0.1,0.25,0.5,0.75,1,2.5,5,7.5,10,20,40,80,160,640,2560,"+Inf"],"cum":[0,0,0,0,7,8,9,9,12,22,31,37,75,88,88,88,88,88,88,88,88,88,88],"sum":117.97542119026184,"count":88},"itl":{"le":[0.01,0.025,0.05,0.075,0.1,0.15,0.2,0.3,0.4,0.5,0.75,1,2.5,5,7.5,10,20,40,80,"+Inf"],"cum":[6556,6751,6962,6987,6991,6993,6995,6996,6997,6997,6997,6997,6997,6997,6997,6997,6997,6997,6997,6997],"sum":61.111197798891226,"count":6997},"e2e":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[0,9,18,23,34,52,63,80,84,84,84,84,84,84,84,84,84,84,84,84,84,84],"sum":171.2439250946045,"count":84},"prompt_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,0,0,0,4,4,4,84],"sum":173597,"count":84},"gen_len":{"le":[1,2,5,10,20,50,100,200,500,1000,2000,"+Inf"],"cum":[0,0,0,0,0,29,80,80,80,84,84,84],"sum":6869,"count":84},"queue":{"le":[0.3,0.5,0.8,1,1.5,2,2.5,5,10,15,20,30,40,50,60,120,240,480,960,1920,7680,"+Inf"],"cum":[28,31,37,42,61,69,72,84,84,84,84,84,84,84,84,84,84,84,84,84,84,84],"sum":94.26566270683543,"count":84},"blocks":375,"block_size":16,"found":["cache_config_info","e2e_request_latency_seconds","e2e_request_latency_seconds_count","e2e_request_latency_seconds_sum","engine_sleep_state","estimated_flops_per_gpu_total","estimated_read_bytes_per_gpu_total","estimated_write_bytes_per_gpu_total","external_prefix_cache_hits_total","external_prefix_cache_queries_total","generation_tokens_total","http_request_duration_highr_seconds","http_request_duration_highr_seconds_count","http_request_duration_highr_seconds_sum","http_request_duration_seconds","http_request_duration_seconds_count","http_request_duration_seconds_sum","http_request_size_bytes_count","http_request_size_bytes_sum","http_requests_total","http_response_size_bytes_count","http_response_size_bytes_sum","inter_token_latency_seconds","inter_token_latency_seconds_count","inter_token_latency_seconds_sum","iteration_tokens_total","iteration_tokens_total_count","iteration_tokens_total_sum","kv_cache_usage_perc","mm_cache_hits_total","mm_cache_queries_total","num_preemptions_total","num_requests_running","num_requests_waiting","prefix_cache_hits_total","prefix_cache_queries_total","process_cpu_seconds_total","process_max_fds","process_open_fds","process_resident_memory_bytes","process_start_time_seconds","process_virtual_memory_bytes","prompt_tokens_by_source_total","prompt_tokens_cached_total","prompt_tokens_recomputed_total","prompt_tokens_total","python_gc_collections_total","python_gc_objects_collected_total","python_gc_objects_uncollectable_total","python_info","request_decode_time_seconds","request_decode_time_seconds_count","request_decode_time_seconds_sum","request_generation_tokens","request_generation_tokens_count","request_generation_tokens_sum","request_inference_time_seconds","request_inference_time_seconds_count","request_inference_time_seconds_sum","request_max_num_generation_tokens","request_max_num_generation_tokens_count","request_max_num_generation_tokens_sum","request_params_max_tokens","request_params_max_tokens_count","request_params_max_tokens_sum","request_params_n","request_params_n_count","request_params_n_sum","request_prefill_kv_computed_tokens","request_prefill_kv_computed_tokens_count","request_prefill_kv_computed_tokens_sum","request_prefill_time_seconds","request_prefill_time_seconds_count","request_prefill_time_seconds_sum","request_prompt_tokens","request_prompt_tokens_count","request_prompt_tokens_sum","request_queue_time_seconds","request_queue_time_seconds_count","request_queue_time_seconds_sum","request_success_total","request_time_per_output_token_seconds","request_time_per_output_token_seconds_count","request_time_per_output_token_seconds_sum","time_to_first_token_seconds","time_to_first_token_seconds_count","time_to_first_token_seconds_sum"]}}

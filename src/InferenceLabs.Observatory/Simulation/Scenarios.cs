@@ -21,6 +21,10 @@ public sealed record ObserveScenario
     public int Agents { get; init; } = 4;
     /// <summary>Requests another client keeps in flight while the agents run (closed loop, no shared prefix).</summary>
     public int OtherClient { get; init; }
+    /// <summary>The other client's prompt and answer, in tokens (an AIPerf-like 600 and 150 by default).</summary>
+    public int OtherClientPromptTokens { get; init; } = 600;
+    /// <inheritdoc cref="OtherClientPromptTokens"/>
+    public int OtherClientAnswerTokens { get; init; } = 150;
     /// <summary>One-shot requests another client sends all at once as the agents start (a burst: they don't come back).</summary>
     public int BurstRequests { get; init; }
     /// <summary>One request of this many prompt tokens from another client, sent just before the agents (0: none).</summary>
@@ -60,7 +64,8 @@ public static class ScenarioFile
     static readonly JsonDocumentOptions Options = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
     static readonly HashSet<string> Keys =
     [
-        "id", "title", "setup", "watch", "target", "agents", "rounds", "otherClient", "burstRequests", "longPromptTokens", "longPromptOutputTokens",
+        "id", "title", "setup", "watch", "target", "agents", "rounds", "otherClient", "otherClientPromptTokens", "otherClientAnswerTokens",
+        "burstRequests", "longPromptTokens", "longPromptOutputTokens",
         "kvCapacityTokens", "prefixCaching", "maxBatchedTokens", "maxNumSeqs", "replicas", "routing",
     ];
 
@@ -125,6 +130,8 @@ public static class ScenarioFile
                     Agents = Int("agents", 1, 64) ?? 4,
                     Rounds = Int("rounds", 1, 10) ?? 1,
                     OtherClient = Int("otherClient", 0, 256) ?? 0,
+                    OtherClientPromptTokens = Int("otherClientPromptTokens", 1, 100_000) ?? 600,
+                    OtherClientAnswerTokens = Int("otherClientAnswerTokens", 1, 8192) ?? 150,
                     BurstRequests = Int("burstRequests", 0, 1024) ?? 0,
                     LongPromptTokens = Int("longPromptTokens", 0, 1_000_000) ?? 0,
                     LongPromptOutputTokens = Int("longPromptOutputTokens", 1, 4096) ?? 32,

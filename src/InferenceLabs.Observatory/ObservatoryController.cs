@@ -243,7 +243,7 @@ public sealed class ObservatoryController : IDisposable
             if (!ReferenceEquals(_sim, sim)) return false;
         }
         int before = sim.ExternalUsers;
-        if (scenario.OtherClient > 0) sim.SetExternalLoad(scenario.OtherClient);
+        if (scenario.OtherClient > 0) sim.SetExternalLoad(scenario.OtherClient, scenario.OtherClientPromptTokens, scenario.OtherClientAnswerTokens);
         if (scenario.BurstRequests > 0) sim.SubmitExternalBurst(scenario.BurstRequests);
         try
         {

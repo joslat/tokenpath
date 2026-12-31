@@ -218,7 +218,9 @@ holds that order.
 - **Scenarios (built):** **Scenario ▾** runs scripted situations on the card picked, from
   `content/observe/scenarios.json`. Each changes the simulated server (KV capacity, prefix caching, token budget,
   sequence limit), sets the agents and other traffic, and opens with a card saying what to watch; Narrate turns on.
-  - KV cache pressure and preemption: the KV cache cut to 6,000 tokens for 16 agents.
+  - KV cache pressure and preemption: the KV cache cut to 6,000 tokens for 16 agents, while another client keeps 4
+    requests with 600-token answers going. vLLM admits a request only when its prompt fits, so short answers queue
+    rather than preempt; the long answers, which need a block every 16 tokens, are what run out of room.
   - Prefix caching off: 16 agents with the same system prompt, prefilled 16 times.
   - One long prompt: another client's 12,000-token prompt ahead of 4 agents.
   - A burst: 16 agents and 48 other requests at once; run it again on a bigger card.
@@ -227,7 +229,7 @@ holds that order.
   (a title, a line about it, and narration cards in `narration.json`'s format) is listed in **Replay ▾** as
   "Story · title", after the sample. Its replay narrates with the story's cards, and with the usual ones too unless
   the story says `"general": false`. Cards can use `clock_s`, the recording's own time.
-  - Two ship, both real runs on the 3070 (Qwen3 0.6B in vLLM): the "One long prompt" scenario for real. Another
+  - Three ship, all real runs on the 3070 (Qwen3 0.6B in vLLM). The first is the "One long prompt" scenario for real. Another
     client sends 12,000 random tokens and four agents start 0.3 s later. Their first token comes after 528 ms, 6 to 8×
     later than with nothing ahead, though their prompts were almost all in the prefix cache: every prefill step goes to
     the long prompt.
@@ -236,12 +238,18 @@ holds that order.
     instead of 7–10, so they end at about the same time. The long prompt's answer takes 1.21 s instead of 1.17 s.
   - Both are recorded on a busy GPU. An idle RTX 3070 drops its clocks after about 2 s, and a first recording that
     started from idle measured 807 ms and 1.45 s: the clocks coming back up, not the scheduler.
+  - The third is the "KV cache pressure" scenario for real, with vLLM's KV cache cut to 375 blocks
+    (`--num-gpu-blocks-override 375`). With the 16 agents alone, the card queued up to 12 requests and preempted none.
+    With the other client's four long answers it preempted 8 times, queued up to 14, and the first tokens came after
+    2.1 s at the median and 3.7 s at most; the run took 7.7 s. The simulator's run of the scenario preempts 3 to 5
+    times, queues up to 16–19, and takes 6.9–7.1 s. It counts about 4% more tokens than Qwen3's tokenizer for these
+    prompts, so in a cache this small it also preempts a little without the long answers.
   - Tests check that every card of every bundled story shows, in order, when its recording plays, and recompute from
     the recordings the numbers the long-prompt cards quote.
   - `tools/observe/story_timeline.py` prints a recording's timeline in the time a card's `clock_s` reads (polls with
     prefix-cache hits, each call's TTFT and time per token, tools), and `--skeleton` writes a story file to fill in.
     CONTRIBUTING.md has the steps.
-  - Next: more stories (preemption on a real card, a burst).
+  - Next: more stories (a burst).
 - **The chat path (built):** the stories showed a 2,200-token chat call spending about 45 ms outside vLLM's engine,
   where the simulator allowed 8 ms, Lab 11's figure for prompts sent as token ids. The guess was the chat template and
   tokenizing. Measured on the 3070 (vLLM 0.19.1, Qwen3-0.6B, the same cached prompt sent as chat and as token ids,

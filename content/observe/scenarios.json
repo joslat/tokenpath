@@ -11,10 +11,13 @@
     {
       "id": "kv-pressure",
       "title": "KV cache pressure and preemption",
-      "setup": "the KV cache cut to 6,000 tokens; 16 agents need about three times that.",
-      "watch": "The KV meter climbs to 100%. New requests wait in the queue, and when a running request needs a block that isn't there, vLLM preempts one: it frees its blocks and recomputes it later. Watch the preemption count and the TTFT.",
+      "setup": "the KV cache cut to 6,000 tokens; 16 agents, and another client keeping 4 requests with long answers (600 tokens) in flight.",
+      "watch": "The KV meter climbs to 100%. vLLM admits a request only when its prompt fits, so new calls wait in the queue. Preemption comes when running requests grow: a long answer needs another block every 16 tokens, and when none is free vLLM preempts the request it admitted last, frees its blocks and recomputes it later. Short answers alone rarely do this: on the real RTX 3070, these 16 agents alone queued up to 12 deep and were never preempted. Watch the preemption count and the TTFT.",
       "target": "TourKvMeter",
       "agents": 16,
+      "otherClient": 4,
+      "otherClientPromptTokens": 300,
+      "otherClientAnswerTokens": 600,
       "kvCapacityTokens": 6000
     },
     {

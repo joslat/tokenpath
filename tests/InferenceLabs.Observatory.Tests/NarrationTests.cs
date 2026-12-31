@@ -185,6 +185,45 @@ public class NarrationTests
         hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = running, Waiting = waiting, KvUsage = kv });
 
     [Fact]
+    public void Preemptions_count_from_the_run_s_start_and_none_before_a_run()
+    {
+        var narrator = new Narrator(Rules("""
+            { "id": "pre", "when": "preemptions >= 1", "target": "TourKvMeter", "title": "t", "text": "{preemptions:0}" }
+            """));
+        var hub = new ObservatoryHub();
+        narrator.Reset(hub);
+        void Pre(double total) => hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 1, Waiting = 0, KvUsage = 0.5, Preemptions = total });
+        Pre(0);
+        Assert.Empty(narrator.Evaluate(hub));
+        Pre(1);                                                    // a warm-up's preemption, before any run
+        Assert.Empty(narrator.Evaluate(hub));
+        Assert.Equal(0, narrator.Values["preemptions"]);
+        hub.BeginBatch(16);
+        Assert.Empty(narrator.Evaluate(hub));
+        Pre(1);
+        Assert.Empty(narrator.Evaluate(hub));
+        Pre(3);                                                    // two in this run
+        var fired = narrator.Evaluate(hub);
+        Assert.Equal("2", Assert.Single(fired).Text);
+
+        // A replay after that run starts over: the hub's run number isn't 0, yet no run of this replay has started.
+        var next = new ObservatoryHub();
+        next.BeginBatch(4);
+        next.EndBatch();                                           // an earlier run, over: its number carries over
+        var again = new Narrator(Rules("""
+            { "id": "pre", "when": "preemptions >= 1", "target": "TourKvMeter", "title": "t", "text": "{preemptions:0}" }
+            """));
+        hub = next;
+        again.Reset(hub);
+        Assert.True(hub.Progress().BatchId > 0);
+        Pre(5);
+        Assert.Empty(again.Evaluate(hub));
+        Pre(6);
+        Assert.Empty(again.Evaluate(hub));
+        Assert.Equal(0, again.Values["preemptions"]);
+    }
+
+    [Fact]
     public void ARuleFiresOnceWhenItBecomesTrue()
     {
         var narrator = new Narrator(Rules("""
