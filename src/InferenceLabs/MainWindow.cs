@@ -268,7 +268,7 @@ public sealed class MainWindow : Window
         _chips.Children.Add(Chip(chip, look.Mark, headline + " · open Setup", () => Navigate("setup", null)));
         if (_app.KeysChecked)
         {
-            _chips.Children.Add(Chip($"WSL {_app.Distro}", _app.WslOk ? Skin.Good : Skin.Critical, null, () => Navigate("setup", null)));
+            _chips.Children.Add(Chip(ShellHost.Current.IsWsl ? $"WSL {_app.Distro}" : "bash", _app.WslOk ? Skin.Good : Skin.Critical, null, () => Navigate("setup", null)));
             _chips.Children.Add(Chip("NVIDIA key", _app.NvKey ? Skin.Good : Skin.Warn,
                 _app.NvKey ? $"NVIDIA_API_KEY from {KeyStore.Source("NVIDIA_API_KEY")}" : "Not set: open Setup", () => Navigate("setup", null)));
             _chips.Children.Add(Chip("HF token", _app.HfKey ? Skin.Good : Skin.Warn,
@@ -605,9 +605,12 @@ public sealed class MainWindow : Window
     {
         foreach (var c in _views.Values.OfType<CalculatorView>()) c.Save();
         foreach (var o in _views.Values.OfType<ObservatoryView>()) o.Dispose();
+        // A server still up stops with the app: its record says so, for the reports' check of which server answered.
+        foreach (var v in _views.Values.OfType<LabView>())
+            foreach (var s in v.Ctx.Steps) s.NoteServerEnded();
         // Everything still running in Ubuntu, in every lab (a server keeps going when you leave its page) and the
         // AIPerf dashboard, stopped together: one wsl.exe, a few seconds at most.
-        WslRunner.StopAllBlocking(_views.Values.OfType<LabView>().SelectMany(v => v.Ctx.Steps.Select(s => s.Runner))
+        ShellRunner.StopAllBlocking(_views.Values.OfType<LabView>().SelectMany(v => v.Ctx.Steps.Select(s => s.Runner))
             .Append(AiperfDashboard.Shared.Runner));
         AiperfDashboard.Shared.StopBlocking();
         base.OnClosing(e);

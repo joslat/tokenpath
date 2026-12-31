@@ -83,10 +83,12 @@ public sealed class LabServer : ILocalServer
 
     public string Detail => State switch
     {
-        LocalServerState.Checking => "Checking your Ubuntu for vLLM and the model. The first WSL call after a pause can take 20 s.",
+        LocalServerState.Checking => ShellHost.Current.IsWsl
+            ? "Checking your Ubuntu for vLLM and the model. The first WSL call after a pause can take 20 s."
+            : "Checking for vLLM and the model.",
         LocalServerState.NotInstalled => _uv == false
             ? "vLLM isn't installed yet, and neither is uv, which installs it. Install does both: uv (seconds), then vLLM 0.19.1 in ~/.venvs/vllm (a few minutes, about 11 GB)."
-            : "vLLM isn't installed yet. Install puts vLLM 0.19.1 in ~/.venvs/vllm, as Lab 2 does: a few minutes, about 11 GB in your Ubuntu home.",
+            : $"vLLM isn't installed yet. Install puts vLLM 0.19.1 in ~/.venvs/vllm, as Lab 2 does: a few minutes, about 11 GB in your {(ShellHost.Current.IsWsl ? "Ubuntu " : "")}home folder.",
         LocalServerState.ModelMissing => $"vLLM {_version} is installed, but {Model} isn't downloaded yet. Download fetches it into the Hugging Face cache (about 1.5 GB).",
         LocalServerState.Installing => Line(InstallStep is { IsRunning: true } i ? i : Uv, "Installing…"),
         LocalServerState.Downloading => Line(CheckStep, "Checking and downloading…"),
@@ -130,12 +132,12 @@ public sealed class LabServer : ILocalServer
             _wslError = "";
             _wslOk = null;
             int code; string stdout;
-            try { (code, stdout) = await WslRunner.Capture(Paths.Distro, script, 30000); }
-            catch (Exception e) { (code, stdout) = (-1, ""); _wslError = $"Couldn't start wsl.exe: {e.Message}"; }
-            _wslSeconds = WslRunner.LastSeconds;
+            try { (code, stdout) = await ShellRunner.Capture(script, 30000); }
+            catch (Exception e) { (code, stdout) = (-1, ""); _wslError = $"Couldn't start {(ShellHost.Current.IsWsl ? "wsl.exe" : "bash")}: {e.Message}"; }
+            _wslSeconds = ShellRunner.LastSeconds;
             if (code != 0)
             {
-                if (_wslError.Length == 0) _wslError = WslRunner.LastFailure.Length > 0 ? WslRunner.LastFailure : $"Couldn't run a command in {Paths.Distro}.";
+                if (_wslError.Length == 0) _wslError = ShellRunner.LastFailure.Length > 0 ? ShellRunner.LastFailure : $"Couldn't run a command in {ShellHost.Current.Name}.";
                 _wslOk = false;
                 return;
             }
@@ -145,7 +147,8 @@ public sealed class LabServer : ILocalServer
             _installed = _version != null;
             _uv = kv.GetValueOrDefault("uv") == "1";
             _model = kv.GetValueOrDefault("model") == "1";
-            _boot = Readiness.StuckBoot(kv.GetValueOrDefault("boot", ""), kv.GetValueOrDefault("stuck", ""), kv.GetValueOrDefault("snaps", ""));
+            // A start-up stuck on a service slows only WSL, which boots Ubuntu on demand.
+            _boot = ShellHost.Current.IsWsl ? Readiness.StuckBoot(kv.GetValueOrDefault("boot", ""), kv.GetValueOrDefault("stuck", ""), kv.GetValueOrDefault("snaps", "")) : null;
             var g = kv.GetValueOrDefault("gpu", "").Split(',', StringSplitOptions.TrimEntries);
             _gpuName = g.Length >= 4 ? g[0] : "";
             _gpuTotalGb = g.Length >= 4 && double.TryParse(g[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var t) ? t / 1024 : null;
@@ -222,19 +225,21 @@ public sealed class LabServer : ILocalServer
             var st = State;
             var list = new List<SetupStep>();
             bool up = _wslOk == true && _wslError.Length == 0;
-            string after = _wslError.Length > 0 ? "after WSL answers" : "checking…";
+            var host = ShellHost.Current;
+            string shell = host.IsWsl ? "WSL" : "bash";
+            string after = _wslError.Length > 0 ? $"after {shell} answers" : "checking…";
 
             if (_wslError.Length > 0)
-                list.Add(new("wsl", "WSL", SetupState.Problem, _wslError)
+                list.Add(new("wsl", shell, SetupState.Problem, _wslError)
                 {
                     Action = "Check again",
                     Fix = _wslError.Contains("wsl --shutdown", StringComparison.Ordinal) ? "wsl --shutdown" : null,
                     FixWhere = "a Windows terminal (it closes open Ubuntu windows)",
                 });
             else if (!up)
-                list.Add(new("wsl", "WSL", SetupState.Checking, $"Asking {Paths.Distro}… the first WSL call after a pause can take 20 s or more."));
+                list.Add(new("wsl", shell, SetupState.Checking, host.IsWsl ? $"Asking {Paths.Distro}… the first WSL call after a pause can take 20 s or more." : "Asking bash…"));
             else
-                list.Add(new("wsl", "WSL", SetupState.Done, $"{Paths.Distro} answered in {_wslSeconds:0.0} s"));
+                list.Add(new("wsl", shell, SetupState.Done, $"{(host.IsWsl ? Paths.Distro : "bash")} answered in {_wslSeconds:0.0} s"));
 
             if (!up) list.Add(Wait("boot", "Start-up", after));
             else if (_boot is { } b)
@@ -245,21 +250,25 @@ public sealed class LabServer : ILocalServer
                     Fix = b.Fix,
                     FixWhere = "an Ubuntu terminal, then wsl --shutdown in a Windows terminal",
                 });
-            else list.Add(new("boot", "Start-up", SetupState.Done, "Ubuntu finished starting"));
+            else list.Add(new("boot", "Start-up", SetupState.Done, ShellHost.Current.IsWsl ? "Ubuntu finished starting" : "nothing to wait for"));
 
             bool serving = st is LocalServerState.Starting or LocalServerState.Ready or LocalServerState.OtherRunning;
             if (!up) list.Add(Wait("gpu", "GPU", after));
             else if (_gpuName.Length == 0)
-                list.Add(new("gpu", "GPU", SetupState.Problem,
-                    "nvidia-smi in Ubuntu doesn't see a GPU. WSL gets the GPU through the Windows NVIDIA driver: install or update it from nvidia.com, then run wsl --update.")
-                { Action = "Check again", Fix = "wsl --update", FixWhere = "a Windows terminal, after updating the NVIDIA driver" });
+                list.Add(ShellHost.Current.IsWsl
+                    ? new("gpu", "GPU", SetupState.Problem,
+                        "nvidia-smi in Ubuntu doesn't see a GPU. WSL gets the GPU through the Windows NVIDIA driver: install or update it from nvidia.com, then run wsl --update.")
+                      { Action = "Check again", Fix = "wsl --update", FixWhere = "a Windows terminal, after updating the NVIDIA driver" }
+                    : new("gpu", "GPU", SetupState.Problem,
+                        "nvidia-smi doesn't see a GPU. Install NVIDIA's Linux driver (your distribution's driver package, or nvidia.com), restart, and check that nvidia-smi lists the card.")
+                      { Action = "Check again" });
             else
             {
                 string name = _gpuName.Replace("NVIDIA GeForce ", "", StringComparison.Ordinal);
                 string mem = _gpuFreeGb is double fr && _gpuTotalGb is double to ? $"{fr:0.0} of {to:0} GB free" : "memory unknown";
                 if (!serving && _gpuFreeGb is < 3.0)
                     list.Add(new("gpu", "GPU", SetupState.Warning,
-                        $"{name} · {mem}. vLLM gets only the memory Windows leaves free, and {Model} needs about 3 GB with its cache. Close games, video and other GPU-heavy apps, then Check again.")
+                        $"{name} · {mem}. vLLM gets only the memory {(ShellHost.Current.IsWsl ? "Windows leaves" : "other programs leave")} free, and {Model} needs about 3 GB with its cache. Close games, video and other GPU-heavy apps, then Check again.")
                     { Action = "Check again" });
                 else
                     list.Add(new("gpu", "GPU", SetupState.Done, $"{name} · driver {_driver} · " + (serving ? "in use by the server" : mem)));
@@ -278,7 +287,7 @@ public sealed class LabServer : ILocalServer
             else if (vllmOk) list.Add(new("vllm", "vLLM", SetupState.Done, $"{_version} in ~/.venvs/vllm"));
             else if (_diskGb is < 12)
                 list.Add(new("vllm", "vLLM", SetupState.Warning,
-                    $"Not installed, and only {_diskGb} GB is free in your Ubuntu home: vLLM takes about 11 GB, and the models more. Free some space, then Install.")
+                    $"Not installed, and only {_diskGb} GB is free in your {(ShellHost.Current.IsWsl ? "Ubuntu " : "")}home folder: vLLM takes about 11 GB, and the models more. Free some space, then Install.")
                 { Action = "Install vLLM" });
             else list.Add(new("vllm", "vLLM", SetupState.ToDo, "Not installed. Install vLLM puts 0.19.1 in ~/.venvs/vllm, as Lab 2 does: a few minutes, about 11 GB.") { Action = "Install vLLM" });
 
@@ -296,7 +305,7 @@ public sealed class LabServer : ILocalServer
             else if (FailureOf("server") is { } fs) list.Add(new("server", "Server", SetupState.Problem, fs) { Action = "Start vLLM" });
             else if (_ext)
                 list.Add(new("server", "Server", SetupState.Warning,
-                    "A vLLM started outside this app seems to be running in Ubuntu. Press Live to watch it, or stop it before starting this one: only one model fits in 8 GB.")
+                    $"A vLLM started outside this app seems to be running{(ShellHost.Current.IsWsl ? " in Ubuntu" : "")}. Press Live to watch it, or stop it before starting this one: only one model fits in 8 GB.")
                 { Action = "Start vLLM" });
             else list.Add(new("server", "Server", SetupState.ToDo, $"Not running. Start loads {Model} on port {Port}: about a minute. Observe then connects by itself.") { Action = "Start vLLM" });
             return list;

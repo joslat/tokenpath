@@ -1,8 +1,10 @@
-# Builds the ready-to-run Windows download (tools/release/package.py) and attaches it to a GitHub release.
+# Builds the ready-to-run downloads (tools/release/package.py), a Windows zip and a Linux tar.gz, and attaches them to
+# a GitHub release. Both are built in this one Windows job: the Linux publish is cross-platform, and the script sets the
+# archive's executable bits itself, so a second runner would only cost more minutes.
 #
-# It runs when a version tag such as v0.3.0 is pushed: that creates the release, with the zip and notes generated from
-# the pull requests since the last one (a tag with a suffix, such as v0.3.0-rc.1, makes a pre-release). Run by hand
-# from the Actions tab, on any branch or tag, it builds the zip as a run artifact only, with no release, to try a build
+# It runs when a version tag such as v0.3.0 is pushed: that creates the release, with both archives and notes generated
+# from the pull requests since the last one (a tag with a suffix, such as v0.3.0-rc.1, makes a pre-release). Run by hand
+# from the Actions tab, on any branch or tag, it builds them as run artifacts only, with no release, to try a build
 # first. Nothing else starts it, to keep Actions minutes.
 name: Release
 
@@ -16,24 +18,24 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write   # to create the release and upload the zip
+  contents: write   # to create the release and upload the archives
 
 jobs:
   package:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     env:
       DOTNET_CLI_TELEMETRY_OPTOUT: "1"
       DOTNET_NOLOGO: "1"
       PYTHONIOENCODING: utf-8
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v4
+      - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "10.0.x"
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
@@ -47,13 +49,22 @@ jobs:
       - name: Content checks
         run: python tools/ci/check_content.py
 
-      - name: Package
+      - name: Package for Windows
         run: python tools/release/package.py --version ${{ steps.version.outputs.version }} --out dist
 
-      - uses: actions/upload-artifact@v4
+      - name: Package for Linux
+        run: python tools/release/package.py --rid linux-x64 --version ${{ steps.version.outputs.version }} --out dist
+
+      - uses: actions/upload-artifact@v7
         with:
           name: tokenpath-${{ steps.version.outputs.version }}-win-x64
           path: dist/*.zip
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: tokenpath-${{ steps.version.outputs.version }}-linux-x64
+          path: dist/*.tar.gz
           retention-days: 14
 
       - name: Release
@@ -63,4 +74,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/*.zip --title "Tokenpath $GITHUB_REF_NAME" --generate-notes $pre
+          gh release create "$GITHUB_REF_NAME" dist/*.zip dist/*.tar.gz --title "Tokenpath $GITHUB_REF_NAME" --generate-notes $pre

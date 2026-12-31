@@ -249,7 +249,7 @@ public class ObserveButtonTests
         if (Environment.GetEnvironmentVariable("TOKENPATH_SHOTS") is { Length: > 0 } shots)
         {
             Avalonia.Headless.AvaloniaHeadlessPlatform.ForceRenderTimerTick();
-            w.CaptureRenderedFrame()?.Save(Path.Combine(shots, "observe-imaginary-designer.png"));
+            w.CaptureRenderedFrame()?.Save(Path.Combine(shots, "observe-imaginary-designer.png"), Avalonia.Media.Imaging.PngBitmapEncoderOptions.Default);
         }
 
         var go = panel.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "ImaginarySimulate");

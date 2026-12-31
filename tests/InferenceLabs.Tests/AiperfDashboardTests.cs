@@ -101,14 +101,17 @@ public class AiperfDashboardTests
     [Fact]
     public void The_script_links_runs_under_their_names_and_writes_only_into_its_temporary_folder()
     {
+        // A run folder as this system writes it, and as the labs' bash sees it (WSL's /mnt/c on Windows; itself on Linux).
+        bool win = OperatingSystem.IsWindows();
+        string root = win ? @"C:\repo\runs" : "/repo/runs", shell = win ? "/mnt/c/repo/runs" : "/repo/runs";
         var runs = new List<DashboardRun>
         {
-            new("baseline", @"C:\repo\runs\lab1\baseline\20261221-185615"),
-            new("knee-c4", @"C:\repo\runs\lab2\it's here\concurrency_4"),
+            new("baseline", Path.Combine(root, "lab1", "baseline", "20261221-185615")),
+            new("knee-c4", Path.Combine(root, "lab2", "it's here", "concurrency_4")),
         };
         var cmd = AiperfDashboard.BuildCommand(runs, "visualization:\n  multi_run_defaults:\n    - a\n", 8061);
-        Assert.Contains("ln -s '/mnt/c/repo/runs/lab1/baseline/20261221-185615' \"$V\"/'baseline'", cmd);
-        Assert.Contains("ln -s '/mnt/c/repo/runs/lab2/it'\"'\"'s here/concurrency_4' \"$V\"/'knee-c4'", cmd);
+        Assert.Contains($"ln -s '{shell}/lab1/baseline/20261221-185615' \"$V\"/'baseline'", cmd);
+        Assert.Contains($"ln -s '{shell}/lab2/it'\"'\"'s here/concurrency_4' \"$V\"/'knee-c4'", cmd);
         Assert.Contains("aiperf plot \"$V\"/'baseline' \"$V\"/'knee-c4' --dashboard --theme dark --host 127.0.0.1 --port \"$PORT\"", cmd);
         Assert.Contains("--config \"$V/plot_config.yaml\" --output \"$V/out\"", cmd);
         Assert.Contains("PORT=8061\n", cmd);

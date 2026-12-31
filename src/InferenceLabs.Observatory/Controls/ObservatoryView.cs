@@ -82,7 +82,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
             PlaceholderText = "http://127.0.0.1:8000",
             VerticalAlignment = VerticalAlignment.Center,
         };
-        ToolTip.SetTip(_endpoint, "The OpenAI-compatible server: vLLM in WSL (Lab 2) or a NIM (Lab 5), for example http://127.0.0.1:8000. Metrics come from /metrics or /v1/metrics.");
+        ToolTip.SetTip(_endpoint, "The OpenAI-compatible server: vLLM (Lab 2) or a NIM (Lab 5), for example http://127.0.0.1:8000. Metrics come from /metrics or /v1/metrics.");
         _connect = Btn("Connect", "ghost", "Probe the endpoint: Live if a server answers, otherwise the simulator.");
         _connect.Click += (_, _) => Connect(null);
         _live = Btn("Live", "ghost", "Talk to the real server at the endpoint.");

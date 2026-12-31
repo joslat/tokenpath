@@ -68,7 +68,7 @@ public sealed class StepView : Border
     readonly List<PredRow> _preds = new();
     readonly StackPanel? _keysPanel;
     readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMilliseconds(200) };
-    WslRunner? _runner;
+    ShellRunner? _runner;
     BubbleMatcher? _matcher;
     DateTime _start;
     /// <summary>The parameters as the command was built from them, at its start: a box edited during a long run
@@ -77,6 +77,8 @@ public sealed class StepView : Border
     State _state = State.NotRun;
     string _stateDetail = "";
     string _runDirArg = "";
+    /// <summary>This server's record while it runs (written when it became ready), to stamp its stop on.</summary>
+    RunRecord? _serviceRec;
 
     sealed class PredRow
     {
@@ -91,6 +93,9 @@ public sealed class StepView : Border
         _s = step;
         _ctx = ctx;
         _n = ctx.StepNumber(step.Id);
+        // A server a shared result maps: a measured step it answers can change which of its starts the report reads.
+        if (step.Kind == "service" && ctx.Share is { } share && share.Served.ContainsValue(step.Id))
+            ctx.RunCompleted += id => { if (share.Served.ContainsKey(id)) Dispatcher.UIThread.Post(FillMeasured); };
 
         Background = Skin.Card;
         BorderBrush = Skin.Line;
@@ -309,7 +314,7 @@ public sealed class StepView : Border
     {
         yield return _s.Kind switch
         {
-            "setup" => Ui.Pill("setup · WSL", Skin.Soft, Skin.Line),
+            "setup" => Ui.Pill($"setup · {ShellHost.Current.Short}", Skin.Soft, Skin.Line),
             "service" => Ui.Pill("background service", Skin.Info),
             "hosted" => Ui.Pill($"hosted · {_s.Requests} request{(_s.Requests == 1 ? "" : "s")}", Skin.Amb),
             "keys" => Ui.Pill("keys", Skin.Soft, Skin.Line),
@@ -375,15 +380,41 @@ public sealed class StepView : Border
 
     void FillMeasured()
     {
+        var earlier = EarlierAnsweringStart();
         foreach (var row in _preds)
         {
             var v = _ctx.Measure(row.Def.Metric, row.Def.Step);
             if (v == null) { if (_ctx.Notebook.Latest(_s.Id) != null) row.Measured.Text = "measured: not in this run's results"; continue; }
             var (text, brush) = Compare(row.Pred.Text ?? "", v.Value, row.Def.Unit);
+            if (earlier is var (start, steps) && MeasureAt(start, row.Def) is double r && r != v.Value)
+            {
+                bool whole = Math.Abs(r - Math.Round(r)) < 1e-9 && Math.Abs(r) < 1e7;
+                text += $" · the report reads {Ui.Fmt(r, row.Def.Unit, whole ? 0 : -1)}, from this server's start at "
+                      + $"{start.StartedUtc.ToLocalTime().ToString("d MMM HH:mm", CultureInfo.InvariantCulture)}, which answered {steps}";
+            }
             row.Measured.Text = text;
             row.Measured.Foreground = brush;
             row.Gap.IsVisible = true;
         }
+    }
+
+    /// <summary>For a server a lab's share block maps: the earlier start of it that answered the measurements, when it
+    /// has been started again since (the report reads that one), with the steps it answered; else null.</summary>
+    (RunRecord Start, string Steps)? EarlierAnsweringStart()
+    {
+        if (_s.Kind != "service" || _ctx.Share is not { } sh || !_ctx.AnsweringStarts(sh).TryGetValue(_s.Id, out var a)) return null;
+        if (a.Starts.Count != 1 || ReferenceEquals(a.Starts[0], _ctx.Notebook.Latest(_s.Id))) return null;
+        var nums = a.Steps.Select(id => _ctx.StepNumber(id).ToString(CultureInfo.InvariantCulture)).ToList();
+        return (a.Starts[0], nums.Count == 1 ? $"step {nums[0]}" : $"steps {string.Join(", ", nums.Take(nums.Count - 1))} and {nums[^1]}");
+    }
+
+    /// <summary>A prediction's value read at another run of this server.</summary>
+    double? MeasureAt(RunRecord start, PredictionDef def)
+    {
+        var was = _ctx.Pinned;
+        _ctx.Pinned = new() { [_s.Id] = start };
+        try { return _ctx.Measure(def.Metric, def.Step); }
+        finally { _ctx.Pinned = was; }
     }
 
     /// <summary>readyPattern is a regular expression (e.g. "A|B"); an invalid one falls back to a plain substring.</summary>
@@ -449,10 +480,13 @@ public sealed class StepView : Border
         if (_keysPanel == null) return;
         _keysPanel.Children.Clear();
         var a = _ctx.App;
-        if (!a.KeysChecked) { _keysPanel.Children.Add(Ui.T("Checking WSL…", 14, Skin.Soft)); return; }
+        var host = ShellHost.Current;
+        if (!a.KeysChecked) { _keysPanel.Children.Add(Ui.T($"Checking {host.Short}…", 14, Skin.Soft)); return; }
         if (!a.WslOk)
         {
-            _keysPanel.Children.Add(Ui.T($"Couldn't reach WSL distribution '{a.Distro}'. Is it installed? (Set INFERENCELABS_WSL_DISTRO to use another.)", 14, Skin.CriticalText));
+            _keysPanel.Children.Add(Ui.T(host.IsWsl
+                ? $"Couldn't reach WSL distribution '{a.Distro}'. Is it installed? (Set INFERENCELABS_WSL_DISTRO to use another.)"
+                : "Couldn't run bash to check the keys. Setup's Check again says what's wrong.", 14, Skin.CriticalText));
             return;
         }
         _keysPanel.Children.Add(KeyLine(a.NvKey, "NVIDIA_API_KEY", "for the hosted endpoint (section 3)"));
@@ -487,7 +521,10 @@ public sealed class StepView : Border
             return $"{LabContext.Name(other.Lab.Id)}'s step {other.StepNumber(held.Id)} ({held.Title.ToLowerInvariant()}) is still running and holds the GPU: stop it there first.";
         if (_s.IsHosted)
         {
-            if (_ctx.App.KeysChecked && !_ctx.App.WslOk) return "The app couldn't reach Ubuntu to check your keys. Press Check again on Setup, which says what's wrong with WSL.";
+            if (_ctx.App.KeysChecked && !_ctx.App.WslOk)
+                return ShellHost.Current.IsWsl
+                    ? "The app couldn't reach Ubuntu to check your keys. Press Check again on Setup, which says what's wrong with WSL."
+                    : "The app couldn't run bash to check your keys. Press Check again on Setup, which says what's wrong.";
             if (_ctx.App.KeysChecked && !_ctx.App.NvKey) return $"Set your NVIDIA key first (step {_ctx.StepNumber("keys")}).";
             int wait = _ctx.Budget.SecondsUntil(_s.Requests);
             if (wait > 0)
@@ -565,7 +602,7 @@ public sealed class StepView : Border
         if (!string.IsNullOrWhiteSpace(_s.Watch)) _feed.Add("watch", "What to watch", Plain(_ctx.Prose(_s.Watch)), "start");
         if (_s.IsHosted && _s.Requests > 0) _ctx.Budget.Add(_s.Requests);
 
-        _runner = new WslRunner(Paths.Distro);
+        _runner = new ShellRunner();
         if (live) _runner.Output += OnLiveOutput;
         else _runner.Output += _console.Enqueue;
         SetState(State.Running);
@@ -575,11 +612,11 @@ public sealed class StepView : Border
         int code;
         try
         {
-            code = await _runner.RunAsync(ScriptBuilder.Build(command, Paths.ToWsl(Paths.Root)));
+            code = await _runner.RunAsync(ScriptBuilder.Build(command, Paths.ToShell(Paths.Root)));
         }
         catch (Exception ex)
         {
-            _console.AppLine("Could not start WSL: " + ex.Message, Skin.CriticalText);
+            _console.AppLine($"Could not start {ShellHost.Current.Short}: " + ex.Message, Skin.CriticalText);
             code = -1;
         }
         if (live && _liveReader?.Flush() is { Length: > 0 } held) _console.Enqueue(held, false);
@@ -636,6 +673,8 @@ public sealed class StepView : Border
         if (skipped) _feed.Add("warn", "Skipped on this machine", "The step decided it isn't needed here: the last line above says why. It counts as done for its station.", Stamp());
         else if (code != 0 && !stopped) _feed.Add("error", $"The step failed (exit {code})", "The reason is usually in the last lines of the output.", Stamp());
 
+        NoteServerEnded();
+
         LastExit = code;
         LastStopped = stopped;
         SetState(code == 0 ? State.Done : stopped ? State.Stopped : skipped ? State.Skipped : State.Failed);
@@ -688,8 +727,17 @@ public sealed class StepView : Border
     }
 
     public void StopBlocking() => _runner?.StopBlocking();
+
+    /// <summary>Stamps this server's stop on its record, once: when its run ends, or when the app closes with it up.</summary>
+    public void NoteServerEnded()
+    {
+        if (_serviceRec is not { EndedUtc: null } rec) return;
+        rec.EndedUtc = DateTime.UtcNow;
+        _serviceRec = null;
+        _ctx.Notebook.Save();
+    }
     /// <summary>The runner of the current or last run, for stopping everything at once as the app closes.</summary>
-    public WslRunner? Runner => _runner;
+    public ShellRunner? Runner => _runner;
 
     void RefreshAllGates()
     {
@@ -761,7 +809,7 @@ public sealed class StepView : Border
         {
             ServiceReady = true;
             SetState(State.Ready);
-            _ctx.Notebook.Runs.Add(new RunRecord
+            _serviceRec = new RunRecord
             {
                 StepId = _s.Id,
                 RunDir = _runDirArg,
@@ -770,7 +818,8 @@ public sealed class StepView : Border
                 ExitCode = 0,
                 Kind = "service",
                 Params = _startParams ?? _ctx.ParamSnapshot(),
-            });
+            };
+            _ctx.Notebook.Runs.Add(_serviceRec);
             _ctx.Notebook.Save();
             FillMeasured();
             _ctx.RaiseRunCompleted(_s.Id);
@@ -806,7 +855,7 @@ public sealed class StepView : Border
         var dir = Paths.ResolveRunDir(rec.RunDir);
         var open = Ui.Btn("Open results folder", () =>
         {
-            try { Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { dir }, UseShellExecute = false }); } catch { }
+            ShellHost.Current.OpenFolder(dir);
         });
         var head = new DockPanel();
         DockPanel.SetDock(open, Avalonia.Controls.Dock.Right);
@@ -853,7 +902,7 @@ public sealed class StepView : Border
         var when = rec.StartedUtc.ToLocalTime().ToString("d MMM HH:mm:ss", CultureInfo.InvariantCulture);
         var open = Ui.Btn("Open results folder", () =>
         {
-            try { Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { r.Dir }, UseShellExecute = false }); } catch { }
+            ShellHost.Current.OpenFolder(r.Dir);
         });
         var head = new DockPanel();
         DockPanel.SetDock(open, Avalonia.Controls.Dock.Right);

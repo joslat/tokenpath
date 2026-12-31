@@ -19,7 +19,8 @@ public sealed class ReadyReport
     /// <summary>nvidia-smi's line for the card (name, memory, driver, compute capability), or empty.</summary>
     public string Gpu { get; set; } = "";
 
-    public static readonly string[] GroupOrder = { "Windows & WSL", "Python tools", "Keys", "Online services", "For later labs" };
+    /// <summary>Setup's groups, in order: the first is the machine's ("Windows & WSL", or "This Linux machine").</summary>
+    public static string[] GroupOrder => new[] { ShellHost.Current.SetupGroup, "Python tools", "Keys", "Online services", "For later labs" };
 
     /// <summary>Must be fine before Lab 1 can run end to end.</summary>
     static readonly HashSet<string> Blocking = new() { "wsl", "python", "curl", "key-nv", "hf-tokenizer", "nv-endpoint" };
@@ -89,35 +90,39 @@ public static class Readiness
     static async Task<(List<ReadyCheck>, Dictionary<string, string>?)> LocalRowsAsync(string distro, GpuRegistry cards)
     {
         // One after the other: the first call may have to boot Ubuntu, and two at once only slows that down.
-        var (code, stdout) = await WslRunner.Capture(distro, LocalScript, 45000);
-        double startSeconds = WslRunner.LastSeconds;
+        var (code, stdout) = await ShellRunner.Capture(LocalScript, 45000);
+        double startSeconds = ShellRunner.LastSeconds;
         var kv = Parse(stdout);
-        var tv = code == 0 ? Parse(await TerminalAsync(distro)) : new Dictionary<string, string>();
+        var tv = code == 0 ? Parse(await TerminalAsync()) : new Dictionary<string, string>();
         var rows = new List<ReadyCheck>();
-        const string W = "Windows & WSL", P = "Python tools", K = "Keys", L = "For later labs";
+        var host = ShellHost.Current;
+        string W = host.SetupGroup;
+        const string P = "Python tools", K = "Keys", L = "For later labs";
 
+        // The row keeps the id "wsl" on every host: the rest of the app reads it as "the labs' shell answered".
         if (code != 0 || !kv.ContainsKey("os"))
         {
-            rows.Add(new("wsl", W, $"WSL distribution {distro}", Level.Bad, "Couldn't run a command in it.",
-                WslRunner.LastFailure.Length > 0 ? WslRunner.LastFailure
-                    : "Is it installed and does `wsl -d " + distro + "` open? To use another distribution, set INFERENCELABS_WSL_DISTRO."));
+            rows.Add(new("wsl", W, host.SetupTitle, Level.Bad, "Couldn't run a command in it.",
+                ShellRunner.LastFailure.Length > 0 ? ShellRunner.LastFailure : host.CantRunHint));
             return (rows, null);
         }
-        rows.Add(new("wsl", W, $"WSL distribution {distro}", Level.Good, kv["os"], $"kernel {Get(kv, "kernel")}"));
+        rows.Add(new("wsl", W, host.SetupTitle, Level.Good, kv["os"], $"kernel {Get(kv, "kernel")}"));
         // systemd waiting forever on a service (snapd and landscape-client on stock Ubuntu WSL images) makes every
         // WSL start after a pause slow, and wsl.exe then prints "Failed to start the systemd user session".
-        if (StuckBoot(Get(kv, "boot"), Get(kv, "stuck"), Get(kv, "snaps")) is { } sb)
+        if (host.IsWsl && StuckBoot(Get(kv, "boot"), Get(kv, "stuck"), Get(kv, "snaps")) is { } sb)
             rows.Add(new("boot", W, "Ubuntu's start-up", Level.Warn,
                 $"never finishes: waiting on {string.Join(", ", sb.Units)} (this check took {startSeconds:0} s)",
                 "WSL waits for those services each time Ubuntu starts after a pause, so the first command takes 20 s or more, and many print \"Failed to start the systemd user session\"." +
                 (sb.Fix is { } fix
                     ? $" They aren't needed here{(sb.NoSnaps ? " (no snaps are installed)" : "")}. To switch them off, run this in an Ubuntu terminal, then wsl --shutdown in Windows: {fix}"
                     : " Check them with: systemctl list-jobs")));
-        rows.Add(new("machine", W, "CPU and memory", Level.Info, $"{Get(kv, "nproc")} cores, {Get(kv, "mem_gb")} GB RAM visible to WSL",
+        rows.Add(new("machine", W, "CPU and memory", Level.Info, $"{Get(kv, "nproc")} cores, {Get(kv, "mem_gb")} GB RAM{host.MemoryNote}",
             "AIPerf starts up to 0.75 × cores − 1 worker processes; plenty for these labs."));
         if (double.TryParse(Get(kv, "disk_gb"), out var disk))
-            rows.Add(new("disk", W, "Free disk in your Ubuntu home", disk >= 60 ? Level.Good : disk >= 20 ? Level.Info : Level.Warn,
-                $"{disk:0} GB free", "Lab 1 needs little. vLLM takes about 11 GB here (Labs 2 to 5 and 10 to 12) and the models a few GB more. Lab 5's NIM image goes on C:, where Docker keeps its images, so it doesn't count here."));
+            rows.Add(new("disk", W, host.IsWsl ? "Free disk in your Ubuntu home" : "Free disk in your home folder", disk >= 60 ? Level.Good : disk >= 20 ? Level.Info : Level.Warn,
+                $"{disk:0} GB free", "Lab 1 needs little. vLLM takes about 11 GB here (Labs 2 to 5 and 10 to 12) and the models a few GB more. " +
+                (host.IsWsl ? "Lab 5's NIM image goes on C:, where Docker keeps its images, so it doesn't count here."
+                            : "Lab 5's NIM image goes where Docker keeps its images, usually /var/lib/docker.")));
         rows.Add(Get(kv, "curl") == "1"
             ? new("curl", W, "curl", Level.Good, "installed", "The smoke test and the online checks use it.")
             : new("curl", W, "curl", Level.Bad, "not installed", "sudo apt install curl"));
@@ -151,8 +156,8 @@ public static class Readiness
         rows.Add(GpuRow(Get(kv, "gpu"), cards));
         var docker = Get(kv, "docker");
         rows.Add(docker.Length > 0
-            ? new("docker", L, "Docker in Ubuntu", Level.Good, $"Docker Engine {docker}")
-            : new("docker", L, "Docker in Ubuntu", Level.Info, "not available", "Needed for Labs 5 and 9: Docker Desktop with WSL integration for Ubuntu-24.04. Lab 5 also passes the GPU into containers, which Docker Desktop supports on WSL 2."));
+            ? new("docker", L, host.IsWsl ? "Docker in Ubuntu" : "Docker", Level.Good, $"Docker Engine {docker}")
+            : new("docker", L, host.IsWsl ? "Docker in Ubuntu" : "Docker", Level.Info, "not available", host.DockerHint));
         return (rows, kv);
     }
 
@@ -160,7 +165,7 @@ public static class Readiness
     {
         var (len, pre) = Info(info);
         if (len == 0)
-            return new(id, "Keys", title, missing, "not set", why + $" Set the Windows user variable {name}, or use Set keys….", "Set keys…", "keys");
+            return new(id, "Keys", title, missing, "not set", why + $" Set {ShellHost.Current.KeySource(name)}, or use the Set keys button.", "Set keys…", "keys");
         var src = KeyStore.Source(name);
         return pre == prefix
             ? new(id, "Keys", title, Level.Good, $"reaches the app's runs · {len} characters, {prefix}… · from {src}", why)
@@ -169,14 +174,16 @@ public static class Readiness
 
     static ReadyCheck TerminalRow(Dictionary<string, string> tv, bool block)
     {
-        const string title = "Keys in your own Ubuntu terminals";
+        bool wsl = ShellHost.Current.IsWsl;
+        string title = wsl ? "Keys in your own Ubuntu terminals" : "Keys in your own terminals";
         var names = new[] { "NVIDIA_API_KEY", "NGC_API_KEY", "HF_TOKEN" };
         var seen = names.Where(n => Info(Get(tv, n)).len > 0).ToList();
         var missing = names.Except(seen).ToList();
         var nvSrc = WindowsKeys.SourceName("NVIDIA_API_KEY");
         var hfSrc = WindowsKeys.SourceName("HF_TOKEN");
-        var wslenv = (Environment.GetEnvironmentVariable("WSLENV", EnvironmentVariableTarget.User) ?? "").Split(':').Select(s => s.Split('/')[0]).ToHashSet();
-        var notShared = new[] { nvSrc, hfSrc }.OfType<string>().Where(n => !wslenv.Contains(n)).ToList();
+        // WSLENV only means something in WSL; on Linux a terminal has the same environment the app started in.
+        var wslenv = wsl ? (Environment.GetEnvironmentVariable("WSLENV", EnvironmentVariableTarget.User) ?? "").Split(':').Select(s => s.Split('/')[0]).ToHashSet() : null;
+        var notShared = wslenv is null ? new List<string>() : new[] { nvSrc, hfSrc }.OfType<string>().Where(n => !wslenv.Contains(n)).ToList();
         var detail = $"A new terminal sees: {(seen.Count > 0 ? string.Join(", ", seen) : "none of them")}. " +
                      "The app passes keys to its own runs either way; this matters when you type commands yourself and for Docker/NIM in Lab 5.";
         if (missing.Count == 0) return new("terminal-keys", "Keys", title, Level.Good, "NVIDIA_API_KEY, NGC_API_KEY and HF_TOKEN are all there", detail);
@@ -184,7 +191,8 @@ public static class Readiness
         if (notShared.Count > 0) fixes.Add($"add {string.Join(" and ", notShared)} to your Windows WSLENV variable");
         if (!block) fixes.Add("add a block to ~/.bashrc that exports the standard names (no values stored)");
         return new("terminal-keys", "Keys", title, Level.Warn, $"missing: {string.Join(", ", missing)}",
-            detail + (fixes.Count > 0 ? " Fix it will " + string.Join(", and ", fixes) + ". Open terminals need reopening afterwards." : " Reopen your terminals (or run wsl --shutdown once)."),
+            detail + (fixes.Count > 0 ? " Fix it will " + string.Join(", and ", fixes) + ". Open terminals need reopening afterwards."
+                                      : wsl ? " Reopen your terminals (or run wsl --shutdown once)." : " Reopen your terminals, or set the keys in ~/.inferencelabs.env."),
             fixes.Count > 0 ? "Fix it" : null, fixes.Count > 0 ? "fix-terminal" : null);
     }
 
@@ -205,8 +213,11 @@ public static class Readiness
         return new Boot(units, off.Count > 0 ? "sudo systemctl disable --now " + string.Join(" ", off.Distinct()) : null, noSnaps);
     }
 
+    /// <summary>The keys as a lab's run sees them: ~/.inferencelabs.env, then the app's environment over it.</summary>
+    const string RunKeys = "if [ -f \"$HOME/.inferencelabs.env\" ]; then . \"$HOME/.inferencelabs.env\"; fi\n" + WindowsKeys.Import;
+
     static string LocalScript =>
-        "export PATH=\"$HOME/.local/bin:$PATH\"\n" + WindowsKeys.Import + """
+        "export PATH=\"$HOME/.local/bin:$PATH\"\n" + RunKeys + """
         kv() { printf '%s=%s\n' "$1" "$2"; }
         keyinfo() { local x="${!1:-}" p=other; case "$x" in nvapi-*) p=nvapi- ;; hf_*) p=hf_ ;; "") p=- ;; esac; printf '%s:%s' "${#x}" "$p"; }
         if [ -r /etc/os-release ]; then . /etc/os-release; fi
@@ -234,32 +245,10 @@ public static class Readiness
         kv snaps "$(snap list 2>/dev/null | tail -n +2 | wc -l | tr -dc 0-9)"
         """ + "\n";
 
-    /// <summary>What a newly opened Ubuntu terminal sees: WSLENV and the Windows user variables, then ~/.bashrc.</summary>
-    static async Task<string> TerminalAsync(string distro)
+    /// <summary>What a newly opened terminal sees (in WSL: WSLENV and the Windows user variables, then ~/.bashrc).</summary>
+    static async Task<string> TerminalAsync()
     {
-        var psi = new ProcessStartInfo("wsl.exe")
-        {
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-            StandardOutputEncoding = new UTF8Encoding(false),
-        };
-        foreach (var a in new[] { "-d", distro, "--exec", "bash", "-i", "-c",
-                     "for v in NVIDIA_API_KEY NGC_API_KEY HF_TOKEN; do x=\"${!v:-}\"; printf '%s=%s:\\n' \"$v\" \"${#x}\"; done" })
-            psi.ArgumentList.Add(a);
-        foreach (var k in psi.Environment.Keys.Where(k => k.StartsWith("IL_WIN_")).ToList()) psi.Environment.Remove(k);
-        var wslenv = Environment.GetEnvironmentVariable("WSLENV", EnvironmentVariableTarget.User)
-                     ?? Environment.GetEnvironmentVariable("WSLENV", EnvironmentVariableTarget.Machine) ?? "";
-        psi.Environment["WSLENV"] = wslenv;
-        foreach (var name in wslenv.Split(':', StringSplitOptions.RemoveEmptyEntries).Select(s => s.Split('/')[0]))
-        {
-            var v = Environment.GetEnvironmentVariable(name)
-                    ?? Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.User)
-                    ?? Environment.GetEnvironmentVariable(name, EnvironmentVariableTarget.Machine);
-            if (v != null) psi.Environment[name] = v;
-        }
+        var psi = ShellHost.Current.NewTerminal("for v in NVIDIA_API_KEY NGC_API_KEY HF_TOKEN; do x=\"${!v:-}\"; printf '%s=%s:\\n' \"$v\" \"${#x}\"; done");
         try
         {
             using var p = Process.Start(psi)!;
@@ -278,31 +267,47 @@ public static class Readiness
     {
         var nvSrc = WindowsKeys.SourceName("NVIDIA_API_KEY");
         var hfSrc = WindowsKeys.SourceName("HF_TOKEN");
-        var cur = Environment.GetEnvironmentVariable("WSLENV", EnvironmentVariableTarget.User) ?? "";
-        var parts = cur.Split(':', StringSplitOptions.RemoveEmptyEntries).ToList();
-        foreach (var n in new[] { nvSrc, hfSrc }.OfType<string>())
-            if (!parts.Any(p => p.Split('/')[0] == n)) parts.Add(n + "/u");
-        var next = string.Join(":", parts);
-        if (next != cur) Environment.SetEnvironmentVariable("WSLENV", next, EnvironmentVariableTarget.User);
+        bool wsl = ShellHost.Current.IsWsl;
+        if (wsl)
+        {
+            var cur = Environment.GetEnvironmentVariable("WSLENV", EnvironmentVariableTarget.User) ?? "";
+            var parts = cur.Split(':', StringSplitOptions.RemoveEmptyEntries).ToList();
+            foreach (var n in new[] { nvSrc, hfSrc }.OfType<string>())
+                if (!parts.Any(p => p.Split('/')[0] == n)) parts.Add(n + "/u");
+            var next = string.Join(":", parts);
+            if (next != cur) Environment.SetEnvironmentVariable("WSLENV", next, EnvironmentVariableTarget.User);
+        }
 
-        var lines = new StringBuilder();
-        lines.AppendLine("# " + Marker);
-        lines.AppendLine("# The keys live in Windows user environment variables and reach WSL through WSLENV.");
-        lines.AppendLine("# Here they also get the standard names the tools look for. No key values are stored in this file.");
-        if (hfSrc != null && hfSrc != "HF_TOKEN")
-            lines.AppendLine($"if [ -z \"${{HF_TOKEN:-}}\" ] && [ -n \"${{{hfSrc}:-}}\" ]; then export HF_TOKEN=\"${hfSrc}\"; fi");
-        if (nvSrc != null && nvSrc != "NVIDIA_API_KEY")
-            lines.AppendLine($"if [ -z \"${{NVIDIA_API_KEY:-}}\" ] && [ -n \"${{{nvSrc}:-}}\" ]; then export NVIDIA_API_KEY=\"${nvSrc}\"; fi");
-        lines.AppendLine("if [ -z \"${NGC_API_KEY:-}\" ] && [ -n \"${NVIDIA_API_KEY:-}\" ]; then export NGC_API_KEY=\"$NVIDIA_API_KEY\"; fi");
-        lines.AppendLine("# <<< inference-labs keys <<<");
+        var lines = BashrcBlock(wsl, nvSrc, hfSrc);
         var script =
             "f=\"$HOME/.bashrc\"\n" +
             $"if grep -q {ScriptBuilder.Quote(Marker)} \"$f\" 2>/dev/null; then echo present; exit 0; fi\n" +
             "if [ -f \"$f\" ] && [ ! -f \"$f.bak-inferencelabs\" ]; then cp \"$f\" \"$f.bak-inferencelabs\"; fi\n" +
             $"printf '\\n%s' {ScriptBuilder.Quote(lines.ToString().Replace("\r\n", "\n"))} >> \"$f\"\n" +
             "echo added\n";
-        var (code, stdout) = await WslRunner.Capture(distro, script, 15000);
-        return code == 0 && (stdout.Contains("added") || stdout.Contains("present")) ? null : "Couldn't update ~/.bashrc in WSL.";
+        var (code, stdout) = await ShellRunner.Capture(script, 15000);
+        return code == 0 && (stdout.Contains("added") || stdout.Contains("present")) ? null : wsl ? "Couldn't update ~/.bashrc in WSL." : "Couldn't update ~/.bashrc.";
+    }
+
+    /// <summary>The block Fix it appends to ~/.bashrc: the standard names from aliases, on Linux the key file for what's
+    /// still missing (a key the environment has wins, as in the app's runs), then NGC_API_KEY. It holds no key values.</summary>
+    public static string BashrcBlock(bool wsl, string? nvSrc, string? hfSrc)
+    {
+        var lines = new StringBuilder();
+        lines.AppendLine("# " + Marker);
+        lines.AppendLine(wsl ? "# The keys live in Windows user environment variables and reach WSL through WSLENV."
+                             : "# The keys come from your environment, else from ~/.inferencelabs.env (what Set keys... saves).");
+        lines.AppendLine("# Here they also get the standard names the tools look for. No key values are stored in this file.");
+        if (hfSrc != null && hfSrc != "HF_TOKEN")
+            lines.AppendLine($"if [ -z \"${{HF_TOKEN:-}}\" ] && [ -n \"${{{hfSrc}:-}}\" ]; then export HF_TOKEN=\"${hfSrc}\"; fi");
+        if (nvSrc != null && nvSrc != "NVIDIA_API_KEY")
+            lines.AppendLine($"if [ -z \"${{NVIDIA_API_KEY:-}}\" ] && [ -n \"${{{nvSrc}:-}}\" ]; then export NVIDIA_API_KEY=\"${nvSrc}\"; fi");
+        if (!wsl)   // a key your environment already has (under its name or an alias, above) wins, as in the app's runs
+            lines.AppendLine("if [ -f \"$HOME/.inferencelabs.env\" ]; then __il_nv=\"${NVIDIA_API_KEY:-}\"; __il_hf=\"${HF_TOKEN:-}\"; . \"$HOME/.inferencelabs.env\"; "
+                + "if [ -n \"$__il_nv\" ]; then export NVIDIA_API_KEY=\"$__il_nv\"; fi; if [ -n \"$__il_hf\" ]; then export HF_TOKEN=\"$__il_hf\"; fi; unset __il_nv __il_hf; fi");
+        lines.AppendLine("if [ -z \"${NGC_API_KEY:-}\" ] && [ -n \"${NVIDIA_API_KEY:-}\" ]; then export NGC_API_KEY=\"$NVIDIA_API_KEY\"; fi");
+        lines.AppendLine("# <<< inference-labs keys <<<");
+        return lines.ToString().Replace("\r\n", "\n");
     }
 
     // ------------------------------------------------------------------ online
@@ -311,7 +316,7 @@ public static class Readiness
     {
         const string O = "Online services";
         var q = ScriptBuilder.Quote;
-        var script = WindowsKeys.Import + $"tok={q(tokenizer)}; model={q(model)}; url={q(url.TrimEnd('/'))}\n" + """
+        var script = RunKeys + $"tok={q(tokenizer)}; model={q(model)}; url={q(url.TrimEnd('/'))}\n" + """
             kv() { printf '%s=%s\n' "$1" "$2"; }
             auth() { printf 'header = "Authorization: Bearer %s"\n' "$1"; }
             hfhead() { if [ -n "${HF_TOKEN:-}" ]; then auth "$HF_TOKEN" | curl -s -o /dev/null -I -w '%{http_code}' --max-time 20 -K - "$1"; else curl -s -o /dev/null -I -w '%{http_code}' --max-time 20 "$1"; fi; }
@@ -327,12 +332,14 @@ public static class Readiness
               [ -n "$out" ] && rm -f -- "$out"
             else kv nv_chat nokey; fi
             """ + "\n";
-        var (code, stdout) = await WslRunner.Capture(distro, script, 90000);
+        var (code, stdout) = await ShellRunner.Capture(script, 90000);
         var kv = Parse(stdout);
         var rows = new List<ReadyCheck>();
         if (code != 0 && kv.Count == 0)
         {
-            rows.Add(new("online", O, "Online checks", Level.Bad, "Couldn't run them in WSL.", "Is WSL running and does it have network access?"));
+            rows.Add(ShellHost.Current.IsWsl
+                ? new("online", O, "Online checks", Level.Bad, "Couldn't run them in WSL.", "Is WSL running and does it have network access?")
+                : new("online", O, "Online checks", Level.Bad, "Couldn't run them.", "Does this machine have network access?"));
             return rows;
         }
 
@@ -402,9 +409,10 @@ public static class Readiness
     /// <summary>Setup's GPU row: what nvidia-smi said, and whether Tokenpath knows the card's bus width and bandwidth.</summary>
     public static ReadyCheck GpuRow(string line, GpuRegistry cards)
     {
-        const string L = "For later labs", T = "NVIDIA GPU in Ubuntu";
+        const string L = "For later labs";
+        string T = ShellHost.Current.IsWsl ? "NVIDIA GPU in Ubuntu" : "NVIDIA GPU";
         if (GpuReading.Parse(line) is not { } r)
-            return new("gpu", L, T, Level.Info, "nvidia-smi didn't answer", "Needed from Lab 2. Install the Windows NVIDIA driver; WSL gets the GPU through it.");
+            return new("gpu", L, T, Level.Info, "nvidia-smi didn't answer", ShellHost.Current.GpuDriverHint);
         var summary = string.Join(" · ", new[]
         {
             GpuProfile.ShortName(r.Name),

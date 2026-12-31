@@ -36,7 +36,7 @@ public sealed class AiperfDashboard
     readonly object _gate = new();
     readonly List<string> _recent = new();
     readonly StringBuilder _partial = new();
-    WslRunner? _runner;
+    ShellRunner? _runner;
     int _generation;
 
     public DashboardState State { get; private set; }
@@ -162,7 +162,7 @@ public sealed class AiperfDashboard
         sb.Append("V=$(mktemp -d /tmp/tokenpath-aiperf.XXXXXX)\n");
         sb.Append("trap 'rm -rf \"$V\"' EXIT\n");
         foreach (var r in runs)
-            sb.Append("ln -s ").Append(q(Paths.ToWsl(r.Dir))).Append(" \"$V\"/").Append(q(r.Name)).Append('\n');
+            sb.Append("ln -s ").Append(q(Paths.ToShell(r.Dir))).Append(" \"$V\"/").Append(q(r.Name)).Append('\n');
         sb.Append("cat > \"$V/plot_config.yaml\" <<'").Append(ConfigEnd).Append("'\n");
         sb.Append(config.Replace("\r\n", "\n").TrimEnd('\n')).Append('\n');
         sb.Append(ConfigEnd).Append('\n');
@@ -231,12 +231,12 @@ public sealed class AiperfDashboard
         try { config = ComposeConfig(labId, HasGpuReadings(runs)); }
         catch (Exception e) { Set(DashboardState.Failed, "Couldn't read content/aiperf: " + e.Message); return; }
         Command = BuildCommand(runs, config, FreeWindowsPort());
-        var runner = new WslRunner(Paths.Distro);
+        var runner = new ShellRunner();
         runner.Output += (text, _) => OnOutput(text, gen);
         _runner = runner;
         Set(DashboardState.Starting);
 
-        var run = runner.RunAsync(ScriptBuilder.Build(Command, Paths.ToWsl(Paths.Root)));
+        var run = runner.RunAsync(ScriptBuilder.Build(Command, Paths.ToShell(Paths.Root)));
         _ = WatchReadyAsync(gen, run);
         int code;
         try { code = await run; }
@@ -340,7 +340,7 @@ public sealed class AiperfDashboard
     }
 
     /// <summary>The runner of the dashboard's server, while there is one.</summary>
-    public WslRunner? Runner => _runner;
+    public ShellRunner? Runner => _runner;
 
     /// <summary>For app shutdown.</summary>
     public void StopBlocking()

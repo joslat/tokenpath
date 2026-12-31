@@ -97,7 +97,7 @@ public sealed partial class ReportView
         }
         Tile(tiles, "GPU", gpu.GetValueOrDefault("name", "–").Replace("NVIDIA GeForce ", ""), gpu.TryGetValue("driver_version", out var drv) ? $"driver {drv}" : "run step 1");
         Tile(tiles, "Memory", gpu.TryGetValue("memory.total [MiB]", out var tot) ? $"{double.Parse(tot.Split(' ')[0], Inv) / 1024:0.0} GiB" : "–",
-            gpu.TryGetValue("memory.free [MiB]", out var fr) ? $"{fr} free when you checked; Windows holds the rest" : "total on the card");
+            gpu.TryGetValue("memory.free [MiB]", out var fr) ? $"{fr} free when you checked; {(ShellHost.Current.IsWsl ? "Windows holds" : "other programs hold")} the rest" : "total on the card");
         Tile(tiles, "Memory bandwidth", Ui.Fmt(bw, "GB/s", 0), "the decode speed limit: every weight is read once per token");
         var tg = H("Your GPU");
         _root.Children.Add(Section(tg, "From step 1. Bandwidth comes from the memory clock and bus width, not from a measurement.", tiles));

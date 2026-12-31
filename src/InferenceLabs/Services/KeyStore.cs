@@ -3,9 +3,9 @@ using System.Text;
 namespace InferenceLabs;
 
 /// <summary>
-/// Keys come from Windows environment variables (see <see cref="WindowsKeys"/>) or from
-/// ~/.inferencelabs.env in WSL (mode 600). The app writes that file through stdin, checks that the
-/// keys are present inside WSL, and never reads their values back.
+/// Keys come from the environment the app was started from (Windows user variables on Windows; see
+/// <see cref="WindowsKeys"/>) or from ~/.inferencelabs.env in the labs' home folder (mode 600). The app writes that
+/// file through stdin, checks that the keys are present where the labs run, and never reads their values back.
 /// </summary>
 public static class KeyStore
 {
@@ -13,7 +13,7 @@ public static class KeyStore
     {
         try
         {
-            var (code, stdout) = await WslRunner.Capture(distro,
+            var (code, stdout) = await ShellRunner.Capture(
                 "if [ -f \"$HOME/.inferencelabs.env\" ]; then . \"$HOME/.inferencelabs.env\"; fi\n" +
                 WindowsKeys.Import +
                 "[ -n \"${NVIDIA_API_KEY:-}\" ] && echo nv=1 || echo nv=0\n" +
@@ -48,20 +48,24 @@ public static class KeyStore
 
         try
         {
-            var (code, stdout) = await WslRunner.Capture(distro, sb.ToString(), 15000);
-            return code == 0 && stdout.Contains("saved") ? null : "WSL did not confirm the save.";
+            var (code, stdout) = await ShellRunner.Capture(sb.ToString(), 15000);
+            return code == 0 && stdout.Contains("saved") ? null : $"{(ShellHost.Current.IsWsl ? "WSL" : "bash")} did not confirm the save.";
         }
         catch (Exception ex)
         {
-            return "Could not reach WSL: " + ex.Message;
+            return $"Could not reach {(ShellHost.Current.IsWsl ? "WSL" : "bash")}: " + ex.Message;
         }
     }
 
     /// <summary>Where a key comes from, for the UI.</summary>
-    public static string Source(string name) => WindowsKeys.SourceName(name) switch
+    public static string Source(string name)
     {
-        null => "WSL file",
-        var n when n == name => "Windows env",
-        var n => $"Windows env {n}",
-    };
+        bool wsl = ShellHost.Current.IsWsl;
+        return WindowsKeys.SourceName(name) switch
+        {
+            null => wsl ? "WSL file" : "~/.inferencelabs.env",
+            var n when n == name => wsl ? "Windows env" : "environment",
+            var n => wsl ? $"Windows env {n}" : $"environment {n}",
+        };
+    }
 }

@@ -42,6 +42,13 @@ public class LabResultTests
     {
         if (setup) File.WriteAllText(Path.Combine(tmp.Dir, "setup.json"), JsonSerializer.Serialize(new ReadyReport { Gpu = SetupGpu }));
         var ctx = new LabContext(Lab("lab3"), new AppState(new Glossary()));
+        AddLab3Runs(ctx, tmp, many);
+        return ctx;
+    }
+
+    /// <summary>Lab 3 measured in its normal order, half an hour ago, one step a minute.</summary>
+    static void AddLab3Runs(LabContext ctx, TempRuns tmp, bool many = true)
+    {
         ctx.Notebook.ReportOpened = true;
         var t0 = DateTime.UtcNow.AddMinutes(-30);
         int i = 0;
@@ -52,7 +59,6 @@ public class LabResultTests
         if (many) Add("many", RunDir(tmp.Dir, "lab3", "many", ttft: 240, tokS: 600, hits: "prefix cache: 50,000 of 192,000 prompt tokens (26.0%)"));
         Add("serve-nocache", RunDir(tmp.Dir, "lab3", "serve-nocache", kv: 20_000));
         Add("shared-nocache", RunDir(tmp.Dir, "lab3", "shared-nocache", ttft: 300, tokS: 700, hits: "prefix cache: 0 of 168,000 prompt tokens (0.0%)"));
-        return ctx;
     }
 
     static string Texts(Control c) => string.Join(" | ", c.GetVisualDescendants().OfType<TextBlock>().Select(t => t.Text));
@@ -223,6 +229,75 @@ public class LabResultTests
         Assert.DoesNotContain("4.75", Texts(view));                                          // nor the fit prediction row
         Assert.DoesNotContain("19,000", Texts(view));                                        // nor the KV tile
         Assert.Null(ctx.Pinned);                                                           // nothing stays pinned after the build
+        w.Close();
+    }
+
+    /// <summary>A server that had stopped before a measured step started didn't answer it, even with no other server
+    /// started since: its record carries its stop. One stopped after the measurements did.</summary>
+    [AvaloniaFact]
+    public void A_server_stopped_before_a_step_ran_did_not_answer_it()
+    {
+        using var tmp = new TempRuns();
+        var ctx = Lab3Measured(tmp);
+        var serve = ctx.Notebook.Latest("serve-cache")!;
+        serve.EndedUtc = ctx.Notebook.Latest("many")!.StartedUtc.AddSeconds(5);          // stopped after step 4: fine
+        var (view, w) = Show(ctx);
+        var r = LabResult.Parse(view.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text?.Contains("\"lab\": \"lab3\"") == true).Text!);
+        Assert.Null(r.Problem(Share("lab3")));
+
+        serve.EndedUtc = ctx.Notebook.Latest("shared-cache")!.StartedUtc.AddSeconds(-5); // stopped before step 3
+        var view2 = new ReportView(ctx);
+        w.Content = view2;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains("Not yet: step 3 ran when no server of this lab was running: start step 2 (Start vLLM (prefix caching on, the default)), then run step 3 again.", Texts(view2));
+        w.Close();
+    }
+
+    /// <summary>Records without a stop (older notebooks, a killed app) don't count as running forever: each ended at the
+    /// latest when the next of the lab's servers started. So a step run after the last start stopped had no server.</summary>
+    [AvaloniaFact]
+    public void A_server_recorded_without_a_stop_ended_when_the_next_one_started()
+    {
+        using var tmp = new TempRuns();
+        var ctx = Lab3Measured(tmp);                                  // all its server records have no stop
+        var t0 = ctx.Notebook.Latest("check")!.StartedUtc;
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "serve-cache", StartedUtc = t0.AddMinutes(6), EndedUtc = t0.AddMinutes(7),
+            RunDir = RunDir(tmp.Dir, "lab3", "serve-cache-again", kv: 20_000), Params = ctx.ParamSnapshot() });
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "shared-cache", StartedUtc = t0.AddMinutes(8),
+            RunDir = RunDir(tmp.Dir, "lab3", "shared-cache-again", ttft: 60, tokS: 900, hits: "prefix cache: 140,000 of 168,000 prompt tokens (83.3%)"), Params = ctx.ParamSnapshot() });
+        var share = Share("lab3");
+        Assert.Null(ctx.AnsweredBy(share, ctx.Notebook.Latest("shared-cache")!));
+        Assert.Equal(t0.AddMinutes(1), ctx.AnsweredBy(share, ctx.Notebook.Runs.First(r => r.StepId == "shared-cache"))!.StartedUtc);
+        var (view, w) = Show(ctx);
+        Assert.Contains("Not yet: step 3 ran when no server of this lab was running: start step 2 (Start vLLM (prefix caching on, the default)), then run step 3 again.", Texts(view));
+        w.Close();
+    }
+
+    /// <summary>On the Run tab, a server started again since it answered the measurements says what the report reads:
+    /// its card shows the latest start's number, as its console does, and the earlier start's beside it.</summary>
+    [AvaloniaFact]
+    public void A_server_started_again_says_on_its_card_which_start_the_report_reads()
+    {
+        using var tmp = new TempRuns();
+        File.WriteAllText(Path.Combine(tmp.Dir, "setup.json"), JsonSerializer.Serialize(new ReadyReport { Gpu = SetupGpu }));
+        var lab = new LabView(Lab("lab3"), new AppState(new Glossary()));
+        var w = new Window { Width = 1300, Height = 900, Content = lab };
+        w.Show();
+        lab.SelectTab("run");
+        Dispatcher.UIThread.RunJobs();
+        AddLab3Runs(lab.Ctx, tmp);
+        lab.Ctx.RaiseRunCompleted("many");
+        Dispatcher.UIThread.RunJobs();
+        var serve = lab.Ctx.Steps.Single(s => s.Id == "serve-cache");
+        Assert.DoesNotContain("the report reads", Texts(serve));                           // the latest start answered them
+
+        lab.Ctx.Notebook.Runs.Add(new RunRecord { StepId = "serve-cache", StartedUtc = DateTime.UtcNow, RunDir = RunDir(tmp.Dir, "lab3", "serve-cache-later", kv: 19_000), Params = lab.Ctx.ParamSnapshot() });
+        lab.Ctx.RaiseRunCompleted("shared-cache");
+        Dispatcher.UIThread.RunJobs();
+        var card = Texts(serve);
+        Assert.Contains("measured: 4.75", card);
+        Assert.Matches(@"the report reads 5, from this server's start at \d+ \w+ \d\d:\d\d, which answered steps 3 and 4", card);
+        Assert.Null(lab.Ctx.Pinned);
         w.Close();
     }
 

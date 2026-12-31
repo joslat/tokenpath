@@ -951,3 +951,127 @@ even when only one of them depends on the KV cache; the lows of rounds 30 to 33.
 
 Checks after the fixes: the content checks pass, the guide check passes, the community table check passes, and the
 tests pass: InferenceLabs 227 (3 skipped without WSL); Observe's code didn't change since round 32 (263 passed).
+
+## Round 38: CI upkeep, server stops, native Linux
+
+One fresh reviewer read the three items after the v0.1.0 merge: the workflows on Node 24 actions, servers recording
+their stop (and the Run tab's note on which start the report reads), and native Linux (the `ShellHost`, the Linux
+download, `start-labs.sh`, the lab commands that test where they run, and the docs). **No high issue; five medium,
+all fixed:**
+
+- A server recorded without a stop (every record from before stops were recorded, or from an app that was killed)
+  counted as running forever, so an old notebook could still credit a measurement to a long-gone start. Such a record
+  now ends, at the latest, when the next of the lab's servers starts: they share the GPU and the port. Tested, and the
+  test fails without the fix.
+- The Linux download's launcher kept the app tied to its terminal: Ctrl-C or closing the terminal killed it without
+  stopping the lab servers, which run in sessions of their own. Both launchers now open the app in a session of its own
+  and log start-up failures to `runs/tokenpath.log`, and on Linux the app closes the normal way on SIGTERM, SIGINT or
+  SIGHUP. Checked in WSL: SIGTERM closes it with exit code 0 in about half a second. (Round 39 found that a second
+  signal right after the first still ended it at once, and fixed that.)
+- On Linux, `~/.inferencelabs.env` overrode the keys in the app's environment, the opposite of what the keys dialog
+  says. The Linux runner now passes the environment's keys under the same private names as on Windows, so they win on
+  both; the key's source reads "environment" or "~/.inferencelabs.env" on Linux.
+- Setup's key checks never read `~/.inferencelabs.env`, though the runs do, so a key saved only with **Set keys…**
+  showed as not set. Both of Setup's scripts now read it the way a run does, the environment's keys over it.
+- A new test failed in any terminal that has WSLENV set. It now checks that the Linux runner leaves WSLENV as it was.
+
+Lows fixed: the remaining WSL, Ubuntu and Windows wording on Linux (the keys panel and hosted-step gate, the console,
+the "setup" pill, the preamble's note, the dashboard's status, Observe's server rows and endpoint tooltip, Lab 2's
+memory tile, the guide's needs); Lab 5's check now fails on WSL 1 instead of passing with an error bubble; Lab 12's
+cleanup shows its free-space bubble on Linux; Lab 5's disk check on Linux asks Docker for its root folder; the
+commands that pick C: test `/proc/version` as well as `/mnt/c`; the host tests no longer assume Windows (rounds 39 and 40 fixed two more tests that did); the README's Linux
+steps say to change into the unpacked folder; the setup guide mentions the `docker` group. On Linux the check of what a
+new terminal sees now starts from a fresh login, not from the app's own environment.
+
+Left as low: the demo agent's system prompt describes the machine the labs were written on (its length matters to
+Observe's prefix-cache numbers); Lab 5's stations still tell the WSL story on Linux (roadmap item 11); `start-labs.sh`
+can miss an open window when the repo's path holds regex characters; Lab 5's vLLM step reads one GPU's line from
+nvidia-smi (older than this round).
+
+Checks after the fixes: the content checks pass; the tests pass: InferenceLabs 237 (3 skipped without WSL), Observe
+263, the Calculator 73. The Linux build ran in WSL: Setup's checks, Lab 5's disk step, both branches of each changed
+command, the window under WSLg, and the launcher.
+
+## Round 39: the round 38 fixes
+
+One fresh reviewer read round 38's fixes and how they meet the rest of the code, on both hosts. **No high issue; four
+medium, all fixed:**
+
+- Two signals close together (a terminal closing sends SIGHUP twice; a logout sends SIGTERM, then SIGHUP) ended the app
+  before its close stopped the lab servers. Signals within 5 s of the first now wait for that close; one sent again
+  later ends the app at once, and so does a close still unfinished after 20 s. Checked in WSL: SIGTERM followed at once
+  by SIGHUP closes it with exit code 0.
+- Lab 5's disk check on Linux stopped with no output when Docker couldn't answer (not installed, not running, or you
+  not in the `docker` group), before its fallback to the root disk. It now carries on. Checked with a failing `docker`.
+  (Round 40 found it stopped three lines later, at `docker system df`, and fixed that.)
+- Lab 9 couldn't work on Linux: nothing installed kubectl, which Docker Desktop brings on Windows. Its first step now
+  installs kubectl v1.37.0 (kind v0.33.0's default node is v1.37.0) when none is found, checked against its published
+  SHA-256; the guide's need and the Linux notes say so. The download itself wasn't run here, where kubectl exists.
+- One host test still assumed Windows paths; it's guarded now, and round 38's entry is corrected where it overstated.
+
+Lows fixed: the Linux launchers start the app with `setsid -f` instead of `&`, so it doesn't inherit ignored SIGINT and
+SIGQUIT (in WSL its ignored set is SIGPIPE alone), resolve their folder through symlinks and with CDPATH set, append
+to the log, and the release launcher says when the app is already open; on Linux the `~/.bashrc` block reads
+`~/.inferencelabs.env` for a key the environment lacks, so the terminal-keys advice works; the check of what a new
+terminal sees keeps the session's environment and drops only the keys; a stale comment; a test that now really checks
+the key's private name, with a stand-in key.
+
+Left as low: keys set only by the system (`/etc/environment`, `environment.d`) can show as missing in the new-terminal
+check on Linux; Setup's checks run a non-login shell while runs run a login one, as before, so a key exported only in
+`~/.profile` reaches the runs but not Setup when the app wasn't started from a login session.
+
+Checks after the fixes: the content checks pass; the tests pass: InferenceLabs 237 (3 skipped without WSL); Observe's
+and the Calculator's code didn't change in this round (263 and 73 passed in round 38). In WSL: a signal burst, the
+launcher through a symlink with CDPATH set, its single-instance check, and the disk step with Docker failing.
+
+## Round 40: the round 39 fixes
+
+One fresh reviewer read round 39's fixes on both hosts. **No high or medium issue.** Five lows and one doubt, all
+fixed:
+
+- Lab 9 on Windows with Docker Desktop stopped (the doubt): its kubectl disappears with it, so the step would have
+  downloaded one into `~/.local/bin` that then shadowed Docker Desktop's. The download now runs on native Linux only;
+  in WSL the "No kubectl" bubble says to start Docker Desktop. The download goes into a private temporary folder,
+  removed afterwards, instead of a fixed `/tmp/kubectl` (round 41 found it stayed when `install` failed, and fixed that).
+- Lab 5's disk check, with Docker not answering on Linux, called the root disk "Docker's disk" and then stopped at
+  `docker system df`. It names the root disk, says Docker didn't answer, and runs to the end.
+- In the Linux `~/.bashrc` block, `~/.inferencelabs.env` won over a key the environment held under an alias name
+  (`HUGGING_FACE_HUB_TOKEN`, `NGC_API_KEY`), unlike the app's runs. The alias lines now come first.
+- The launchers' "already open" check read the folder's name as a regular expression and matched other users' copies.
+  It escapes the name and looks at your own processes only.
+- A dashboard test still assumed Windows paths; it now uses paths native to the system that runs it.
+
+Checks after the fixes: the content checks pass, and Labs 5 and 9 have an explanation for every chip; the tests pass:
+InferenceLabs 238 (4 skipped without WSL), including a new test of the `~/.bashrc` block's order and, with
+`TOKENPATH_WSL_TESTS=1`, one that runs it in WSL's bash with stand-in keys. In WSL, with the real commands from
+the generated labs and stand-in `docker`, `curl` and `grep`: the disk step with Docker not answering; kubectl with a
+good checksum (installed, `kubectl: OK`), a wrong one (not installed, the step goes on to its bubble) and in WSL (no
+download); its temporary folder is removed each time. The "already open" check, with stand-in programs in folders
+named `copy (1)`, `c++ [x]` and `a.b`: found while running, not before, and `a.b` doesn't match `axb`. With the
+real Linux build and the new release launcher: a second launch says the window is already open, and SIGTERM closes it.
+
+Seen once, not explained: in one of five launches in WSL the app exited within 7 s without a window, a message in
+`runs/tokenpath.log` or any file written; the four launches around it, including one right after closing, stayed up.
+
+## Round 41: the round 40 fixes
+
+One fresh reviewer read round 40's fixes on both hosts. **No high or medium issue**, the second round in a row; on
+Windows, the `~/.bashrc` block is byte for byte what it was. Seven lows, all fixed:
+
+- Lab 9's tools step downloads kind, Helm and kubectl into one private temporary folder that a trap removes when the
+  step ends, however it ends. Before, kubectl's folder stayed when `install` failed, and kind and Helm used fixed
+  names in `/tmp`, which another user's earlier run on a shared machine makes unwritable. With Docker Engine inside WSL
+  instead of Docker Desktop, the "No kubectl" bubble says to install kubectl yourself.
+- Lab 5's free-space bubble reads "The root disk: 924 GB free", not "924 GB free on The root disk", and its
+  explanation says only Windows' virtual disk doesn't shrink by itself.
+- The `~/.bashrc` test's check that the WSL block doesn't read the key file could never fail; it now looks for the
+  line itself, and fails when that line comes back (checked by putting it back). It also checks the NVIDIA alias's
+  place. The WSL-gated test uses the app's WSL distro, or this machine's bash off Windows.
+- Round 39's correction said "two lines later"; it's three.
+
+Checks after the fixes: the content checks pass, with an explanation for every chip in Labs 5 and 9; the tests pass:
+InferenceLabs 238 (4 skipped without WSL), and the host tests with `TOKENPATH_WSL_TESTS=1`. In WSL, Lab 9's real
+tools step with stand-in `curl` and `grep` serving small stand-in programs: on native Linux all three are checked
+(`OK`) and installed; with `~/.local/bin` not writable it stops at `install`; with wrong checksums nothing is
+installed and the step stops at `kind version`; in WSL kubectl isn't downloaded and the step stops at its bubble. No
+temporary folder is left in any of the four.

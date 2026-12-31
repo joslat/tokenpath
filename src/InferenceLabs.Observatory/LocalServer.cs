@@ -49,7 +49,7 @@ public sealed record SetupStep(string Id, string Title, SetupState State, string
     public string? Action { get; init; }
     /// <summary>A command for you to run yourself (it changes your system, so the app doesn't), or null.</summary>
     public string? Fix { get; init; }
-    /// <summary>Where <see cref="Fix"/> runs: "a Windows terminal" or "an Ubuntu terminal".</summary>
+    /// <summary>Where <see cref="Fix"/> runs: "a Windows terminal", "an Ubuntu terminal" or null (any terminal).</summary>
     public string? FixWhere { get; init; }
 }
 

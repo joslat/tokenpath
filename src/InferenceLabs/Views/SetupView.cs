@@ -44,7 +44,8 @@ public sealed class SetupView : ScrollViewer
 
         _root.Children.Add(Ui.V(4,
             Ui.T("Setup", 28, Skin.Ink, FontWeight.SemiBold),
-            Ui.T("Everything Lab 1 needs, checked for real: in Windows, inside your Ubuntu, and online. Fix what's red, then start Lab 1. " +
+            Ui.T((ShellHost.Current.IsWsl ? "Everything Lab 1 needs, checked for real: in Windows, inside your Ubuntu, and online. "
+                                          : "Everything Lab 1 needs, checked for real: on this machine and online. ") + "Fix what's red, then start Lab 1. " +
                  "Key values never appear: the checks print only lengths, prefixes and HTTP status codes.", 15, Skin.Soft)));
 
         _root.Children.Add(Ui.Tour(Banner(r), "TourSetupHead"));
@@ -58,7 +59,8 @@ public sealed class SetupView : ScrollViewer
             var list = new StackPanel { Spacing = 0 };
             if (rows.Count == 0 && g == "Keys")
                 list.Children.Add(Row(new ReadyCheck("keys", g, "NVIDIA and Hugging Face keys", Level.Info, "not checked yet",
-                    "The checks look for them in Windows and in Ubuntu, by length and prefix only.")));
+                    ShellHost.Current.IsWsl ? "The checks look for them in Windows and in Ubuntu, by length and prefix only."
+                                            : "The checks look for them in the environment and in ~/.inferencelabs.env, by length and prefix only.")));
             else if (rows.Count == 0)
                 list.Children.Add(Row(new ReadyCheck("online", g, "Hugging Face, tokenizer and the NVIDIA endpoint", Level.Info, "not checked yet",
                     "Run all checks to test them. The NVIDIA check sends one tiny request (1 output token) with Lab 1's model.")));
@@ -71,7 +73,9 @@ public sealed class SetupView : ScrollViewer
             var sub = g switch
             {
                 "Python tools" => "Lab 1's first steps install these. Missing is expected before you do them.",
-                "Keys" => "Windows user variables reach the app's runs automatically. Your own terminals need WSLENV and a line in ~/.bashrc.",
+                "Keys" => ShellHost.Current.IsWsl
+                    ? "Windows user variables reach the app's runs automatically. Your own terminals need WSLENV and a line in ~/.bashrc."
+                    : "Keys in the environment you start Tokenpath from, or in ~/.inferencelabs.env, reach the app's runs. Your own terminals read ~/.bashrc.",
                 "Online services" => $"Last checked {Ago(r.OnlineAt)}.",
                 "For later labs" => "Not needed for Lab 1. Good to know before Lab 5.",
                 _ => "",

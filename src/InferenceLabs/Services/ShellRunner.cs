@@ -5,24 +5,25 @@ using System.Text;
 namespace InferenceLabs;
 
 /// <summary>
-/// Runs a bash script inside WSL and streams stdout/stderr as it arrives.
+/// Runs a bash script where the labs run (<see cref="ShellHost"/>: WSL on Windows, the machine's bash on Linux) and
+/// streams stdout/stderr as it arrives.
 ///
 /// The script goes in on stdin (no quoting problems, and secrets never appear on a command line).
 /// It runs under <c>setsid</c>, so it gets its own process group: Stop signals the whole group,
 /// which also stops everything AIPerf spawned (it is a set of Python services, not one process).
 /// </summary>
-public sealed class WslRunner
+public sealed class ShellRunner
 {
     const string Marker = "\u001eIL_PGID=";
-    static readonly UTF8Encoding Utf8NoBom = new(false);
 
-    readonly string _distro;
+    readonly ShellHost _host;
     Process? _p;
 
-    public WslRunner(string distro) => _distro = distro;
+    public ShellRunner() : this(ShellHost.Current) { }
+    public ShellRunner(ShellHost host) => _host = host;
 
     public int? Pgid { get; private set; }
-    /// <summary>Set only once wsl.exe has started, so a start that failed never reads as running.</summary>
+    /// <summary>Set only once the shell has started, so a start that failed never reads as running.</summary>
     public bool IsRunning { get { try { return _p is { HasExited: false }; } catch (InvalidOperationException) { return false; } } }
     public bool StopRequested { get; private set; }
 
@@ -31,13 +32,12 @@ public sealed class WslRunner
 
     public async Task<int> RunAsync(string script)
     {
-        var psi = NewPsi("--exec", "setsid", "-w", "bash", "-l", "-s");
-        var p = new Process { StartInfo = psi };
+        var p = new Process { StartInfo = _host.ScriptProcess(login: true, ownGroup: true) };
         try { p.Start(); }
         catch (System.ComponentModel.Win32Exception)
         {
             p.Dispose();
-            Output?.Invoke(NoWsl + "\n", true);
+            Output?.Invoke(_host.Unavailable + "\n", true);
             return -1;
         }
         _p = p;
@@ -48,26 +48,6 @@ public sealed class WslRunner
         await p.WaitForExitAsync();
         await Task.WhenAll(pumpOut, pumpErr);
         return p.ExitCode;
-    }
-
-    ProcessStartInfo NewPsi(params string[] args)
-    {
-        var psi = new ProcessStartInfo("wsl.exe")
-        {
-            UseShellExecute = false,
-            RedirectStandardInput = true,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true,
-            CreateNoWindow = true,
-            StandardOutputEncoding = Utf8NoBom,
-            StandardErrorEncoding = Utf8NoBom,
-            StandardInputEncoding = Utf8NoBom,
-        };
-        psi.ArgumentList.Add("-d");
-        psi.ArgumentList.Add(_distro);
-        foreach (var a in args) psi.ArgumentList.Add(a);
-        WindowsKeys.PassInto(psi);
-        return psi;
     }
 
     async Task Pump(StreamReader reader, bool isErr)
@@ -102,9 +82,6 @@ public sealed class WslRunner
         if (!markerSeen && pending.Length > 0) Output?.Invoke(pending.ToString().Replace("\0", ""), isErr);
     }
 
-    /// <summary>What the console and Setup say when Windows has no wsl.exe.</summary>
-    public const string NoWsl = "wsl.exe isn't available on this PC. Install WSL and Ubuntu 24.04 in a Windows terminal: wsl --install -d Ubuntu-24.04";
-
     /// <summary>Ctrl-C first (AIPerf shuts down cleanly on SIGINT), then TERM, then KILL.</summary>
     public async Task StopAsync()
     {
@@ -114,7 +91,7 @@ public sealed class WslRunner
         {
             foreach (var (sig, waitMs) in new[] { ("INT", 5000), ("TERM", 2500), ("KILL", 1500) })
             {
-                await Signal(_distro, $"kill -{sig} -- -{pg} 2>/dev/null || true", 8000).ConfigureAwait(false);
+                await Signal(_host, $"kill -{sig} -- -{pg} 2>/dev/null || true", 8000).ConfigureAwait(false);
                 if (await WaitExit(waitMs).ConfigureAwait(false)) return;
             }
         }
@@ -125,16 +102,16 @@ public sealed class WslRunner
     public void StopBlocking() => StopAllBlocking([this]);
 
     /// <summary>
-    /// For app shutdown: stops every runner given, with one wsl.exe per distro. TERM to each process group, up to 4 s
+    /// For app shutdown: stops every runner given, with one shell per host. TERM to each process group, up to 4 s
     /// for them to go, then KILL to what's left, so no server keeps the GPU or its port after the window closes.
     /// Synchronous and outside the gate: it runs on the UI thread as the window closes, where an await would never come back.
     /// Killing wsl.exe alone isn't enough: that ends the Windows side, while the Linux processes run on.
     /// </summary>
-    public static void StopAllBlocking(IEnumerable<WslRunner?> runners)
+    public static void StopAllBlocking(IEnumerable<ShellRunner?> runners)
     {
-        var live = runners.OfType<WslRunner>().Distinct().Where(r => r.IsRunning).ToList();
+        var live = runners.OfType<ShellRunner>().Distinct().Where(r => r.IsRunning).ToList();
         foreach (var r in live) r.StopRequested = true;
-        foreach (var byDistro in live.Where(r => r.Pgid != null).GroupBy(r => r._distro))
+        foreach (var byDistro in live.Where(r => r.Pgid != null).GroupBy(r => r._host))
         {
             var groups = string.Join(" ", byDistro.Select(r => r.Pgid!.Value).Distinct());
             var script = $"G='{groups}'; for g in $G; do kill -TERM -- -$g 2>/dev/null; done; "
@@ -142,7 +119,7 @@ public sealed class WslRunner
                 + "for g in $G; do kill -KILL -- -$g 2>/dev/null; done; exit 0";
             try
             {
-                using var p = new Process { StartInfo = KillPsi(byDistro.Key, script) };
+                using var p = new Process { StartInfo = byDistro.Key.OneLine(script) };
                 p.Start();
                 if (!p.WaitForExit(7000)) try { p.Kill(true); } catch { }
             }
@@ -152,20 +129,12 @@ public sealed class WslRunner
         foreach (var r in live) try { if (!r._p!.HasExited) r._p.Kill(entireProcessTree: true); } catch { }
     }
 
-    /// <summary>A wsl.exe that runs one short line of bash: no keys, no output kept.</summary>
-    static ProcessStartInfo KillPsi(string distro, string bash)
-    {
-        var psi = new ProcessStartInfo("wsl.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
-        foreach (var a in new[] { "-d", distro, "--exec", "bash", "-c", bash }) psi.ArgumentList.Add(a);
-        return psi;
-    }
-
     /// <summary>Send a signal now, not behind Setup's checks in the gate: Stop must not wait a minute and a half.</summary>
-    static async Task Signal(string distro, string bash, int timeoutMs)
+    static async Task Signal(ShellHost host, string bash, int timeoutMs)
     {
         try
         {
-            using var p = new Process { StartInfo = KillPsi(distro, bash) };
+            using var p = new Process { StartInfo = host.OneLine(bash) };
             p.Start();
             var exit = p.WaitForExitAsync();
             if (await Task.WhenAny(exit, Task.Delay(timeoutMs)).ConfigureAwait(false) != exit) try { p.Kill(true); } catch { }
@@ -194,22 +163,21 @@ public sealed class WslRunner
     /// Run a short script and collect its stdout. Nothing is shown anywhere. When WSL may have shut down (no answer
     /// in the last minute), the timeout gets a minute more: a cold start takes 20 s or more on some machines.
     /// </summary>
-    public static async Task<(int code, string stdout)> Capture(string distro, string script, int timeoutMs = 20000)
+    public static async Task<(int code, string stdout)> Capture(string script, int timeoutMs = 20000)
     {
+        var host = ShellHost.Current;
         // ConfigureAwait(false) throughout: a caller that blocks the UI thread on this must not stop the gate's release.
         await CaptureGate.WaitAsync().ConfigureAwait(false);
         try
         {
-            int allowed = timeoutMs + (DateTime.UtcNow - _lastAnswer > TimeSpan.FromMinutes(1) ? 60000 : 0);
+            int allowed = timeoutMs + (host.IsWsl && DateTime.UtcNow - _lastAnswer > TimeSpan.FromMinutes(1) ? 60000 : 0);
             var sw = Stopwatch.StartNew();
-            var r = new WslRunner(distro);
-            var psi = r.NewPsi("--exec", "bash", "-s");
-            using var p = new Process { StartInfo = psi };
+            using var p = new Process { StartInfo = host.ScriptProcess(login: false, ownGroup: false) };
             try { p.Start(); }
             catch (System.ComponentModel.Win32Exception)
             {
                 LastSeconds = sw.Elapsed.TotalSeconds;
-                LastFailure = NoWsl;
+                LastFailure = host.Unavailable;
                 return (-1, "");
             }
             var outTask = p.StandardOutput.ReadToEndAsync();
@@ -221,7 +189,7 @@ public sealed class WslRunner
             {
                 try { p.Kill(true); } catch { }
                 LastSeconds = sw.Elapsed.TotalSeconds;
-                LastFailure = $"WSL didn't answer within {allowed / 1000} s. If this repeats, run wsl --shutdown in a Windows terminal (it closes open Ubuntu windows), then try again.";
+                LastFailure = host.NoAnswer(allowed / 1000);
                 return (-1, "");
             }
             LastSeconds = sw.Elapsed.TotalSeconds;
@@ -229,7 +197,7 @@ public sealed class WslRunner
             var stderr = (await errTask.ConfigureAwait(false)).Replace("\0", "");
             // wsl.exe writes its own errors (no such distribution, say) to stdout, in UTF-16, so with NULs read as UTF-8.
             // A script's own output has none, and is never read as a WSL failure.
-            if (Explain(p.ExitCode != 0 && stdout.Contains('\0') ? stderr + "\n" + stdout.Replace("\0", "") : stderr) is { } why && (p.ExitCode != 0 || stdout.Length == 0))
+            if (host.Explain(p.ExitCode != 0 && stdout.Contains('\0') ? stderr + "\n" + stdout.Replace("\0", "") : stderr) is { } why && (p.ExitCode != 0 || stdout.Length == 0))
             {
                 LastFailure = why;
                 return (p.ExitCode == 0 ? -1 : p.ExitCode, stdout);
@@ -241,25 +209,15 @@ public sealed class WslRunner
         finally { CaptureGate.Release(); }
     }
 
-    /// <summary>A failure of WSL itself (not of the script), from wsl.exe's own message, in plain words.</summary>
-    public static string? Explain(string stderr)
-    {
-        if (stderr.Contains("E_UNEXPECTED", StringComparison.Ordinal) || stderr.Contains("Catastrophic failure", StringComparison.OrdinalIgnoreCase)
-            || stderr.Contains("0x80072746", StringComparison.Ordinal) || stderr.Contains("forcibly closed", StringComparison.OrdinalIgnoreCase))
-            return "WSL's service has failed (" + (Regex.Match(stderr, @"Wsl/[\w/]+").Value is { Length: > 0 } code ? code : "WSL error") + "). Run wsl --shutdown in a Windows terminal (it closes open Ubuntu windows), then try again.";
-        if (stderr.Contains("no distribution", StringComparison.OrdinalIgnoreCase) || stderr.Contains("WSL_E_DISTRO_NOT_FOUND", StringComparison.Ordinal))
-            return $"WSL has no distribution named {Paths.Distro}. Install Ubuntu 24.04 (wsl --install -d Ubuntu-24.04), or set INFERENCELABS_WSL_DISTRO to yours.";
-        if (Regex.Match(stderr, @"Wsl/[\w/]+|Error code: \S+") is { Success: true } m)
-            return $"WSL reported an error ({m.Value}). Run wsl --shutdown in a Windows terminal, then try again.";
-        return null;
-    }
+    /// <summary>A failure of the shell's host itself (not of the script), in plain words: WSL's own message on Windows.</summary>
+    public static string? Explain(string stderr) => ShellHost.Current.Explain(stderr);
 }
 
 /// <summary>
-/// Keys set as Windows environment variables (user or process scope). WSL doesn't inherit Windows
-/// variables, so each wsl.exe gets them under private names listed in WSLENV, and the preamble
-/// exports them under their real names. They win over ~/.inferencelabs.env. Values never appear on a
-/// command line, in the console or in a file.
+/// Keys from the environment the app was started from: on Windows, Windows environment variables (user or process
+/// scope). WSL doesn't inherit Windows variables, so each wsl.exe gets them under private names listed in WSLENV; on
+/// Linux the run inherits them under the same private names. The preamble exports them under their real names, so
+/// they win over ~/.inferencelabs.env on both. Values never appear on a command line, in the console or in a file.
 /// </summary>
 public static class WindowsKeys
 {
@@ -292,7 +250,8 @@ public static class WindowsKeys
 
     public static bool Has(string name) => Get(name) != null;
 
-    public static void PassInto(ProcessStartInfo psi)
+    /// <summary>Sets the keys under their private names (and, for WSL, lists them in WSLENV so they cross into it).</summary>
+    public static void PassInto(ProcessStartInfo psi, bool viaWslenv = true)
     {
         var shared = new List<string>();
         foreach (var n in Names)
@@ -301,7 +260,7 @@ public static class WindowsKeys
                 psi.Environment["IL_WIN_" + n] = v;
                 shared.Add($"IL_WIN_{n}/u");
             }
-        if (shared.Count == 0) return;
+        if (shared.Count == 0 || !viaWslenv) return;
         var existing = Environment.GetEnvironmentVariable("WSLENV");
         if (!string.IsNullOrEmpty(existing)) shared.Insert(0, existing);
         psi.Environment["WSLENV"] = string.Join(":", shared);

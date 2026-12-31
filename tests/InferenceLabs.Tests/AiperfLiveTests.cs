@@ -103,7 +103,7 @@ public class AiperfLiveTests
     {
         if (Environment.GetEnvironmentVariable("TOKENPATH_WSL_TESTS") != "1") Assert.Skip("set TOKENPATH_WSL_TESTS=1 to run AIPerf in WSL");
         var ct = TestContext.Current.CancellationToken;
-        var root = Paths.ToWsl(Paths.Root);
+        var root = Paths.ToShell(Paths.Root);
         int mockPort = AiperfDashboard.FreeWindowsPort(18731);
         var bench = $"aiperf profile --model mock-llm --url http://127.0.0.1:{mockPort} --endpoint-type chat --streaming --tokenizer builtin " +
                     "--isl 200 --osl 60 --extra-inputs ignore_eos:true --concurrency 2 --request-count 24 --no-gpu-telemetry --ui simple --artifact-dir \"$D\"";
@@ -113,7 +113,7 @@ public class AiperfLiveTests
             sleep 1
             {AiperfLive.Inject(bench, AiperfDashboard.FreeWindowsPort(AiperfLive.FirstPort))}
             """.Replace("\r\n", "\n");
-        var runner = new WslRunner(Paths.Distro);
+        var runner = new ShellRunner();
         int? port = null;
         var output = new System.Text.StringBuilder();
         runner.Output += (chunk, _) =>

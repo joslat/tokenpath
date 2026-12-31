@@ -31,7 +31,7 @@ public sealed class AiperfDashboardBar : Border
         _open.Name = "AiperfDashboardOpen";
         ToolTip.SetTip(_open, "Opens AIPerf's own web dashboard over this lab's runs, in your browser: charts that compare the runs " +
             "(each step is a point, each level of a sweep too) and, for one run, timelines of every request. " +
-            "It runs aiperf plot --dashboard in WSL; Stop ends it, and so does closing the app.");
+            $"It runs aiperf plot --dashboard{(ShellHost.Current.IsWsl ? " in WSL" : "")}; Stop ends it, and so does closing the app.");
         _stop = Ui.Btn("Stop", () => _ = _dash.StopAsync());
         _stop.Name = "AiperfDashboardStop";
         _what = Ui.Btn("What it runs", () => { _showCommand = !_showCommand; Update(); });
@@ -93,7 +93,7 @@ public sealed class AiperfDashboardBar : Border
         string Runs(int c) => c == 1 ? "1 run" : $"{c} runs";
         _status.Text = state switch
         {
-            DashboardState.Starting => $"Starting aiperf plot in WSL over {Runs(_dash.RunCount)} of this lab. It opens in your browser when it answers, usually in 10–20 seconds.",
+            DashboardState.Starting => $"Starting aiperf plot{(ShellHost.Current.IsWsl ? " in WSL" : "")} over {Runs(_dash.RunCount)} of this lab. It opens in your browser when it answers, usually in 10–20 seconds.",
             DashboardState.Running when _dash.IsStale(_runs()) => $"Running at {_dash.Url} over {Runs(_dash.RunCount)}, from before your latest run: Open starts it again over all {Runs(n)}.",
             DashboardState.Running => $"Running at {_dash.Url} over {Runs(_dash.RunCount)}. Compare runs on the first page; pick one run for its timelines.",
             DashboardState.Failed => "Couldn't start AIPerf's dashboard: " + _dash.Detail,
