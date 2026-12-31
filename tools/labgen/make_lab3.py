@@ -54,11 +54,11 @@ lab = {
         "skips its [[prefill]] and only computes the new tokens. Here you measure what that buys in [[TTFT]] and throughput, "
         "then see its limit: the cache only helps while the prefixes you reuse fit in it.\n\n"
         "This lab was first written for a rented GPU and Llama 3.1 8B with a 6,000-token prefix. Here it runs on your RTX 3070 "
-        "with Qwen3-0.6B and a 4,000-token prefix: same mechanism, numbers sized for 8 GB. It reuses Lab 2's vLLM install."
+        "with Qwen3-0.6B (the default model) and a 4,000-token prefix: same mechanism, numbers sized for 8 GB. It reuses Lab 2's vLLM install."
     ),
     "rateLimitRpm": 0,
     "params": [
-        {"id": "model", "label": "Model", "default": "Qwen/Qwen3-0.6B", "help": "Lab 2's small model: its 1.2 GB of weights leave most of your budget for KV cache, which this lab needs for long prompts."},
+        {"id": "model", "label": "Model", "default": "Qwen/Qwen3-0.6B", "help": "{{model.params}} parameters: {{model.weights_gb}} GB of weights, and {{model.kv_kib}} KiB of KV cache per token. What the weights leave of your budget goes to the KV cache, which this lab needs for long prompts. The default is Lab 2's small model, already in your cache."},
         {"id": "port", "label": "Server port", "default": "8000", "help": "Where vLLM listens inside WSL."},
         {"id": "headroom", "label": "Headroom for Windows (MiB)", "default": "1024",
          "help": "GPU memory left free when vLLM starts. Twice Lab 2's: in testing, long prompts with only 512 MiB to spare ran into stalls of 20–30 seconds when Windows needed GPU memory at the same moment."},
@@ -69,7 +69,7 @@ lab = {
         {"id": "users", "label": "Users at once", "default": "4", "help": "Concurrency: requests in flight at the same time."},
         {"id": "requests", "label": "Requests per run", "default": "40", "help": "Measured requests per run, after the warm-up."},
         {"id": "pool", "label": "Different prefixes (step 4)", "default": "16",
-         "help": "Step 4 picks each request's prefix at random from this many. Pick about twice what fits in the KV cache (step 2's start-up log gives its size), or every prefix stays cached and step 4 shows nothing. On an 8 GB card, 16 × 4,000 = 64,000 prefix tokens is enough; a bigger card's plan raises it."},
+         "help": "Step 4 picks each request's prefix at random from this many. Pick about twice what fits in the KV cache (step 2's start-up log gives its size), or every prefix stays cached and step 4 shows nothing. On an 8 GB card with the default model, 16 × 4,000 = 64,000 prefix tokens is enough; a bigger card's plan raises it."},
     ],
     "sections": [
         {
@@ -102,7 +102,7 @@ lab = {
                     "kind": "service",
                     "group": "gpu",
                     "readyPattern": "Application startup complete",
-                    "explain": "The same start-up as Lab 2, with room for long prompts. Predict how many {{prefix}}-token prefixes fit in the KV cache it reports: KV tokens ÷ {{prefix}}.",
+                    "explain": "The same start-up as Lab 2, with room for long prompts. Predict how many {{prefix}}-token prefixes fit in the KV cache it reports: KV tokens ÷ {{prefix}}. The {{model.name}} stores {{model.kv_kib}} KiB per token, so each prefix takes {{prefix}} × {{model.kv_kib}} KiB.",
                     "watch": "KV cache size, then 'Application startup complete'. While the next steps run, vLLM prints a summary line every 10 seconds with its prefix cache hit rate.",
                     "after": "Leave it running for steps 3 and 4.",
                     "command": serve(M, "{{max_len}}"),
@@ -180,7 +180,7 @@ lab = {
         },
     ],
     "predictions": [
-        {"id": "fit", "step": "serve-cache", "label": "Prefixes that fit in the KV cache", "metric": "log:kv_tokens/prefix", "unit": "",
+        {"id": "fit", "step": "serve-cache", "label": "Prefixes that fit in the KV cache", "metric": "log:kv_tokens/prefix@shared-cache", "unit": "",
          "hint": "KV tokens ÷ 4,000"},
         {"id": "hit_one", "step": "shared-cache", "label": "Prompt tokens from the cache (%)", "metric": "file:hits.txt:\\(([\\d.]+)%\\)", "unit": "%",
          "hint": "prefix ÷ (prefix + new) ≈ 4,000 ÷ 4,400"},
@@ -202,9 +202,11 @@ lab = {
         "hit1": {"step": "shared-cache", "metric": "file:hits.txt:\\(([\\d.]+)%\\)"},
         "hitN": {"step": "many", "metric": "file:hits.txt:\\(([\\d.]+)%\\)"},
         "kv": {"step": "serve-cache", "metric": "log:kv_tokens"},
-        "prefix": {"param": "prefix"},
-        "new": {"param": "new"},
+        "prefix": {"param": "prefix", "step": "shared-cache"},
+        "new": {"param": "new", "step": "shared-cache"},
         "pool": {"param": "pool", "step": "many"},
+        "users": {"param": "users", "step": "shared-cache"},
+        "osl": {"param": "osl", "step": "shared-cache"},
         "fit": {"op": "ratio", "a": "kv", "b": "prefix"},
     },
     "report": [
@@ -229,6 +231,30 @@ lab = {
          "bar": {"label": "TTFT p50 (ms): lower is better", "metric": "time_to_first_token.p50", "unit": "ms", "fmt": "#,0"}},
         {"type": "text", "title": "If a run shows seconds-long outliers",
          "text": "A TTFT p95 of many seconds while p50 is small means a few requests stalled. In testing that happened when Windows needed GPU memory while vLLM was running: the driver pauses the GPU to make room. Open the step's run on the Run tab: if the slow requests arrived together, rerun the step with more headroom and fewer apps open."},
+        {"type": "share", "title": "Share your card's result",
+         "sub": "The card and driver Setup read, the vLLM version, the model, the settings and the numbers above. No names, paths or keys.",
+         "share": {
+             "model": "model", "engineStep": "check", "server": "serve-cache",
+             # Each measurement against the server it's about: the cached numbers with the cache on, the rest off.
+             "served": {"shared-cache": "serve-cache", "many": "serve-cache", "shared-nocache": "serve-nocache"},
+             "settings": [
+                 {"key": "prefixTokens", "value": "prefix", "label": "Shared prefix", "unit": "tokens"},
+                 {"key": "newTokens", "value": "new", "label": "New tokens per request", "unit": "tokens"},
+                 {"key": "outputTokens", "value": "osl", "label": "Output tokens", "unit": "tokens"},
+                 {"key": "users", "value": "users", "label": "Users at once"},
+                 {"key": "prefixPool", "value": "pool", "label": "Different prefixes (step 4)"},
+             ],
+             "results": [
+                 {"key": "kvTokens", "value": "kv", "label": "KV cache", "unit": "tokens", "fmt": "#,0"},
+                 {"key": "prefixesFit", "value": "fit", "label": "Prefixes that fit", "fmt": "0.0", "column": False},
+                 {"key": "ttftCachedMs", "value": "ttft_c", "label": "TTFT p50, cache on", "unit": "ms", "fmt": "#,0", "column": False},
+                 {"key": "ttftUncachedMs", "value": "ttft_nc", "label": "TTFT p50, cache off", "unit": "ms", "fmt": "#,0", "column": False},
+                 {"key": "ttftSpeedup", "value": "speedup", "label": "TTFT speed-up", "fmt": "x0.0"},
+                 {"key": "hitRateOnePrefixPct", "value": "hit1", "label": "From the cache, one prefix", "fmt": "%0"},
+                 {"key": "hitRateManyPct", "value": "hitN", "label": "From the cache, many prefixes", "fmt": "%0"},
+                 {"key": "throughputGainPct", "value": "tput_gain", "label": "Throughput, cache versus none", "fmt": "+%0"},
+             ],
+             "summary": "With the cache on, first tokens came {=speedup:0.0}× faster; with {=pool:0} prefixes competing for room for about {=fit:0.0}, {=hitN:0}% of prompt tokens still came from the cache. Saved to community/results/lab3, it joins a table of prefix caching, card by card."}},
     ],
     "say": ("\"With one shared {=prefix:#,0}-token prefix, prefix caching cut median TTFT from {=ttft_nc:0} ms to {=ttft_c:0} ms on my {=gpu}, "
             "{=speedup:0.0}× faster, because only the {=new:0} new tokens were prefilled: {=hit1:0}% of prompt tokens came from the cache. "

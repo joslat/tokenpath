@@ -114,9 +114,9 @@ lab = {
     "rateLimitRpm": 0,
     "params": [
         {"id": "model", "label": "Model", "default": "Qwen/Qwen3-1.7B",
-         "help": "Lab 2's bigger model, already in your cache. Its thinking mode is switched off per request, so answers start with the JSON."},
+         "help": "{{model.params}} parameters, {{model.weights_gb}} GB of weights. The default is Lab 2's bigger model, already in your cache. Qwen3's thinking mode is switched off per request, so answers start with the JSON."},
         {"id": "model_small", "label": "Smaller model (optional step)", "default": "Qwen/Qwen3-0.6B",
-         "help": "Lab 2's smaller model, also in your cache: the optional last step repeats step 2 with it."},
+         "help": "{{model_small.params}} parameters, {{model_small.weights_gb}} GB of weights. The default is Lab 2's smaller model, also in your cache. The optional last step repeats step 2 with it."},
         {"id": "port", "label": "Server port", "default": "8000", "help": "Where vLLM listens inside WSL."},
         {"id": "headroom", "label": "Headroom for Windows (MiB)", "default": "512",
          "help": "GPU memory left free when vLLM starts, as in Lab 2: Windows draws your desktop on the same GPU."},
@@ -134,7 +134,7 @@ lab = {
                     "id": "check",
                     "title": "Check vLLM, its grammar engines and the model",
                     "kind": "setup",
-                    "explain": "Confirms Lab 2's vLLM install and the two grammar engines it brought, then makes sure Qwen3-1.7B, and Qwen3-0.6B for the optional last step, are in your cache (Lab 2 downloaded both).",
+                    "explain": "Confirms Lab 2's vLLM install and the two grammar engines it brought, then makes sure {{model}}, and {{model_small}} for the optional last step, are in your cache (Lab 2 downloaded the defaults).",
                     "watch": "The vLLM version, the engines' versions, then the model's folder.",
                     "command": (CHECK_VLLM
                                 + "~/.venvs/vllm/bin/python -c \"import importlib.metadata as m; print('xgrammar', m.version('xgrammar'), '· llguidance', m.version('llguidance'), '· outlines_core', m.version('outlines_core'))\"\n"
@@ -190,8 +190,9 @@ lab = {
                     "The fresh-schema TTFT line above all, then the ITL change at eight users.",
                     optional=True),
                 struct_step(
-                    "small", "A smaller, faster model: Qwen3-0.6B with xgrammar", "xgrammar",
-                    "Step 2 again with Lab 2's smaller model. Its decode step is about 2.5 times shorter, but the grammar's "
+                    "small", "A smaller, faster model with xgrammar", "xgrammar",
+                    "Step 2 again with the {{model_small.name}} model: {{model_small.weights_gb}} GB of weights against the {{model.name}}'s {{model.weights_gb}}. "
+                    "With the defaults its decode step is about 2.5 times shorter, but the grammar's "
                     "CPU work per token stays the same: predict what happens to the ITL change.",
                     "The ITL change line, against step 2's, then the fields right.",
                     optional=True, model="{{model_small}}"),
@@ -200,15 +201,15 @@ lab = {
     ],
     "predictions": [
         {"id": "json_free", "step": "xgr", "label": "Free answers that parse as JSON (of 20)", "metric": "file:structured.txt:result free c1: json (\\d+)/", "unit": "",
-         "hint": "A 1.7B model, a clear instruction, temperature 0"},
+         "hint": "A model of {{model.params}} parameters, a clear instruction, temperature 0"},
         {"id": "itl_change", "step": "xgr", "label": "ITL change with the schema, one user (%)", "metric": "file:structured.txt:result change: itl1 ([-+][\\d.]+)%", "unit": "%",
-         "hint": "A CPU mask per step against a GPU step of about 9 ms"},
+         "hint": "A CPU mask per step against the GPU step (about 9 ms for the default model on an RTX 3070)"},
         {"id": "compile_ms", "step": "xgr", "label": "What a new schema adds to TTFT (ms)", "metric": "file:structured.txt:result change: .*compile ([-+][\\d.]+) ms", "unit": "ms",
          "hint": "Compiling a small schema, once"},
         {"id": "hot_free", "step": "xgr", "label": "Sampled free answers that match the schema (of 20)", "metric": "file:structured.txt:result free hot c1: .*schema (\\d+)/", "unit": "",
          "hint": "Temperature 1, no top-k or top-p: every token in the vocabulary can be picked"},
         {"id": "first_ms", "step": "xgr", "label": "The first structured request after start-up (ms)", "metric": "file:structured.txt:result change: .*first ([\\d.]+) ms", "unit": "ms",
-         "hint": "The engine prepares itself for a 151,000-token vocabulary, once"},
+         "hint": "The engine prepares itself for the model's vocabulary (about 151,000 tokens for Qwen3), once"},
     ],
     "values": {
         "jf": {"step": "xgr", "metric": "file:structured.txt:result free c1: json (\\d+)/"},
@@ -247,8 +248,8 @@ lab = {
          ]},
         {"type": "compare", "title": "What the grammar cost",
          "sub": "Per token: ITL with the cached schema against the free answers. Per schema: a new schema's TTFT against the cached one's. Once per server: the first structured request's TTFT.",
-         "rows": [keyed("xgr", "xgrammar, 1.7B", "change"), keyed("guid", "llguidance, 1.7B", "change"),
-                  keyed("outlines", "Outlines, 1.7B", "change"), keyed("small", "xgrammar, 0.6B", "change")],
+         "rows": [keyed("xgr", "xgrammar, {{model.name}}", "change"), keyed("guid", "llguidance, {{model.name}}", "change"),
+                  keyed("outlines", "Outlines, {{model.name}}", "change"), keyed("small", "xgrammar, {{model_small.name}}", "change")],
          "cols": [
              {"label": "ITL, 1 user", "metric": "file:structured.txt:result {key}: itl1 ([-+][\\d.]+)%", "fmt": "+%0.0"},
              {"label": "ITL, {{users}} users", "metric": "file:structured.txt:result {key}: .*itl\\d+ ([-+][\\d.]+)%, compile", "fmt": "+%0.0"},
@@ -274,7 +275,7 @@ lab = {
         {"type": "text", "title": "Valid isn't right",
          "text": "A grammar guarantees the shape of an answer that finishes: every field present, every enum value allowed, every number a number. It doesn't make the values true. Count the fields right with and without the schema: the facts come from the model either way. And an answer cut off by max_tokens is cut off mid-object, grammar or not."},
     ],
-    "say": ("\"On my {=gpu}, Qwen3-1.7B already wrote valid JSON greedily: {=sf:0} of 20 free answers matched the schema. "
+    "say": ("\"On my {=gpu}, {{model}} already wrote valid JSON greedily: {=sf:0} of 20 free answers matched the schema. "
             "Sampled at temperature 1, {=fh:0} of 20 did; with response_format json_schema, {=sh:0} of 20, because the grammar "
             "masks every token that would break it before sampling. It cost {=itl1:+0.0}% ITL at one user and {=itl8:+0.0}% at "
             "{{users}}, and a new schema {=cx:+0} ms of TTFT with xgrammar ({=cg:+0} ms with llguidance). The first structured "

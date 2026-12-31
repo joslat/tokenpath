@@ -28,6 +28,10 @@ public sealed partial class ReportView : ScrollViewer
 
     /// <summary>Numbers the report's sections in order: "3 · Title".</summary>
     string H(string title) => $"{++_sec} · {title}";
+
+    /// <summary>While a server is pinned (a lab that shares a result): it's read at the start that answered the measurements.</summary>
+    string ServerNote => _ctx.Pinned is { } p && _noteServer is { } s && p.ContainsKey(s)
+        ? " (for a server the measurements ran against: the start that answered them, even if it was started again since)" : "";
     static string MdH(string numbered) => numbered.Replace(" · ", ". ");
 
     public ReportView(LabContext ctx)
@@ -73,6 +77,13 @@ public sealed partial class ReportView : ScrollViewer
 
     void RefreshCore()
     {
+        PinAnsweringStarts();
+        try { BuildReport(); }
+        finally { Unpin(); }
+    }
+
+    void BuildReport()
+    {
         // Keep the lead in place: detaching it would take the focus from an answer you're typing.
         for (int i = _root.Children.Count - 1; i >= 0; i--)
             if (!ReferenceEquals(_root.Children[i], Lead)) _root.Children.RemoveAt(i);
@@ -80,7 +91,7 @@ public sealed partial class ReportView : ScrollViewer
         _sec = 0;
         var lab = _ctx.Lab;
         _md.AppendLine($"# Lab {lab.Number} report: {lab.Title}").AppendLine();
-        _md.AppendLine($"Generated {DateTime.Now:d MMM yyyy HH:mm} from the latest successful run of each step.").AppendLine();
+        _md.AppendLine($"Generated {DateTime.Now:d MMM yyyy HH:mm} from the latest successful run of each step{ServerNote}.").AppendLine();
 
         // Latest successful result per step; runs with failed requests stay out of fits.
         var res = new Dictionary<string, Pt>();
@@ -107,7 +118,7 @@ public sealed partial class ReportView : ScrollViewer
         head.Children.Add(tools);
         var intro = Ui.V(4,
             Ui.T("Your lab report", 26, Skin.Ink, FontWeight.SemiBold),
-            Ui.T("Built from the latest successful run of each step. Runs with failed requests are shown but left out of the fits.", 14, Skin.Soft));
+            Ui.T($"Built from the latest successful run of each step{ServerNote}. Runs with failed requests are shown but left out of the fits.", 14, Skin.Soft));
         // AIPerf's own web dashboard over the same runs, for labs that benchmark with it.
         if (lab.AllSteps.Any(s => s.Aiperf))
             intro.Children.Add(Ui.Tour(new AiperfDashboardBar(lab.Id, () => AiperfDashboard.RunsFor(_ctx.Lab, _ctx.Notebook)), "TourAiperfDashboard"));

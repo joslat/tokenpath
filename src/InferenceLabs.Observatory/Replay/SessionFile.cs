@@ -262,6 +262,11 @@ public static class SessionJson
                 w.WriteNumber("agent", te.Agent);
                 w.WriteString("result", te.Result);
                 break;
+            case RouteEvent ro:
+                w.WriteString("e", "route");
+                w.WriteNumber("id", ro.Id);
+                w.WriteNumber("replica", ro.Replica);
+                break;
             case AgentEndEvent ae:
                 w.WriteString("e", "agent_done");
                 w.WriteNumber("agent", ae.Agent);
@@ -290,6 +295,9 @@ public static class SessionJson
         w.WriteString("message", Scrub.Text(s.Message));
         if (s.MetricsPath is null) w.WriteNull("metrics_path"); else w.WriteString("metrics_path", s.MetricsPath);
         w.WriteString("metrics_status", Scrub.Text(s.MetricsStatus));
+        // One replica is the default, and what every session recorded before replicas existed means.
+        if (s.Replicas > 1) w.WriteNumber("replicas", s.Replicas);
+        if (s.Routing is { } routing) w.WriteString("routing", routing);
     }
 
     // An AIPerf reading: stats as [avg, p50, sum, count], with nulls where AIPerf had none.
@@ -392,6 +400,25 @@ public static class SessionJson
         w.WriteStartArray("found");
         foreach (var f in m.Found.Order(StringComparer.Ordinal)) w.WriteStringValue(f);
         w.WriteEndArray();
+        // Only with two engines or more (sessions recorded before had none: they read back as one engine).
+        if (m.Engines is { Count: > 0 } engines)
+        {
+            w.WriteStartArray("engines");
+            foreach (var e in engines)
+            {
+                w.WriteStartObject();
+                w.WriteString("engine", e.Engine);
+                Opt(w, "running", e.Running);
+                Opt(w, "waiting", e.Waiting);
+                Opt(w, "kv", e.KvUsage);
+                Opt(w, "pq", e.PrefixQueries);
+                Opt(w, "ph", e.PrefixHits);
+                Opt(w, "pre", e.Preemptions);
+                if (e.NumGpuBlocks is int eb) w.WriteNumber("blocks", eb);
+                w.WriteEndObject();
+            }
+            w.WriteEndArray();
+        }
         w.WriteEndObject();
     }
 
@@ -490,6 +517,7 @@ public static class SessionJson
                     : null,
                 Str(r, "text") ?? ""),
             "fail" => new CallFailEvent(t, ReqLong(r, "id"), Str(r, "error") ?? "", r.TryGetProperty("cancelled", out var cn) && cn.ValueKind == JsonValueKind.True),
+            "route" => new RouteEvent(t, ReqLong(r, "id"), Math.Clamp(ReqInt(r, "replica"), 0, ServerInfo.MaxReplicas - 1)),
             "tool" => new ToolStartEvent(t, ReqInt(r, "agent")),
             "tool_done" => new ToolEndEvent(t, ReqInt(r, "agent"), Str(r, "result") ?? ""),
             "agent_done" => new AgentEndEvent(t, ReqInt(r, "agent"),
@@ -515,6 +543,8 @@ public static class SessionJson
         Message = Str(r, "message") ?? "",
         MetricsPath = Str(r, "metrics_path"),
         MetricsStatus = Str(r, "metrics_status") ?? "",
+        Replicas = Num(r, "replicas") is double n ? Math.Clamp((int)n, 1, ServerInfo.MaxReplicas) : 1,
+        Routing = Str(r, "routing"),
     };
 
     static GpuSample ReadGpu(JsonElement g) => new(
@@ -549,7 +579,30 @@ public static class SessionJson
             NumGpuBlocks = Num(m, "blocks") is double b ? (int)b : null,
             BlockSize = Num(m, "block_size") is double bs ? (int)bs : null,
             Found = found,
+            Engines = ReadEngines(m),
         };
+    }
+
+    static List<EngineMetrics>? ReadEngines(JsonElement m)
+    {
+        if (!m.TryGetProperty("engines", out var list) || list.ValueKind != JsonValueKind.Array) return null;
+        var engines = new List<EngineMetrics>();
+        foreach (var e in list.EnumerateArray())
+        {
+            if (e.ValueKind != JsonValueKind.Object) throw new FormatException("an engine's metrics are not an object");
+            engines.Add(new EngineMetrics
+            {
+                Engine = Str(e, "engine") ?? engines.Count.ToString(Inv),
+                Running = Num(e, "running"),
+                Waiting = Num(e, "waiting"),
+                KvUsage = Num(e, "kv"),
+                PrefixQueries = Num(e, "pq"),
+                PrefixHits = Num(e, "ph"),
+                Preemptions = Num(e, "pre"),
+                NumGpuBlocks = Num(e, "blocks") is double b ? (int)b : null,
+            });
+        }
+        return engines.Count >= 2 ? engines : null;
     }
 
     static Histogram? ReadHist(JsonElement m, string name)

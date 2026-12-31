@@ -770,3 +770,184 @@ and the lows of rounds 26 to 28.
 Checks after the fixes: the content checks pass, the generators reproduce every lab, chipcheck and guidecheck are clean,
 the scrub tests pass (11), and the tests pass: InferenceSizer 73, InferenceLabs 212 (3 skipped without WSL), Observatory
 233 (2 skipped without a live server).
+
+## Round 30: labs that follow the model, shared lab results, the router, releases
+
+Two fresh reviewers read the four new pieces: one Observe's two replicas behind a router, the other everything else
+(Labs 3, 5, 10 and 11 following the model, Labs 3 and 5's shared results, the release zip and workflow). Two highs and
+three mediums, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R30-1 | high | Lab 5 refused to share as soon as station 1 had run, the normal order: every measured step was checked against a server, and station 1's GPU reading comes before any. | A share block's `served` names the server each measured step must have run against; only those are checked. Lab 5 maps the sweep to vLLM. A test runs station 1 first and now gets the floor in the result. |
+| R30-2 | high | With two replicas, the batching card and Assist's decode line said one step serves all the sequences; each replica steps on its own GPU. | The batching card shows with one replica only. Assist has two-replica lines: each replica's running count, its own step, and the longer queue's reason for waiting. Queue, batch and KV cards frame the whole engine with two replicas. |
+| R30-3 | medium | The four older scenarios ran on two replicas when the page had two, and their texts then described what didn't happen. | A scenario that names no replicas runs one engine; the page's choice comes back after it. |
+| R30-4 | medium | The docs quoted hit rates from a deterministic test harness (60 ms tool pause, fixed order, splits counted over three runs), not the app. | Measured in the app, five runs each: round-robin 62–67% prefix hits with 8 to 10 agents split per run, KV-aware 81–88% with 0 to 2. The docs quote these. |
+| R30-5 | medium | The engine message said "run the Ready check (step 1)", a step neither lab has. | It names the lab's own check step by number and title. Tested. |
+
+Lows fixed as well: Lab 3's cached numbers must come from the server with the cache on (a step re-run after the
+cache-off server is refused, tested); Lab 3's prefix and new-token settings and Lab 5's goodput targets are read as
+they were at the run; a second model's result the same day gets its own file (the model is in the name); the community
+table rounds halves away from zero like the app and rejects impossible dates; Lab 10 and 11 texts that were true only
+for the default model say so; the zip ships docs/ and CONTRIBUTING.md so the README's links work, copies only files git
+tracks, and checks every README link; a suffixed tag makes a pre-release and a hand-started run never releases; the
+README and setup guide mention SmartScreen; in an unzipped release the save message points at a pull request on GitHub;
+CONTRIBUTING says a new shared lab needs its markers in community/README.md; the GPU memory bar fills from its own
+replica's cache; the hover names a router only for the simulator's replicas; the prefix-off routing test now routes;
+a fixture no longer depends on the machine's culture.
+
+Left as low: KV-aware routing reads each replica's block table at once (Dynamo learns it from KV events); its load
+guard isn't Dynamo's cost function; one frame can read the metrics twice; the router cards show again each round of
+a scenario; an older app plays a two-replica file as one engine without saying so; an unknown routing name shows as
+round-robin; branch wires graze the "replica N" headers; Lab 10 and 11's report texts name today's model, not the one
+the runs used; Lab 5's floor uses the card picked by hand; a personal Hugging Face namespace is a valid model id.
+
+Checks after the fixes: the content checks pass, the generators reproduce every lab, chipcheck and guidecheck are
+clean, the community table check passes, the zip builds (79 MB) with every lab tool and README link inside, and the
+tests pass: InferenceLabs 224 (3 skipped without WSL), Observatory 262 (2 skipped without python or a live server).
+
+## Round 31: the round 30 fixes
+
+One fresh reviewer checked round 30's fixes. No high; two mediums, both fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R31-1 | medium | Lab 5's knee read today's TTFT target while the target itself was now read at the sweep: change the target after the sweep and the report paired the sweep's 300 ms with a knee found at 500. | A sweep's limit and a log value's divisor are read as they were at the step's run. A test changes the target after the sweep: the knee and the target stay the sweep's. |
+| R31-2 | medium | The server check looked only at which server step was ready last: start the server again with another model after the measurement, and the result named the new model and its KV cache beside the old numbers. | The server's latest run must be the one that answered; otherwise the report asks for the measurement again. Tested. |
+
+Lows fixed as well: the two new narration values are registered (a test now keeps the documented names and the
+registry equal, which also found `weights_gb` undocumented); Assist says "all N sequences on replica X" when the
+other is idle, and its two-replica lines and the batching card's one-replica gate are tested; Lab 10's hint no
+longer reads "The 1.7B (1.7B parameters)"; Lab 11 says a long context adds about the same milliseconds to the
+smaller model's step, a bigger share of a shorter one; the packager explains when it isn't in a git clone and warns
+when tracked files have uncommitted changes; the content checks verify every share block's step names; the table
+script doesn't crash on a huge number; the KV-aware texts say "nearly every agent" stays on one replica.
+
+Left as low: the app rounds a value to 3 decimals before saving (to even), so at a boundary the table can differ by
+one in the last digit; and the lows of round 30.
+
+Checks after the fixes: the content checks pass (including the new share-block check), the generators reproduce
+every lab, chipcheck and guidecheck are clean, and the tests pass: InferenceLabs 225 (3 skipped without WSL),
+Observatory 263 (2 skipped without python or a live server).
+
+## Round 32: the round 31 fixes
+
+One fresh reviewer checked round 31's fixes. No high; two mediums, both fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R32-1 | medium | A result could still mix runs: do Lab 3 with one model, switch models and run steps 2 to 4 again, and step 6 from the first model was shared under the second; Lab 5's floor could come from another model than the sweep. Settings had the same gap. | Every step a result reads, and every server it maps, must have run with the result's model and each shared setting its command uses; otherwise the report names the steps to run again ("steps 5 and 6 ran with the model …"). Tested for a model and for one setting. |
+| R32-2 | medium | Round 31 read the knee's target at the sweep, but Lab 2's "ITL alone allows" tile, Lab 5's chart target line and the energy section's level still read today's targets, so a changed target made them disagree. | All of them read the targets as the sweep ran with them. |
+
+Lows fixed as well: Lab 3's fit prediction reads its prefix at step 3's run, as the report does (a log measure's
+divisor can name its step); a run is recorded with the parameters it started with, not those at its end (a box edited
+during a long sweep no longer changes its record); the restart message lists every step to run again at once and
+applies only to the server whose model and KV cache are read; the community table rejects a number past a double's
+range instead of crashing; the packager checks src/ for uncommitted changes too (the app is built from them) and
+shows git's own error; the narration file's floor_ms text matches the registry.
+
+Left as low: the lows of rounds 30 and 31.
+
+Checks after the fixes: the content checks pass, the generators reproduce every lab, chipcheck and guidecheck are
+clean, and the tests pass: InferenceLabs 226 (3 skipped without WSL), Observatory 263 (2 skipped without python or a
+live server).
+
+## Round 33: the round 32 fixes
+
+One fresh reviewer checked round 32's fixes. No high; one medium, fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R33-1 | medium | Pressing Observe's **Start vLLM** after Lab 5 runs Lab 5's own vLLM step, which blocked the shared result ("was started again after step 15 ran … run it again"), and "it" read as the server, so restarting it again didn't help. | A restart with the same values for every parameter the server's command uses was accepted; one with other settings named the steps to run. Round 34 replaced this: a later start's KV cache isn't the same (each start sizes it from the memory free then), so the result now reads the start that answered. |
+
+Lows fixed as well: the mixed-runs message says where each expected value comes from ("not 4 (as step 3 ran)"); it reads a step's edited command, not the lab's original; a hosted run's recorded model
+comes from the parameters it started with; the community table rejects an out-of-range number anywhere in a result
+file (round 32 covered only the lab fields); the packager's note says untracked files outside src/ stay out of the zip.
+
+Left as low: Lab 3's fit prediction on the Run tab refreshes when step 2 runs, not when step 3 runs again (the report
+is right); the vLLM version is read from the check step's latest run, not tied to the server's; and the lows of rounds
+30 and 31.
+
+Checks after the fixes: the content checks pass, the community table check passes, and the tests pass: InferenceLabs
+226 (3 skipped without WSL); Observe's code didn't change.
+
+## Round 34: the round 33 fixes
+
+One fresh reviewer checked round 33's fixes. No high; one medium, fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R34-1 | medium | Round 33 accepted a server restarted with the same settings, but the result read the KV cache from that restart, and Labs 3 and 5 size it from the memory free at each start: a start that never answered the measurements gave the shared KV cache and Lab 3's prefixes that fit. | A shared result reads the server's model and its log from the start that answered the measurements (pinned while the result is built), so later starts, with any settings, change nothing in it; round 33's restart rule is gone. Steps answered by two different starts are named to run again after one. Tested: later starts with other KV sizes and another model leave the result on the answering start's 20,000 tokens. |
+
+Lows fixed as well: round 33's log entry no longer says a restart's KV cache is the same; the mixed-runs message names
+the first step's reason and then the others by number ("step 5 … ; step 6 differs in it or another setting: run steps
+5 and 6 again"); the table script reports a JSON integer of more than 4,300 digits instead of a traceback, and calls
+NaN and infinity "not a finite number".
+
+Left as low: the lows of rounds 30 to 33. (Round 34 left the report's tiles and sentences on the latest server start;
+round 35 fixed those, and round 36 the predictions table.)
+
+Checks after the fixes: the content checks pass, the community table check passes, and the tests pass: InferenceLabs
+227 (3 skipped without WSL); Observe's code didn't change.
+
+## Round 35: the round 34 fixes
+
+One fresh reviewer checked round 34's fixes. No high; one medium (borderline), fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R35-1 | medium | Lab 3's summary above the shared JSON and its "say it" paragraph were filled after the pin was released, so after a later start of step 2 they quoted that start's "about 5.3 prefixes fit" beside the JSON's 5.0. | The answering starts are pinned while the lab's sections are built, so the tiles, the sentences and the JSON read the same start (the predictions table, built after them, still didn't: round 36). Every server a share block maps is pinned to the start that answered its steps, not only the one that names the model. Tested for Lab 3's summary; the Lab 5 assertion added then checked only the JSON, which round 34 already covered. |
+
+Lows fixed as well: "(as step 2 ran for steps 3 and 4)" names the steps a pinned server's value comes from; the
+different-starts message no longer blames free memory alone (each start has its own model, settings and KV cache);
+restarting Lab 3's cache-off server with another model after step 6 no longer refuses a valid result; comments that
+said "latest run" mention the pin; the table script catches deeply nested JSON while reading it (a file nested 1,000
+to 3,000 levels deep still crashed its number walk until round 36), and its number test says it rejects NaN and
+infinity; a test checks nothing stays pinned after a build.
+
+Left as low: the lows of rounds 30 to 33.
+
+Checks after the fixes: the content checks pass, and the tests pass: InferenceLabs 227 (3 skipped without WSL);
+Observe's code didn't change.
+
+## Round 36: the round 35 fixes
+
+One fresh reviewer checked round 35's fixes. No high; one medium (borderline), fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R36-1 | medium | The predictions table is built after the lab's sections, once the pin was released, so after a later server start it showed that start's KV cache: Lab 5's "KV cache (tokens)" row said 30,000 beside the tile's and the JSON's 24,928, and Lab 3's fit row 4.75 beside 5.0, under a header saying the report reads the answering start. | The pin now covers the whole report build, the predictions table included. Tested: after a later vLLM start, Lab 5's report shows 24,928 and nowhere 30,000, and Lab 3's shows neither 4.8 nor 4.75; with the pinning turned off (it also finds steps answered by different starts), four result tests fail. |
+
+Lows fixed as well: the header's note is shown only while a server is pinned, and reads "for a server the measurements
+ran against: the start that answered them, even if it was started again since"; "(as step 2 ran for …)" names only
+the steps that start answered; the table script walks a result without recursion, so a deeply nested file is reported
+instead of crashing; round 35's entry no longer overstates what it fixed and tested.
+
+Left as low: the lows of rounds 30 to 33.
+
+Checks after the fixes: the content checks pass, the community table check passes, and the tests pass: InferenceLabs
+227 (3 skipped without WSL); Observe's code didn't change.
+
+## Round 37: the server pin, end to end
+
+One fresh reviewer read the whole feature (rounds 34 to 36) end to end instead of only the last fix: every place
+Labs 3 and 5's report reads a server, report.md, the predictions table, the header, the explain-it-back panel,
+re-entrant refreshes, exceptions and early returns, and labs without a share block. **No high or medium issue.** Lows
+fixed:
+
+- A mixed-runs message whose advice would repeat itself, because the box had moved on from the value the measurements
+  used, now says to set it back: "set "Users at once" back to 4 and run it again". Tested.
+- The header's note appears only while the share block's own server is pinned, not when only another one is.
+- The table script calls a too-deeply nested file "nested too deeply to read" rather than "not valid JSON", and a
+  redundant NaN test is gone.
+- Lab 3's test also checks the KV tile shows no 19,000; comments and an unused return value tidied; an empty step list
+  can't throw.
+- Round 35's and 36's log entries corrected where they overstated.
+
+Left as low: the Run tab's prediction cards read a server's latest start while the report reads the answering one,
+so after a later start they can differ (the report's header says which it uses); a measured run is attributed to the
+last server started before it, as there are no stop times; steps answered by two starts of one server are refused
+even when only one of them depends on the KV cache; the lows of rounds 30 to 33.
+
+Checks after the fixes: the content checks pass, the guide check passes, the community table check passes, and the
+tests pass: InferenceLabs 227 (3 skipped without WSL); Observe's code didn't change since round 32 (263 passed).

@@ -73,6 +73,10 @@ cd tokenpath
 
 `start-labs.cmd` builds the app (about a minute the first time, seconds afterwards) and opens it. `start-labs calculator`, `start-labs observe` or `start-labs lab5` open a page directly. If it says the app is already open, use that window, or close it so the script can rebuild.
 
+No .NET SDK? Each [release](https://github.com/joslat/tokenpath/releases) has a ready-to-run zip for Windows instead:
+unzip it and double-click `Tokenpath.cmd`. The app isn't code-signed, so Windows SmartScreen may warn the first
+time (**More info → Run anyway**). Everything below is the same.
+
 ## 7. First run: Start here, Setup, then Lab 1
 
 1. The app opens on **Start here**: what you'll learn, the route in four stages, and the lab to do next. It opens on **Setup** instead while something blocks Lab 1.

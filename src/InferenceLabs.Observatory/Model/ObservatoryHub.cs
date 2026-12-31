@@ -33,6 +33,16 @@ public sealed record ServerInfo
     public string MetricsStatus { get; init; } = "not polled yet";
     /// <summary>In a replay: the mode the session was recorded in (Live or Simulated). Null otherwise.</summary>
     public ObservatoryMode? RecordedMode { get; init; }
+    /// <summary>
+    /// Engine replicas behind a router: 1, or 2 when the simulator models Lab 7's router in front of two engines.
+    /// The page draws one engine per replica.
+    /// </summary>
+    public int Replicas { get; init; } = 1;
+    /// <summary>With two replicas, the router's policy: "round-robin" or "kv-aware". Null with one.</summary>
+    public string? Routing { get; init; }
+
+    /// <summary>The most replicas the page draws.</summary>
+    public const int MaxReplicas = 2;
 
     public bool IsReplay => Mode == ObservatoryMode.Replay;
 
@@ -830,6 +840,33 @@ public sealed class ObservatoryHub
         Interlocked.Decrement(ref _inFlight);
         Events.Enqueue(new VisualEvent(VisualEventKind.RequestFailed, agent, requestId, step, 0, 0, 0, now));
         _recorder?.Record(new CallFailEvent(now, requestId, error, cancelled));
+    }
+
+    /// <summary>
+    /// With two replicas, the router sent a call to <paramref name="replica"/> (0-based). The scene draws the request
+    /// on to that replica's engine; the lane remembers where its calls went.
+    /// </summary>
+    public void RequestRouted(long requestId, int replica) => RequestRouted(requestId, replica, Now);
+
+    internal void RequestRouted(long requestId, int replica, double now)
+    {
+        if (Blocked) return;
+        replica = Math.Clamp(replica, 0, ServerInfo.MaxReplicas - 1);
+        int agent;
+        AgentStep step;
+        lock (Sync)
+        {
+            if (!_requests.TryGetValue(requestId, out var r)) return;
+            agent = r.Agent; step = r.Step;
+            if (Lane(agent) is { } l)
+            {
+                l.Replica = replica;
+                l.ReplicasUsed |= 1 << replica;
+                l.Version++;
+            }
+        }
+        Events.Enqueue(new VisualEvent(VisualEventKind.Routed, agent, requestId, step, replica, 0, 0, now));
+        _recorder?.Record(new RouteEvent(now, requestId, replica));
     }
 
     public void ToolStarted(int agent) => ToolStarted(agent, Now);

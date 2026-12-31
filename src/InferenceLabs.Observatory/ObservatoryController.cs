@@ -154,6 +154,24 @@ public sealed class ObservatoryController : IDisposable
     /// <summary>The card's spec, before any scenario changes it.</summary>
     public SimSpec SimulatedSpec => _simCard?.Spec ?? Options.Simulation;
 
+    int _replicas = 1;
+    SimRouting _routing = SimRouting.RoundRobin;
+
+    /// <summary>Engine replicas the next Simulated start models behind a router (1 or 2), unless a scenario sets them.</summary>
+    public int SimulatedReplicas => _replicas;
+    /// <summary>The router's policy with two replicas, unless a scenario sets it.</summary>
+    public SimRouting SimulatedRouting => _routing;
+
+    /// <summary>
+    /// One replica, or two behind a router with <paramref name="routing"/> (Lab 7's comparison): the next Simulated start
+    /// models it. Connect in Simulated mode to start it.
+    /// </summary>
+    public void SelectSimulatedReplicas(int replicas, SimRouting routing)
+    {
+        _replicas = Math.Clamp(replicas, 1, SimulatedBackend.MaxReplicas);
+        _routing = routing;
+    }
+
     ObserveScenario? _scenario;
     /// <summary>The scenario Simulated mode runs now, or null. Any other Connect ends it.</summary>
     public ObserveScenario? ActiveScenario => _scenario;
@@ -227,8 +245,16 @@ public sealed class ObservatoryController : IDisposable
         int before = sim.ExternalUsers;
         if (scenario.OtherClient > 0) sim.SetExternalLoad(scenario.OtherClient);
         if (scenario.BurstRequests > 0) sim.SubmitExternalBurst(scenario.BurstRequests);
-        var run = RunAgentsAsync(scenario.Agents);
-        try { await run.ConfigureAwait(false); }
+        try
+        {
+            // Each round is a batch of its own, on the same simulator: what the caches kept carries over. Stop, or
+            // another Connect, ends the rounds too.
+            for (int round = 0; round < scenario.Rounds; round++)
+            {
+                if (round > 0 && (!ReferenceEquals(_sim, sim) || _agents is not { IsCancellationRequested: false })) break;
+                await RunAgentsAsync(scenario.Agents).ConfigureAwait(false);
+            }
+        }
         finally { if (scenario.OtherClient > 0) sim.SetExternalLoad(before); }
         return true;
     }
@@ -329,6 +355,8 @@ public sealed class ObservatoryController : IDisposable
                 {
                     StartSimulated(_scenario is { } sc
                         ? $"Scenario · {sc.Title}: {sc.Setup}"
+                        : _replicas > 1
+                        ? $"Simulated by choice: a model of {_replicas} {Short(SimulatedSpec.GpuName)} replicas behind a {(_routing == SimRouting.KvAware ? "KV-aware" : "round-robin")} router, no server needed."
                         : $"Simulated by choice: a model of one {Short(SimulatedSpec.GpuName)} replica, no server needed.");
                     return;
                 }
@@ -417,7 +445,12 @@ public sealed class ObservatoryController : IDisposable
     void StartSimulated(string message)
     {
         var spec = _scenario?.Apply(SimulatedSpec) ?? SimulatedSpec;
-        _sim = new SimulatedBackend(spec, () => Hub.Now);
+        // A scenario runs on the engines it names (one if it names none: its texts are written for one); the page's
+        // own choice is for running without a scenario. Routing with no policy named is the page's.
+        int replicas = _scenario is { } sc ? sc.Replicas ?? 1 : _replicas;
+        var routing = _scenario?.Routing ?? _routing;
+        _sim = new SimulatedBackend(spec, () => Hub.Now, replicas: replicas, routing: routing);
+        _sim.Routed = Hub.RequestRouted;
         _backend = _sim;
         Hub.ServingBandwidth = spec.BandwidthBytesPerSecond;
         Hub.WeightsBytes = spec.WeightsBytes;
@@ -434,6 +467,8 @@ public sealed class ObservatoryController : IDisposable
             InContainer = false,
             Connected = true,
             Message = message,
+            Replicas = _sim.Replicas,
+            Routing = _sim.Replicas > 1 ? SimRouter.Name(_sim.Routing) : null,
         };
         Hub.SetGpu(null);
         Hub.GpuStatus = "simulated GPU (no nvidia-smi)";
@@ -875,7 +910,12 @@ public sealed class ObservatoryController : IDisposable
             // Only the simulator knows why a request waits; a real server's metrics don't say.
             if (p is null && _sim is { } simNow)
             {
-                var (why, pre, waiting) = simNow.Inspect(e => (e.HeadWaitReason, e.PrefilledLastStep, e.WaitingCount));
+                // With two replicas: the reason of the one with the longer queue, and what both prefilled.
+                var (why, pre, waiting) = simNow.InspectReplicas(es =>
+                {
+                    var e = es.MaxBy(x => x.WaitingCount)!;
+                    return (e.HeadWaitReason, es.Any(x => x.PrefilledLastStep), e.WaitingCount);
+                });
                 // A request that came in during the current step hasn't been looked at yet: the reason is from before it.
                 if (why == WaitReason.None && waiting > 0) why = WaitReason.Arrived;
                 Hub.SimWaitReason = (double)why;

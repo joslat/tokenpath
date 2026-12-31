@@ -8,20 +8,20 @@
     "About 30 minutes",
     "Your RTX 3070, in WSL"
   ],
-  "why": "Agents carry long contexts: a system prompt, tool results, retrieved documents, the conversation so far. A long prompt costs three times. Its [[prefill]] makes its own first token late. Its [[KV cache]] is read again at every [[decode]] step, so every later token is slower. And while it's prefilled, the other users on the same server wait. [[Chunked prefill]] splits a long prompt into pieces that share each step with the others' decode, so nobody waits for the whole prefill at once.\n\nHere you measure all three on Qwen3-1.7B with prompts up to 15,000 tokens, predict the KV cache per token from the model's shape, then turn chunking off and make the chunks smaller.",
+  "why": "Agents carry long contexts: a system prompt, tool results, retrieved documents, the conversation so far. A long prompt costs three times. Its [[prefill]] makes its own first token late. Its [[KV cache]] is read again at every [[decode]] step, so every later token is slower. And while it's prefilled, the other users on the same server wait. [[Chunked prefill]] splits a long prompt into pieces that share each step with the others' decode, so nobody waits for the whole prefill at once.\n\nHere you measure all three on Qwen3-1.7B (the default model) with prompts up to 15,000 tokens, predict the KV cache per token from the model's shape, then turn chunking off and make the chunks smaller.",
   "rateLimitRpm": 0,
   "params": [
     {
       "id": "model",
       "label": "Model",
       "default": "Qwen/Qwen3-1.7B",
-      "help": "Lab 2's bigger model, already in your cache. It accepts 40,960 tokens; the KV cache on an 8 GB card holds fewer."
+      "help": "{{model.params}} parameters, {{model.weights_gb}} GB of weights, {{model.kv_kib}} KiB of KV cache per token. The default is Lab 2's bigger model, already in your cache: it accepts 40,960 tokens, more than an 8 GB card's KV cache holds."
     },
     {
       "id": "model_small",
       "label": "Smaller model (optional step)",
       "default": "Qwen/Qwen3-0.6B",
-      "help": "Lab 2's smaller model, also in your cache: the optional last step repeats the first with it."
+      "help": "{{model_small.params}} parameters, {{model_small.weights_gb}} GB of weights, {{model_small.kv_kib}} KiB of KV cache per token. The default is Lab 2's smaller model, also in your cache. The optional last step repeats step 2 with it."
     },
     {
       "id": "port",
@@ -64,7 +64,7 @@
           "id": "check",
           "title": "Check vLLM and the model",
           "kind": "setup",
-          "explain": "Confirms Lab 2's vLLM install, then makes sure Qwen3-1.7B, and Qwen3-0.6B for the optional last step, are in your cache (Lab 2 downloaded both).",
+          "explain": "Confirms Lab 2's vLLM install, then makes sure {{model}}, and {{model_small}} for the optional last step, are in your cache (Lab 2 downloaded the defaults).",
           "watch": "The vLLM version, then the models' folders.",
           "command": "test -x ~/.venvs/vllm/bin/vllm || { echo 'No vLLM venv yet: run Lab 2 steps 2 and 3 first.'; exit 1; }\n~/.venvs/vllm/bin/python -c \"import vllm; print('vLLM', vllm.__version__)\"\nexport HF_HUB_DISABLE_TELEMETRY=1\nHF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model}} --quiet\nHF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model_small}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model_small}} --quiet",
           "annotations": {
@@ -694,16 +694,16 @@
       ]
     },
     {
-      "title": "Optional: a smaller model, the same KV cache",
-      "intro": "Qwen3-0.6B has a third of the weights and exactly the same layers, KV heads and head size.",
+      "title": "Optional: a smaller model, the same KV cache?",
+      "intro": "The {{model_small.name}} has {{model_small.weights_gb}} GB of weights to the {{model.name}}'s {{model.weights_gb}}, and {{model_small.layers}} layers × {{model_small.kv_heads}} KV heads × {{model_small.head_dim}} numbers to its {{model.layers}} × {{model.kv_heads}} × {{model.head_dim}}. With the defaults that's a third of the weights and exactly the same layers, KV heads and head size.",
       "steps": [
         {
           "id": "small",
-          "title": "Qwen3-0.6B: the same KV cache per token",
+          "title": "The smaller model: the same KV cache per token?",
           "kind": "local",
           "group": "gpu",
           "explain": "Repeats step 2 with the smaller model.",
-          "watch": "The same KV cache per token as the 1.7B, a bigger KV cache in tokens, and ITL that grows faster with the context.",
+          "watch": "{{model_small.kv_kib}} KiB of KV cache per token against the {{model.name}}'s {{model.kv_kib}}. With the defaults: the same per token, so the smaller weights leave a bigger KV cache in tokens, and a long context adds about the same milliseconds to each step: a bigger share of a shorter step.",
           "after": "Qwen3-0.6B needed exactly the same 112 KiB per token: the KV cache depends on layers, KV heads and head size, not on parameters, and those are the same. With 2.1 GiB less weights, its KV cache held 43,648 tokens: 2.66 requests of 16,384 against 1.46. Its ITL more than doubled with a long context, 3.9 to 8.3 ms: +4.3 ms of KV reads, about the 1.7B's +4.1, on a step less than half as long. And attention was 59% of its 15,000-token TTFT: the squared term was about the same as the 1.7B's (3.1 ms per (1,000 tokens)² against 3.1 to 3.6), because attention's work depends on the same layers and heads. Only the weights' part shrank.",
           "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null || true)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model_small}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|Available KV cache memory|GPU KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab11/longctx.py --port {{port}} --model {{model_small}} --long {{long}} --bandwidth {{bandwidth}} --parts kv,ttft,decode,stall --out {{run_dir}} | tee -a {{run_dir}}/longctx.txt",
           "annotations": {
@@ -894,10 +894,10 @@
     {
       "id": "kv_kib",
       "step": "chunked",
-      "label": "KV cache per token, Qwen3-1.7B (KiB)",
+      "label": "KV cache per token, {{model.name}} (KiB)",
       "metric": "file:longctx.txt:result kv: ([\\d.]+) KiB",
       "unit": "KiB",
-      "hint": "28 layers, each with 8 KV heads of 128 numbers, for K and for V, 2 bytes each"
+      "hint": "{{model.layers}} layers, each with {{model.kv_heads}} KV heads of {{model.head_dim}} numbers, for K and for V, 2 bytes each"
     },
     {
       "id": "ttft_long",
@@ -905,7 +905,7 @@
       "label": "TTFT of the long prompt, {{long}} tokens asked for (ms)",
       "metric": "file:longctx.txt:result ttft \\d+: ([\\d.]+) ms",
       "unit": "ms",
-      "hint": "About 12,000 prompt tokens a second for short prompts on this card, and attention grows with the square of the length"
+      "hint": "About 12,000 prompt tokens a second for short prompts with the default model on an RTX 3070, and attention grows with the square of the length"
     },
     {
       "id": "itl_long",
@@ -913,7 +913,7 @@
       "label": "ITL with the long prompt as context, {{long}} tokens asked for (ms)",
       "metric": "file:longctx.txt:result itl: .*long ([\\d.]+) ms",
       "unit": "ms",
-      "hint": "About 9.5 ms with a short prompt, plus 1.72 GB of KV cache read at 448 GB/s at every step"
+      "hint": "About 9.5 ms with a short prompt (the default model on an RTX 3070), plus {{long}} tokens × {{model.kv_kib}} KiB of KV cache read at {{bandwidth}} GB/s at every step"
     },
     {
       "id": "gap_whole",
@@ -1040,7 +1040,7 @@
     {
       "type": "tiles",
       "title": "A long prompt, three costs",
-      "sub": "Qwen3-1.7B with vLLM's defaults: chunks of 2,048 tokens on this card. The long prompt is {=longn:#,0} tokens.",
+      "sub": "{{model}} with vLLM's defaults: chunks of 2,048 tokens on this card. The long prompt is {=longn:#,0} tokens.",
       "tiles": [
         {
           "label": "TTFT, the long prompt",
@@ -1141,7 +1141,7 @@
           "step": "chunk512"
         },
         {
-          "label": "Qwen3-0.6B, 2,048-token chunks",
+          "label": "{{model_small.name}} model, 2,048-token chunks",
           "step": "small"
         }
       ],
@@ -1186,10 +1186,10 @@
     {
       "type": "text",
       "title": "Why the line bends",
-      "text": "[[Prefill]] does two kinds of work. Multiplying every prompt token through the weights costs the same for each token, so it grows with the prompt: the b part of the fit. [[Attention]] compares each token with every token before it, so it grows with the square of the prompt: the c part. Short prompts hide it; at {=longn:#,0} tokens it was {=att:0}% of the TTFT. The 0.6B model, with a third of the weights but the same layers and heads, had about the same c: attention's work doesn't depend on the weights."
+      "text": "[[Prefill]] does two kinds of work. Multiplying every prompt token through the weights costs the same for each token, so it grows with the prompt: the b part of the fit. [[Attention]] compares each token with every token before it, so it grows with the square of the prompt: the c part. Short prompts hide it; at {=longn:#,0} tokens it was {=att:0}% of the TTFT. In testing, the 0.6B model, with a third of the 1.7B's weights but the same layers and heads, had about the same c: attention's work doesn't depend on the weights."
     }
   ],
-  "say": "\"On my {=gpu}, Qwen3-1.7B took {=tlong:#,0} ms to the first token of a {=longn:#,0}-token prompt, against {=t512:0} ms for 512 tokens; attention was {=att:0}% of it. Every later token cost {=plus:0.0} ms more than with a short prompt ({=itll:0.0} against {=itls:0.0} ms), about the time to read its {=kvgb:0.00} GB of KV cache at {=kvmeas:0} KiB per token. While it was prefilled, another user's longest pause was {=gapw:#,0} ms with chunking off, {=gapc:#,0} ms with vLLM's 2,048-token chunks and {=gap5:#,0} ms with 512-token chunks. The total wait stayed about {=lostc:#,0} ms: chunking spreads it, and costs the long prompt {=tcost5:0}% more TTFT at 512-token chunks.\"",
+  "say": "\"On my {=gpu}, {{model}} took {=tlong:#,0} ms to the first token of a {=longn:#,0}-token prompt, against {=t512:0} ms for 512 tokens; attention was {=att:0}% of it. Every later token cost {=plus:0.0} ms more than with a short prompt ({=itll:0.0} against {=itls:0.0} ms), about the time to read its {=kvgb:0.00} GB of KV cache at {=kvmeas:0} KiB per token. While it was prefilled, another user's longest pause was {=gapw:#,0} ms with chunking off, {=gapc:#,0} ms with vLLM's 2,048-token chunks and {=gap5:#,0} ms with 512-token chunks. The total wait stayed about {=lostc:#,0} ms: chunking spreads it, and costs the long prompt {=tcost5:0}% more TTFT at 512-token chunks.\"",
   "cannotConclude": [
     "How a bigger card or model behaves: a data-centre GPU prefills many times faster, so the same prompt stalls others for less, but a 70B model needs 320 KiB of KV cache per token (80 layers × 8 KV heads × 128 × 2 × 2 bytes).",
     "Contexts longer than 15,000 tokens: Qwen3 accepts 40,960, but this card's KV cache holds about 24,000 tokens, so longer ones need a smaller model, an FP8 KV cache or a bigger card.",

@@ -37,7 +37,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
     readonly SkiaSceneHost _host;
     readonly DispatcherTimer _timer;
     readonly TextBox _endpoint;
-    readonly Button _connect, _live, _sim, _gpuPick, _run, _stop, _scenario, _external, _record, _replay, _gifButton, _pause, _narrate, _assist;
+    readonly Button _connect, _live, _sim, _gpuPick, _replicas, _run, _stop, _scenario, _external, _record, _replay, _gifButton, _pause, _narrate, _assist;
     GifCapture? _gif;
     SessionPlayer? _gifPlayer;          // the replay the GIF records: another one stops it
     Task _gifSaving = Task.CompletedTask;
@@ -45,6 +45,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
     readonly Button[] _agentButtons, _speedButtons;
     MenuFlyout? _replayMenu;      // the Replay ▾ menu now open, if any
     MenuFlyout? _gpuMenu;         // the card menu now open, if any
+    MenuFlyout? _replicaMenu;     // the replicas menu now open, if any
     MenuFlyout? _scenarioMenu;    // the Scenario ▾ menu now open, if any
     readonly TextBlock _status;
     // The local server bar: shown when the host can install and start a server (Tokenpath can).
@@ -92,6 +93,9 @@ public sealed class ObservatoryView : UserControl, IDisposable
             "Which card the simulator models: your RTX 3070 as measured, or a data-center card. Only the card changes: the model and the fixed cost per step stay the 3070's, and the scheduler takes vLLM's default limits for the card. Picking one starts Simulated on it.");
         _gpuPick.Name = "TourObserveGpu";
         _gpuPick.Click += (_, _) => OpenGpuMenu();
+        _replicas = Btn("1 replica ▾", "ghost", ReplicasTip);
+        _replicas.Name = "TourObserveReplicas";
+        _replicas.Click += (_, _) => OpenReplicaMenu();
         _agentButtons = AgentChoices.Select(n =>
         {
             var b = Btn(n.ToString(System.Globalization.CultureInfo.InvariantCulture), "ghost", n == 1 ? "One agent: the cleanest timeline." : $"{n} agents at once: they share the batch, then queue.");
@@ -157,6 +161,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
         row.Children.Add(_live);
         row.Children.Add(_sim);
         row.Children.Add(_gpuPick);
+        row.Children.Add(_replicas);
         row.Children.Add(Gap());
         row.Children.Add(Label("agents", Palette.Soft, 12));
         foreach (var b in _agentButtons) row.Children.Add(b);
@@ -562,14 +567,71 @@ public sealed class ObservatoryView : UserControl, IDisposable
         return true;
     }
 
+    const string ReplicasTip = "Simulated only: one engine, or two replicas behind a router, as in Lab 7. Round-robin sends each request to the next replica in turn; KV-aware routing sends it to the replica whose cache already holds the start of its prompt. Picking one starts Simulated again.";
+
+    /// <summary>One replica, or two behind a router: the replicas menu, the one in use ticked.</summary>
+    void OpenReplicaMenu()
+    {
+        if (_replicaMenu is { IsOpen: true } open) { open.Hide(); return; }
+        var menu = new MenuFlyout { Placement = PlacementMode.BottomEdgeAlignedLeft };
+        foreach (var item in ReplicaMenuItems()) menu.Items.Add(item);
+        menu.Closed += (_, _) => { if (ReferenceEquals(_replicaMenu, menu)) _replicaMenu = null; };
+        _replicaMenu = menu;
+        menu.ShowAt(_replicas);
+    }
+
+    /// <summary>What the replicas menu lists, for tests: "✓ " marks the choice in use.</summary>
+    public IReadOnlyList<string> ReplicaChoices() => ReplicaMenuItems().Select(i => i.Header as string ?? "").ToList();
+
+    static readonly (int Replicas, SimRouting Routing, string Label, string Tip)[] ReplicaOptions =
+    [
+        (1, SimRouting.RoundRobin, "One replica", "One engine on one card: every request shares its batch and its KV cache."),
+        (2, SimRouting.RoundRobin, "Two replicas · round-robin", "Two engines, each on its own card with its own KV cache. The router sends each request to the next replica in turn, whatever their caches hold."),
+        (2, SimRouting.KvAware, "Two replicas · KV-aware routing", "Two engines, each on its own card with its own KV cache. The router sends each request to the replica that already caches the longest start of its prompt (the less busy one on a tie), unless that one is far busier."),
+    ];
+
+    /// <summary>The replicas and policy in use: the simulator's while Simulated runs, else the next start's.</summary>
+    (int Replicas, SimRouting Routing) ReplicasInUse() =>
+        Controller.Simulator is { } sim && Hub.Server.Mode == ObservatoryMode.Simulated
+            ? (sim.Replicas, sim.Routing)
+            : (Controller.SimulatedReplicas, Controller.SimulatedRouting);
+
+    List<MenuItem> ReplicaMenuItems()
+    {
+        var (n, routing) = ReplicasInUse();
+        return ReplicaOptions.Select(o =>
+        {
+            bool on = o.Replicas == n && (n == 1 || o.Routing == routing);
+            var mi = new MenuItem { Header = (on ? "✓ " : "") + o.Label };
+            ToolTip.SetTip(mi, o.Tip);
+            mi.Click += (_, _) => PickReplicas(o.Replicas, o.Routing);
+            return mi;
+        }).ToList();
+    }
+
+    /// <summary>
+    /// Simulate one replica, or two behind a router with <paramref name="routing"/>: Simulated starts again with them
+    /// (a scenario or a replay ends). False, and nothing changes, while agents run or a Connect is under way.
+    /// </summary>
+    public bool PickReplicas(int replicas, SimRouting routing)
+    {
+        if (_disposed || _connecting || Controller.AgentsRunning) return false;
+        Controller.SelectSimulatedReplicas(replicas, routing);
+        Connect(ObservatoryMode.Simulated);
+        return true;
+    }
+
+    static string ReplicasLabel(int replicas, SimRouting routing) =>
+        replicas <= 1 ? "1 replica ▾" : routing == SimRouting.KvAware ? "2 replicas · KV-aware ▾" : "2 replicas · round-robin ▾";
+
     static string ShortGpu(string name) => System.Text.RegularExpressions.Regex.Replace(name, @"^(NVIDIA\s+)?(GeForce\s+)?", "");
 
     /// <summary>The card button's name for a card: an imaginary one briefly, with its numbers in the tooltip, so the
     /// header keeps its rows at 1280×800.</summary>
     static string ButtonGpu(SimSpec s) => s.Imaginary ? "Imaginary" : ShortGpu(s.GpuName);
 
-    static string SimulatedTip(SimSpec s) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
-        $"No server: a model of one vLLM replica of {s.Model.Split('/')[^1]} on {(s.Imaginary ? "" : "the ")}{ShortGpu(s.GpuName)} ({s.WeightsBytes / 1e9:0.0} GB weights, {s.BandwidthBytesPerSecond / 1e9:#,0} GB/s, {s.KvCapacityTokens:#,0} KV tokens).");
+    static string SimulatedTip(SimSpec s, int replicas = 1) => string.Create(System.Globalization.CultureInfo.InvariantCulture,
+        $"No server: a model of {(replicas > 1 ? "two vLLM replicas, behind a router, each" : "one vLLM replica")} of {s.Model.Split('/')[^1]} on {(s.Imaginary ? "" : "the ")}{ShortGpu(s.GpuName)} ({s.WeightsBytes / 1e9:0.0} GB weights, {s.BandwidthBytesPerSecond / 1e9:#,0} GB/s, {s.KvCapacityTokens:#,0} KV tokens).");
 
     /// <summary>What Replay ▾ lists: this session again (in a replay), the bundled sample, then the recordings, newest first.</summary>
     public IReadOnlyList<string> ReplayChoices() =>
@@ -639,7 +701,7 @@ public sealed class ObservatoryView : UserControl, IDisposable
         Add("TourBanner", L.Banner);
         Add("TourAgentPane", L.Left);
         Add("TourStack", L.Stack);
-        Add("TourEngine", SKRect.Union(L.QueueBox, L.SlotGrid));
+        Add("TourEngine", L.EngineArea);
         Add("TourGpuMemory", L.MemoryBar);
         Add("TourMetrics", L.Strip);
         // Finer parts, for narration cards and walkthrough stops that point at one thing. The names are written out
@@ -648,9 +710,12 @@ public sealed class ObservatoryView : UserControl, IDisposable
         Add("TourTranscript", L.TextBox);           // empty (so absent) when the window is too small for it
         Add("TourSpans", L.Waterfall);
         Add("TourSplit", L.Split);
-        Add("TourQueue", L.QueueBox);
-        Add("TourBatch", L.SlotGrid);
-        Add("TourKvMeter", new SKRect(L.KvMeter.Left, L.KvMeter.Top - 3, L.KvMeter.Right, MathF.Min(L.KvMeter.Bottom + 16, L.Slabs[3].Bottom)));
+        // With two replicas a card about "the queue" or "the KV cache" speaks of both (its numbers are sums, or the
+        // fuller cache), so it frames the engine, not replica 1's part alone.
+        bool two = L.Replicas > 1;
+        Add("TourQueue", two ? L.EngineArea : L.QueueBox);
+        Add("TourBatch", two ? L.EngineArea : L.SlotGrid);
+        Add("TourKvMeter", two ? L.EngineArea : new SKRect(L.KvMeter.Left, L.KvMeter.Top - 3, L.KvMeter.Right, MathF.Min(L.KvMeter.Bottom + 16, L.Slabs[3].Bottom)));
         Add("TourEngineNumbers", L.LabelZones[3]);
         Add("TourGpu", L.Slabs[7]);
         Add("TourCardTokens", L.Cards[0]);
@@ -777,10 +842,15 @@ public sealed class ObservatoryView : UserControl, IDisposable
         _connect.IsEnabled = !_connecting && !running;
         _live.IsEnabled = !_connecting && !running;
         _sim.IsEnabled = !_connecting && !running;
-        ToolTip.SetTip(_sim, SimulatedTip(Controller.SimulatedSpec));
+        ToolTip.SetTip(_sim, SimulatedTip(Controller.SimulatedSpec, Controller.SimulatedReplicas));
         _gpuPick.IsVisible = Options.SimulatedCards.Count > 1;
         _gpuPick.IsEnabled = !_connecting && !running;
         _gpuPick.Content = "on " + ButtonGpu(Controller.SimulatedSpec) + " ▾";
+        // Replicas belong to the simulator: shown in Simulated, where a scenario may have set them.
+        var (replicas, routing) = ReplicasInUse();
+        _replicas.IsVisible = sim;
+        _replicas.IsEnabled = !_connecting && !running && !_scenarioPending;
+        _replicas.Content = ReplicasLabel(replicas, routing);
         ToolTip.SetTip(_gpuPick, "The card Simulated models: " + Controller.SimulatedSpec.GpuName + ". Pick another, or design an imaginary one.");
         _run.IsEnabled = _connected && !offline && !_connecting && !running && !replay && !_scenarioPending;
         ToolTip.SetTip(_run, replay

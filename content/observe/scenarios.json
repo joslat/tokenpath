@@ -2,8 +2,9 @@
   "_about": [
     "Scenarios for Observe's Scenario ▾ menu: scripted Simulated runs of classic serving situations, on the card picked under on … ▾.",
     "Each: id, title (the menu's line), setup (what is changed: the banner), watch (the opening card), target (the region the card points at),",
-    "agents (1-64), otherClient (requests another client keeps in flight while the agents run), longPromptTokens (one request from another client, sent first),",
-    "and changes to the simulated server: kvCapacityTokens, prefixCaching, maxBatchedTokens, maxNumSeqs.",
+    "agents (1-64), rounds (1-10: the agents run that many times in a row, with the same prompts), otherClient (requests another client keeps in flight while the agents run),",
+    "longPromptTokens (one request from another client, sent first), and changes to the simulated server: kvCapacityTokens (each replica's), prefixCaching, maxBatchedTokens, maxNumSeqs,",
+    "replicas (1 or 2 engines behind a router; a scenario without it runs one engine, whatever the page's choice) and routing (round-robin or kv-aware; needs replicas 2).",
     "A scenario turns Narrate on, so the usual cards explain what happens next. Keys starting with _ are comments; a test parses this file."
   ],
   "scenarios": [
@@ -42,6 +43,30 @@
       "target": "TourQueue",
       "agents": 16,
       "burstRequests": 48
+    },
+    {
+      "id": "two-replicas-round-robin",
+      "title": "Two replicas, round-robin",
+      "setup": "two replicas behind a round-robin router, each with a 12,000-token KV cache; 16 agents run three times in a row.",
+      "watch": "The router sends each request to the next replica in turn, whatever its cache holds, so an agent's plan often lands on one replica and its answer, or its next turn, on the other. To find its prompts cached wherever it lands, each agent would need them on both replicas, and 12,000 tokens can't hold every agent's prompts twice: blocks are evicted, and the next call prefills them again. Watch each replica's hit rate under its KV meter, then run the KV-aware scenario.",
+      "target": "TourEngine",
+      "agents": 16,
+      "rounds": 3,
+      "kvCapacityTokens": 12000,
+      "replicas": 2,
+      "routing": "round-robin"
+    },
+    {
+      "id": "two-replicas-kv-aware",
+      "title": "Two replicas, KV-aware routing",
+      "setup": "the same two replicas with 12,000-token KV caches and the same 16 agents, three times in a row, behind a KV-aware router.",
+      "watch": "The router looks at what each replica's cache holds and sends each request to the one that already has the longest start of its prompt (the less busy one on a tie). Nearly every agent stays on one replica (one or two may move when a replica gets busy), so each cache holds about half the agents' prompts, they fit, and the second and third runs find them cached. Compare each replica's hit rate with the round-robin run.",
+      "target": "TourEngine",
+      "agents": 16,
+      "rounds": 3,
+      "kvCapacityTokens": 12000,
+      "replicas": 2,
+      "routing": "kv-aware"
     }
   ]
 }

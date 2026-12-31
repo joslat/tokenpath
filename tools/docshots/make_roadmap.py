@@ -25,7 +25,7 @@ PHASES = [  # (label, colour, items: (title, effort))
     ("NOW · P1", LIME, [
         ("GPU profiles for any card", "M"),
         ("AIPerf dashboards", "S–M"),
-        ("CI and a second-PC test", "S"),
+        ("CI for pull requests", "S"),
         ("A docs site", "S"),
         ("Review leftovers", "S"),
     ]),

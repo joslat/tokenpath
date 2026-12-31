@@ -56,6 +56,8 @@ Further down: your guesses beside the measurements, a one-sentence summary, and 
 driver and vLLM version, the fixed cost per token, the effective bandwidth, each model's ITL and the sweep's peak. No
 names, paths or keys. *Save for a pull request* writes it to `community/results/`, where it joins the
 [community table](https://github.com/joslat/tokenpath/blob/main/community/README.md) of decode floors, card by card.
+Labs 3 and 5 offer theirs the same way, into `community/results/lab3/` and `lab5/`: prefix caching's TTFT speed-up
+and hit rates, and the serving curve's ITL, peak throughput and knee. Lab 5's counts only for a sweep against vLLM.
 
 **AIPerf's own dashboard.** Under the title, *Open in AIPerf's dashboard* starts `aiperf plot --dashboard` in WSL
 over the lab's runs, each under its step's name, and opens it in your browser:

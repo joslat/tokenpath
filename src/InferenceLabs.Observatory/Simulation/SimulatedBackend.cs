@@ -11,10 +11,19 @@ namespace InferenceLabs.Observatory.Simulation;
 /// OpenAI-compatible endpoint (with a usage chunk), serves vLLM's Prometheus text, and reports a
 /// GPU sample. A driver thread advances <see cref="SimEngine"/> to the wall clock, so the agent and
 /// the visuals can't tell it from a server.
+/// <para>
+/// With two replicas it models a router in front of two engines, each on its own card with its own KV cache: every
+/// request, ours or another client's, goes to the replica <see cref="SimRouter"/> picks, and the metrics carry a series
+/// per engine (engine="0", "1"), so the page can show each one.
+/// </para>
 /// </summary>
 public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
 {
-    readonly SimEngine _engine;
+    /// <summary>The most replicas the simulator runs (the page draws up to two engines).</summary>
+    public const int MaxReplicas = 2;
+
+    readonly SimEngine[] _engines;
+    readonly SimRouter _router;
     readonly Func<double> _clock;
     readonly object _lock = new();
     readonly Thread? _driver;
@@ -27,9 +36,13 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
 
     /// <param name="clock">Seconds, the same clock the agent and the hub use.</param>
     /// <param name="startDriver">False for tests that step the engine by hand with <see cref="AdvanceTo"/>.</param>
-    public SimulatedBackend(SimSpec? spec, Func<double> clock, bool startDriver = true)
+    /// <param name="replicas">1, or 2 for two engines behind a router (each with <paramref name="spec"/>).</param>
+    /// <param name="routing">How the router picks a replica (with one replica there is nothing to pick).</param>
+    public SimulatedBackend(SimSpec? spec, Func<double> clock, bool startDriver = true, int replicas = 1, SimRouting routing = SimRouting.RoundRobin)
     {
-        _engine = new SimEngine(spec);
+        var s = spec ?? new SimSpec();
+        _engines = Enumerable.Range(0, Math.Clamp(replicas, 1, MaxReplicas)).Select(_ => new SimEngine(s)).ToArray();
+        _router = new SimRouter(routing);
         _clock = clock;
         if (startDriver)
         {
@@ -38,12 +51,38 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
         }
     }
 
-    public SimSpec Spec => _engine.Spec;
+    /// <summary>Each replica's spec (they are the same card).</summary>
+    public SimSpec Spec => _engines[0].Spec;
+    public int Replicas => _engines.Length;
+    public SimRouting Routing => _router.Policy;
 
-    /// <summary>Read engine state under the backend's lock (tests and the hover text).</summary>
-    public T Inspect<T>(Func<SimEngine, T> read) { lock (_lock) return read(_engine); }
+    /// <summary>
+    /// Called with the page's id for a call (<see cref="ChatRequest.CallId"/>) and the replica the router sent it to, when
+    /// there are two. Not under the backend's lock.
+    /// </summary>
+    public Action<long, int>? Routed { get; set; }
 
-    public void AdvanceTo(double t) { lock (_lock) { _engine.AdvanceTo(t); TopUpExternal(); } }
+    /// <summary>Read the first replica's engine under the backend's lock (tests and the hover text).</summary>
+    public T Inspect<T>(Func<SimEngine, T> read) { lock (_lock) return read(_engines[0]); }
+
+    /// <summary>Read every replica's engine under the backend's lock, in replica order.</summary>
+    public T InspectReplicas<T>(Func<IReadOnlyList<SimEngine>, T> read) { lock (_lock) return read(_engines); }
+
+    public void AdvanceTo(double t)
+    {
+        lock (_lock)
+        {
+            foreach (var e in _engines) e.AdvanceTo(t);
+            TopUpExternal();
+        }
+    }
+
+    /// <summary>The router's pick for a prompt. Under the lock.</summary>
+    SimEngine Route(ulong[] hashes, out int replica)
+    {
+        replica = _router.Pick(_engines, hashes);
+        return _engines[replica];
+    }
 
     void Drive()
     {
@@ -105,7 +144,7 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
                 At = now,
                 BenchmarkId = "simulated-" + st.Run.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 Simulated = true,
-                Model = _engine.Spec.Model,
+                Model = Spec.Model,
                 Concurrency = _externalUsers,
                 State = "profiling",
                 Sent = st.Sent,
@@ -156,9 +195,9 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
         lock (_lock)
         {
             long seed = _externalSeed++;
-            var hashes = new ulong[inputTokens / _engine.Spec.BlockSize];
+            var hashes = new ulong[inputTokens / Spec.BlockSize];
             for (int i = 0; i < hashes.Length; i++) hashes[i] = ((ulong)Engine.MathUtil.Hash((uint)(seed * 7919 + i)) << 32) | (uint)seed | 0x8000_0000_0000_0000UL;
-            _engine.Submit(inputTokens, hashes, outputTokens, i => i < outputTokens ? Filler[(int)((seed + i) % Filler.Length)] : null, NullSink.Instance, _clock(), external: true);
+            Route(hashes, out _).Submit(inputTokens, hashes, outputTokens, i => i < outputTokens ? Filler[(int)((seed + i) % Filler.Length)] : null, NullSink.Instance, _clock(), external: true);
         }
     }
 
@@ -180,12 +219,12 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
         {
             long seed = _externalSeed++;
             int isl = (int)(_externalIsl * (0.9 + 0.2 * Engine.MathUtil.Hash01((uint)seed)));
-            var hashes = new ulong[isl / _engine.Spec.BlockSize];
+            var hashes = new ulong[isl / Spec.BlockSize];
             for (int i = 0; i < hashes.Length; i++) hashes[i] = ((ulong)Engine.MathUtil.Hash((uint)(seed * 7919 + i)) << 32) | (uint)seed | 0x8000_0000_0000_0000UL;
             int osl = _externalOsl;
             ISimSink sink = _stats is { } st ? st : NullSink.Instance;
             if (_stats is not null) _stats.Sent++;
-            _external.Add(_engine.Submit(isl, hashes, osl, i => i < osl ? Filler[(int)((seed + i) % Filler.Length)] : null, sink, _clock(), external: true));
+            _external.Add(Route(hashes, out _).Submit(isl, hashes, osl, i => i < osl ? Filler[(int)((seed + i) % Filler.Length)] : null, sink, _clock(), external: true));
         }
     }
 
@@ -220,15 +259,19 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
     {
         var channel = Channel.CreateUnbounded<StreamEvent>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
         string prompt = PseudoTokenizer.Render(request.Messages);
-        var (tokens, hashes) = PseudoTokenizer.Blocks(prompt, _engine.Spec.BlockSize);
+        var (tokens, hashes) = PseudoTokenizer.Blocks(prompt, Spec.BlockSize);
         var pieces = Writer.For(request);
         SimRequest r;
+        SimEngine engine;
+        int replica;
         lock (_lock)
         {
             double now = _clock();
-            _engine.AdvanceTo(now);
-            r = _engine.Submit(tokens, hashes, request.MaxTokens, i => i < pieces.Count ? pieces[i] : null, new ChannelSink(channel.Writer), now);
+            foreach (var e in _engines) e.AdvanceTo(now);
+            engine = Route(hashes, out replica);
+            r = engine.Submit(tokens, hashes, request.MaxTokens, i => i < pieces.Count ? pieces[i] : null, new ChannelSink(channel.Writer), now);
         }
+        if (_engines.Length > 1 && request.CallId != 0) Routed?.Invoke(request.CallId, replica);
         // The registration only ends the stream. The abort is in the finally: ReadAllAsync observes the same token,
         // and its own cancel can dispose this registration before Cancel() reaches it, so an abort here could be lost.
         using var reg = ct.Register(() => channel.Writer.TryComplete(new OperationCanceledException(ct)));
@@ -243,7 +286,7 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
         {
             // Any early exit (cancelled, the consumer stopped reading, an error) aborts the request in the engine,
             // so it frees its KV blocks and counts as finished_reason="abort". Abort ignores requests that are done.
-            if (!completed) lock (_lock) _engine.Abort(r.Id);
+            if (!completed) lock (_lock) engine.Abort(r.Id);
         }
     }
 
@@ -252,20 +295,24 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
     public Task<(string Text, string Path)?> FetchAsync(CancellationToken ct)
     {
         string text;
-        lock (_lock) text = _engine.RenderPrometheus();
+        lock (_lock) text = SimEngine.RenderPrometheus(_engines);
         return Task.FromResult<(string, string)?>((text, "/metrics"));
     }
 
-    /// <summary>What nvidia-smi would print for the simulated card: busy fraction since the last sample, memory to scale.</summary>
+    /// <summary>
+    /// What nvidia-smi would print for the simulated card: busy fraction since the last sample, memory to scale. With two
+    /// replicas, each on its own card of the same kind, it is one card's memory, the two cards' mean busy fraction, and
+    /// the power a card draws at that busy fraction.
+    /// </summary>
     public GpuSample SampleGpu(double at)
     {
-        double busy, now;
-        lock (_lock) { busy = _engine.BusySeconds; now = _engine.Now; }
+        double busy;
+        lock (_lock) busy = _engines.Average(e => e.BusySeconds);
         if (!double.IsNaN(_lastSampleAt) && at > _lastSampleAt)
             _util = Math.Clamp((busy - _lastBusy) / (at - _lastSampleAt), 0, 1);
         _lastBusy = busy;
         _lastSampleAt = at;
-        var s = _engine.Spec;
+        var s = Spec;
         double used = s.OtherMemoryBytes + s.WeightsBytes + s.KvReservedBytes + s.ActivationBytes;
         // The curve was fitted on the 3070, where reading the weights is most of a step. On a card where the fixed cost
         // is most of it, the memory and tensor cores idle more of each step: scale the load share down to match.

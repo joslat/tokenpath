@@ -210,7 +210,8 @@ public sealed partial class ReportView
 
         // ------------------------------------------------ the throughput–latency curve
         var pts = sweeps.GetValueOrDefault("sweep") ?? new List<AiperfResult>();
-        double itlSlo = ParamNum("itl_slo", 25), ttftSlo = ParamNum("ttft_slo", 500);
+        // The targets the sweep ran with, as the prediction reads them: change them later and the two still agree.
+        double itlSlo = ParamNum("itl_slo", 25, "sweep"), ttftSlo = ParamNum("ttft_slo", 500, "sweep");
         var good = pts.Where(p => p.ErrorCount == 0).ToList();
         var peak = good.OrderByDescending(p => p.Get("output_token_throughput") ?? 0).FirstOrDefault();
         var inSlo = good.Where(p => p.Get("inter_token_latency", "p95") <= itlSlo && p.Get("time_to_first_token", "p95") <= ttftSlo).OrderByDescending(p => p.Concurrency).FirstOrDefault();
@@ -324,10 +325,15 @@ public sealed partial class ReportView
     /// Lab 2's result as a small JSON for community/results: save it into this clone for a pull request, or copy it.
     /// Offered once the fit has its two BF16 models; it holds the card and the numbers, nothing personal.
     /// </summary>
-    Control ShareSection(CardResult r)
+    Control ShareSection(CardResult r) =>
+        ShareSection(H("Share your card's result"), "The card, its driver and engine, and the numbers above. No names, paths or keys.",
+            r.Problem(), r.ToJson(), CardResult.Folder(), "community/results", r.FileName(),
+            $"Your {InferenceSizer.Core.GpuProfile.ShortName(r.Card)}: {r.FixedCostMs:0.00} ms fixed per token, {r.EffectiveBandwidthGbs:0} GB/s effective ({r.EffectiveBandwidthGbs / Math.Max(r.SpecBandwidthGbs, 1e-9) * 100:0}% of {r.SpecBandwidthGbs:0}). Added to community/results, it joins a table of decode floors card by card, all measured the same way.");
+
+    /// <summary>A result as a small JSON for community/results: saved into this clone for a pull request, or copied.
+    /// Lab 2's card result and the share blocks of the other labs' reports (Labs 3 and 5) both show it this way.</summary>
+    Control ShareSection(string h, string sub, string? problem, string json, string folder, string shownFolder, string fileName, string summary)
     {
-        var h = H("Share your card's result");
-        string? problem = r.Problem();
         var status = Ui.T("", 13, Skin.Soft);
         status.Name = "CardResultStatus";
         Control body;
@@ -335,18 +341,19 @@ public sealed partial class ReportView
             body = Ui.T($"Not yet: {problem}.", 14, Skin.Soft);
         else
         {
-            string json = r.ToJson();
-            string folder = CardResult.Folder();
             var save = Ui.Btn("Save for a pull request", () =>
             {
                 try
                 {
                     Directory.CreateDirectory(folder);
-                    string file = Path.Combine(folder, r.FileName());
+                    string file = Path.Combine(folder, fileName);
                     bool replaced = File.Exists(file);
                     File.WriteAllText(file, json);
-                    status.Text = (replaced ? $"Replaced the earlier result from the same day: community/results/{r.FileName()}." : $"Saved community/results/{r.FileName()}.")
-                        + " Commit it on a branch and open a pull request: community/README.md says how.";
+                    status.Text = (replaced ? $"Replaced the earlier result from the same day: {shownFolder}/{fileName}." : $"Saved {shownFolder}/{fileName}.")
+                        + (Path.Exists(Path.Combine(Paths.Root, ".git"))   // a folder, or a file in a worktree
+                            ? " Commit it on a branch and open a pull request: community/README.md says how."
+                            // A release's zip isn't a git clone: the file goes to the repository on GitHub instead.
+                            : $" To share it, add it under {shownFolder}/ in a pull request to github.com/joslat/tokenpath: community/README.md says how.");
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { status.Text = "Couldn't save it: " + e.Message; }
             }, "primary");
@@ -355,18 +362,19 @@ public sealed partial class ReportView
             var copy = Ui.Btn("Copy the JSON", () => { _ = TopLevel.GetTopLevel(this)?.Clipboard?.SetTextAsync(json); status.Text = "Copied."; });
             var code = new SelectableTextBlock { Text = json, FontFamily = Skin.Mono, FontSize = 12.5, Foreground = Skin.CodeInk, TextWrapping = TextWrapping.Wrap };
             body = Ui.V(10,
-                Ui.T($"Your {InferenceSizer.Core.GpuProfile.ShortName(r.Card)}: {r.FixedCostMs:0.00} ms fixed per token, {r.EffectiveBandwidthGbs:0} GB/s effective ({r.EffectiveBandwidthGbs / r.SpecBandwidthGbs * 100:0}% of {r.SpecBandwidthGbs:0}). Added to community/results, it joins a table of decode floors card by card, all measured the same way.", 14, Skin.Ink),
+                Ui.T(summary, 14, Skin.Ink),
                 Ui.H(10, save, copy),
                 status,
                 new Border { Child = code, Background = Skin.Code, Padding = new Thickness(12, 10), CornerRadius = new CornerRadius(8) });
         }
         _md.AppendLine($"## {MdH(h)}").AppendLine();
-        _md.AppendLine(problem is null ? "```json\n" + r.ToJson() + "```" : $"Not yet: {problem}.").AppendLine();
-        return Section(h, "The card, its driver and engine, and the numbers above. No names, paths or keys.", body);
+        _md.AppendLine(problem is null ? "```json\n" + json + "```" : $"Not yet: {problem}.").AppendLine();
+        return Section(h, sub, body);
     }
 
-    double ParamNum(string id, double def) =>
-        double.TryParse(_ctx.Param(id), System.Globalization.NumberStyles.Float, Inv, out var v) ? v : def;
+    /// <summary>A number parameter: as it is now, or as it was at a step's run (a sweep's targets are the ones it ran with).</summary>
+    double ParamNum(string id, double def, string? atStep = null) =>
+        double.TryParse(atStep is null ? _ctx.Param(id) : _ctx.ParamAtRun(id, atStep), System.Globalization.NumberStyles.Float, Inv, out var v) ? v : def;
 
     /// <summary>The GPU step's gpu.csv (nvidia-smi --format csv): header → value.</summary>
     Dictionary<string, string> GpuInfo()

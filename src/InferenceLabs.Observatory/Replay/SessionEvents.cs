@@ -27,6 +27,8 @@ public sealed record CallStartEvent(double T, long Id, int Agent, AgentStep Step
 public sealed record TokensEvent(double T, long Id, string Text, int Count) : SessionEvent(T);
 public sealed record CallEndEvent(double T, long Id, Usage? Usage, string Text) : SessionEvent(T);
 public sealed record CallFailEvent(double T, long Id, string Error, bool Cancelled) : SessionEvent(T);
+/// <summary>The router sent call <see cref="Id"/> to replica <see cref="Replica"/> (0-based): only with two replicas.</summary>
+public sealed record RouteEvent(double T, long Id, int Replica) : SessionEvent(T);
 public sealed record ToolStartEvent(double T, int Agent) : SessionEvent(T);
 public sealed record ToolEndEvent(double T, int Agent, string Result) : SessionEvent(T);
 public sealed record AgentEndEvent(double T, int Agent, LaneStatus Status, string? Error) : SessionEvent(T);

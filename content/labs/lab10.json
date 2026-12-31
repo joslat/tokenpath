@@ -15,13 +15,13 @@
       "id": "model",
       "label": "Model",
       "default": "Qwen/Qwen3-1.7B",
-      "help": "Lab 2's bigger model, already in your cache. Its thinking mode is switched off per request, so answers start with the JSON."
+      "help": "{{model.params}} parameters, {{model.weights_gb}} GB of weights. The default is Lab 2's bigger model, already in your cache. Qwen3's thinking mode is switched off per request, so answers start with the JSON."
     },
     {
       "id": "model_small",
       "label": "Smaller model (optional step)",
       "default": "Qwen/Qwen3-0.6B",
-      "help": "Lab 2's smaller model, also in your cache: the optional last step repeats step 2 with it."
+      "help": "{{model_small.params}} parameters, {{model_small.weights_gb}} GB of weights. The default is Lab 2's smaller model, also in your cache. The optional last step repeats step 2 with it."
     },
     {
       "id": "port",
@@ -57,7 +57,7 @@
           "id": "check",
           "title": "Check vLLM, its grammar engines and the model",
           "kind": "setup",
-          "explain": "Confirms Lab 2's vLLM install and the two grammar engines it brought, then makes sure Qwen3-1.7B, and Qwen3-0.6B for the optional last step, are in your cache (Lab 2 downloaded both).",
+          "explain": "Confirms Lab 2's vLLM install and the two grammar engines it brought, then makes sure {{model}}, and {{model_small}} for the optional last step, are in your cache (Lab 2 downloaded the defaults).",
           "watch": "The vLLM version, the engines' versions, then the model's folder.",
           "command": "test -x ~/.venvs/vllm/bin/vllm || { echo 'No vLLM venv yet: run Lab 2 steps 2 and 3 first.'; exit 1; }\n~/.venvs/vllm/bin/python -c \"import vllm; print('vLLM', vllm.__version__)\"\n~/.venvs/vllm/bin/python -c \"import importlib.metadata as m; print('xgrammar', m.version('xgrammar'), '· llguidance', m.version('llguidance'), '· outlines_core', m.version('outlines_core'))\"\nexport HF_HUB_DISABLE_TELEMETRY=1\nHF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model}} --quiet\nHF_HUB_OFFLINE=1 ~/.venvs/vllm/bin/hf download {{model_small}} --quiet 2>/dev/null || ~/.venvs/vllm/bin/hf download {{model_small}} --quiet",
           "annotations": {
@@ -658,10 +658,10 @@
         },
         {
           "id": "small",
-          "title": "A smaller, faster model: Qwen3-0.6B with xgrammar",
+          "title": "A smaller, faster model with xgrammar",
           "kind": "local",
           "group": "gpu",
-          "explain": "Step 2 again with Lab 2's smaller model. Its decode step is about 2.5 times shorter, but the grammar's CPU work per token stays the same: predict what happens to the ITL change.",
+          "explain": "Step 2 again with the {{model_small.name}} model: {{model_small.weights_gb}} GB of weights against the {{model.name}}'s {{model.weights_gb}}. With the defaults its decode step is about 2.5 times shorter, but the grammar's CPU work per token stays the same: predict what happens to the ITL change.",
           "watch": "The ITL change line, against step 2's, then the fields right.",
           "after": "The 0.6B model's step takes about 3.8 ms against the 1.7B's 9.4, so the same CPU work per mask is a bigger share of a shorter step: in testing ITL rose about 2% at one user and about 3% at eight. A new schema's compile and the first request cost about the same as with the 1.7B: both models share Qwen3's tokenizer, which the grammar is compiled against. It still wrote valid JSON greedily, 20 of 20, but got fewer fields right (48 of 60 against 51): a smaller model knows less, and a grammar can't add that.",
           "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null || true)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model_small}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log --structured-outputs-config.backend xgrammar >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|Available KV cache memory|GPU KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab10/structured.py --port {{port}} --model {{model_small}} --users {{users}} --out {{run_dir}} | tee -a {{run_dir}}/structured.txt",
@@ -847,7 +847,7 @@
       "label": "Free answers that parse as JSON (of 20)",
       "metric": "file:structured.txt:result free c1: json (\\d+)/",
       "unit": "",
-      "hint": "A 1.7B model, a clear instruction, temperature 0"
+      "hint": "A model of {{model.params}} parameters, a clear instruction, temperature 0"
     },
     {
       "id": "itl_change",
@@ -855,7 +855,7 @@
       "label": "ITL change with the schema, one user (%)",
       "metric": "file:structured.txt:result change: itl1 ([-+][\\d.]+)%",
       "unit": "%",
-      "hint": "A CPU mask per step against a GPU step of about 9 ms"
+      "hint": "A CPU mask per step against the GPU step (about 9 ms for the default model on an RTX 3070)"
     },
     {
       "id": "compile_ms",
@@ -879,7 +879,7 @@
       "label": "The first structured request after start-up (ms)",
       "metric": "file:structured.txt:result change: .*first ([\\d.]+) ms",
       "unit": "ms",
-      "hint": "The engine prepares itself for a 151,000-token vocabulary, once"
+      "hint": "The engine prepares itself for the model's vocabulary (about 151,000 tokens for Qwen3), once"
     }
   ],
   "values": {
@@ -1018,22 +1018,22 @@
       "sub": "Per token: ITL with the cached schema against the free answers. Per schema: a new schema's TTFT against the cached one's. Once per server: the first structured request's TTFT.",
       "rows": [
         {
-          "label": "xgrammar, 1.7B",
+          "label": "xgrammar, {{model.name}}",
           "step": "xgr",
           "key": "change"
         },
         {
-          "label": "llguidance, 1.7B",
+          "label": "llguidance, {{model.name}}",
           "step": "guid",
           "key": "change"
         },
         {
-          "label": "Outlines, 1.7B",
+          "label": "Outlines, {{model.name}}",
           "step": "outlines",
           "key": "change"
         },
         {
-          "label": "xgrammar, 0.6B",
+          "label": "xgrammar, {{model_small.name}}",
           "step": "small",
           "key": "change"
         }
@@ -1161,7 +1161,7 @@
       "text": "A grammar guarantees the shape of an answer that finishes: every field present, every enum value allowed, every number a number. It doesn't make the values true. Count the fields right with and without the schema: the facts come from the model either way. And an answer cut off by max_tokens is cut off mid-object, grammar or not."
     }
   ],
-  "say": "\"On my {=gpu}, Qwen3-1.7B already wrote valid JSON greedily: {=sf:0} of 20 free answers matched the schema. Sampled at temperature 1, {=fh:0} of 20 did; with response_format json_schema, {=sh:0} of 20, because the grammar masks every token that would break it before sampling. It cost {=itl1:+0.0}% ITL at one user and {=itl8:+0.0}% at {{users}}, and a new schema {=cx:+0} ms of TTFT with xgrammar ({=cg:+0} ms with llguidance). The first structured request after start-up took {=first:#,0} ms with xgrammar and {=firstg:#,0} ms with llguidance, so I'd warm the engine up before traffic arrives. The facts were the model's either way: {=rs:0} of 60 fields right with the schema, {=rf:0} without.\"",
+  "say": "\"On my {=gpu}, {{model}} already wrote valid JSON greedily: {=sf:0} of 20 free answers matched the schema. Sampled at temperature 1, {=fh:0} of 20 did; with response_format json_schema, {=sh:0} of 20, because the grammar masks every token that would break it before sampling. It cost {=itl1:+0.0}% ITL at one user and {=itl8:+0.0}% at {{users}}, and a new schema {=cx:+0} ms of TTFT with xgrammar ({=cg:+0} ms with llguidance). The first structured request after start-up took {=first:#,0} ms with xgrammar and {=firstg:#,0} ms with llguidance, so I'd warm the engine up before traffic arrives. The facts were the model's either way: {=rs:0} of 60 fields right with the schema, {=rf:0} without.\"",
   "cannotConclude": [
     "How a bigger model behaves: a 70B model writes valid JSON far more often unprompted, so the grammar buys less, and its slower steps hide the mask's cost better.",
     "The cost of large or deeply nested schemas: these are five fields. Compile time and per-step work grow with the grammar, and some schema features (patterns, long enums) cost much more.",

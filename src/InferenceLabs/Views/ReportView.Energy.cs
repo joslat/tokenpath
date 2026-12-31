@@ -145,8 +145,10 @@ public sealed partial class ReportView
 
         var tableHost = new ContentControl();
         // Each sweep priced at once: the level to serve at, inside the lab's latency targets when it sets them.
-        double? itlTarget = _ctx.ParamDefs.ContainsKey("itl_slo") ? ParamNum("itl_slo", 25) : null;
-        double? ttftTarget = _ctx.ParamDefs.ContainsKey("ttft_slo") ? ParamNum("ttft_slo", 500) : null;
+        // The targets as the sweep ran with them (Lab 5's curve step, else a step called "sweep"), like its knee.
+        string? sweepStep = _ctx.Lab.Curve is { Step.Length: > 0 } cv ? cv.Step : _ctx.Lab.Step("sweep") is not null ? "sweep" : null;
+        double? itlTarget = _ctx.ParamDefs.ContainsKey("itl_slo") ? ParamNum("itl_slo", 25, sweepStep) : null;
+        double? ttftTarget = _ctx.ParamDefs.ContainsKey("ttft_slo") ? ParamNum("ttft_slo", 500, sweepStep) : null;
         var sweepList = (sweeps ?? new()).Where(s => s.Points.Any(p => p.Get("nvidia_energy_per_output_token") is double)).ToList();
         var sweepHost = new StackPanel { Spacing = 12, Name = "SweepCost" };
         // The percentile the lab judges its targets at: Lab 5's curve panel and knee use p50, Lab 2's sweep p95.

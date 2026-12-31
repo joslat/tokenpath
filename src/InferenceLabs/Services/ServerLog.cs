@@ -91,7 +91,8 @@ public sealed class ServerLog
         return null;
     }
 
-    /// <summary>The server log of a step's latest successful run (a service step, or a step that starts its own server).</summary>
+    /// <summary>The server log of a step's latest successful run (a service step, or a step that starts its own server),
+    /// or of the run pinned for it while a shared result is built.</summary>
     public static ServerLog? ForStep(LabContext ctx, string stepId) =>
-        ctx.Notebook.Latest(stepId) is RunRecord rec ? Load(Path.Combine(Paths.ResolveRunDir(rec.RunDir), "server.log")) : null;
+        ctx.RunOf(stepId) is RunRecord rec ? Load(Path.Combine(Paths.ResolveRunDir(rec.RunDir), "server.log")) : null;
 }

@@ -361,6 +361,83 @@ public class ReplayTests
         Assert.NotNull(r.Simulator);
     }
 
+    /// <summary>
+    /// Two replicas behind a KV-aware router, recorded and replayed: the server line names them, every call's route is
+    /// in the file, the metrics keep a series per engine, and the replay draws the same run on the same replicas.
+    /// </summary>
+    [Fact]
+    public async Task ARunOnTwoReplicasIsRecordedWithItsRoutesAndReplaysOnTheSameReplicas()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        string sessions = TempFolder();
+        string path;
+        LaneShape[] recorded;
+        (int? Replica, int Used)[] routes;
+        using (var c = new ObservatoryController(Sim(sessions)))
+        {
+            c.SelectSimulatedReplicas(2, Simulation.SimRouting.KvAware);
+            await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
+            await Task.Delay(700, ct);
+            c.StartRecording();
+            await c.RunAgentsAsync(4).WaitAsync(TimeSpan.FromSeconds(30), ct);
+            await Task.Delay(600, ct);
+            path = c.StopRecording()!;
+            recorded = Shape(c.Hub);
+            lock (c.Hub.Sync) routes = c.Hub.Lanes.Select(l => (l.Replica, l.ReplicasUsed)).ToArray();
+        }
+        Assert.All(routes, r => Assert.NotNull(r.Replica));
+        string text = await File.ReadAllTextAsync(path, ct);
+        Assert.Contains("\"replicas\":2", text);
+        Assert.Contains("\"routing\":\"kv-aware\"", text);
+        Assert.Contains("\"engines\":[", text);
+
+        var session = ObserveSession.Load(path);
+        Assert.Empty(session.Skipped);
+        Assert.Equal(8, session.Events.OfType<RouteEvent>().Count());           // 4 agents, two calls each
+        Assert.Contains(session.Events, e => e is ServerEvent { Server: { Replicas: 2, Routing: "kv-aware" } });
+        Assert.Contains(session.Events, e => e is MetricsEvent { Snapshot.Engines.Count: 2 });
+
+        using var r = new ObservatoryController(Sim(TempFolder()));
+        r.NarrateReplay = false;
+        await r.StartReplayAsync(path, speed: 4, ct);
+        Assert.Equal(2, r.Hub.Server.Replicas);
+        Assert.Equal("kv-aware", r.Hub.Server.Routing);
+        await r.Player!.Completion.WaitAsync(TimeSpan.FromSeconds(30), ct);
+        AssertSameRun(recorded, Shape(r.Hub), tolerance: FileRounding);
+        lock (r.Hub.Sync) Assert.Equal(routes, r.Hub.Lanes.Select(l => (l.Replica, l.ReplicasUsed)).ToArray());
+        Assert.Equal(2, r.Hub.Metrics!.Engines!.Count);
+    }
+
+    /// <summary>A session from before replicas existed still loads and plays as one engine: nothing in it changes meaning.</summary>
+    [Fact]
+    public async Task AnOldOneEngineSessionStillLoadsAsOneEngine()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var session = ObserveSession.Load(WriteSession(TempFolder(), OneAgentSession + """
+
+            {"t":0.42,"e":"metrics","m":{"at":0.42,"path":"/metrics","running":1,"waiting":0,"kv":0.1,"pq":1400,"ph":0,"found":["num_requests_running"]}}
+            """));
+        Assert.Empty(session.Skipped);
+        var server = Assert.Single(session.Events.OfType<ServerEvent>()).Server;
+        Assert.Equal((1, (string?)null), (server.Replicas, server.Routing));
+        Assert.Null(Assert.Single(session.Events.OfType<MetricsEvent>()).Snapshot.Engines);
+        Assert.Empty(session.Events.OfType<RouteEvent>());
+
+        var hub = new ObservatoryHub();
+        using var player = new SessionPlayer(hub, session, speed: 8);
+        player.Begin();
+        Assert.Equal(1, hub.Server.Replicas);
+        await player.Completion.WaitAsync(TimeSpan.FromSeconds(10), ct);
+        var lane = Assert.Single(Shape(hub));
+        Assert.Equal(LaneStatus.Done, lane.Status);
+        lock (hub.Sync) Assert.Null(hub.Lanes[0].Replica);
+
+        // Written back out, one engine adds no new keys: the file reads as it did.
+        string again = SessionJson.WriteEvent(new ServerEvent(0, server), 0);
+        Assert.DoesNotContain("replicas", again);
+        Assert.DoesNotContain("routing", again);
+    }
+
     [Fact]
     public async Task AnIdleLeadInIsSkipped()
     {

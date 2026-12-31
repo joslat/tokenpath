@@ -60,6 +60,10 @@ public sealed class AgentLane
     public string ToolResult { get; internal set; } = "";
     public string Answer { get; internal set; } = "";
     public List<(AgentStep Step, Usage Usage)> Usages { get; } = [];
+    /// <summary>With two replicas: the replica (0-based) the router sent this agent's latest call to, or null.</summary>
+    public int? Replica { get; internal set; }
+    /// <summary>With two replicas: a bit per replica this agent's calls went to in this run (3 = both).</summary>
+    public int ReplicasUsed { get; internal set; }
 
     public bool Active => Status is LaneStatus.WaitingFirstToken or LaneStatus.Streaming or LaneStatus.RunningTool;
 }
@@ -77,10 +81,13 @@ public enum VisualEventKind : byte
     ToolFinished,
     /// <summary>Every request leaves the picture (a replay starts or ends): the scene drops what it was drawing.</summary>
     Cleared,
+    /// <summary>With two replicas, the router picked one for a request.</summary>
+    Routed,
 }
 
 /// <summary>
 /// A compact event for the visuals. <see cref="A"/>, <see cref="B"/>, <see cref="C"/> carry kind-specific numbers:
-/// RequestSent: estimated prompt tokens, max tokens; Tokens: count; RequestDone: prompt, completion, cached (−1 = not reported).
+/// RequestSent: estimated prompt tokens, max tokens; Tokens: count; RequestDone: prompt, completion, cached (−1 = not reported);
+/// Routed: the replica (0-based).
 /// </summary>
 public readonly record struct VisualEvent(VisualEventKind Kind, int Agent, long RequestId, AgentStep Step, int A, int B, int C, double At);

@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.LogicalTree;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
@@ -43,6 +44,38 @@ public class ViewTests
     }
 
     static SKColor Pixel(SKBitmap b, int x, int y) => b.GetPixel(x, y);
+
+    /// <summary>The replicas menu: one engine by default; picking two behind a KV-aware router starts Simulated on them.</summary>
+    [Fact]
+    public async Task TheReplicasMenuPicksTwoReplicasAndARoutingPolicy()
+    {
+        await Session.Value.Dispatch(async () =>
+        {
+            var view = new ObservatoryView(new ObservatoryOptions { Mode = ObservatoryMode.Simulated, UseNvidiaSmi = false, Agents = 4 });
+            var w = new Window { Width = 1500, Height = 950, Content = view };
+            w.Show();
+            for (int i = 0; i < 100 && !view.Hub.Server.Connected; i++) await Pump(w, 0.05);
+            Assert.Equal(["✓ One replica", "Two replicas · round-robin", "Two replicas · KV-aware routing"], view.ReplicaChoices());
+            var button = view.GetLogicalDescendants().OfType<Button>().Single(b => b.Name == "TourObserveReplicas");
+            Assert.True(button.IsVisible);
+            Assert.Equal("1 replica ▾", button.Content);
+
+            Assert.True(view.PickReplicas(2, Simulation.SimRouting.KvAware));
+            for (int i = 0; i < 100 && view.Controller.Simulator?.Replicas != 2; i++) await Pump(w, 0.05);
+            await Pump(w, 0.3);
+            Assert.Equal(2, view.Hub.Server.Replicas);
+            Assert.Equal("✓ Two replicas · KV-aware routing", view.ReplicaChoices()[2]);
+            Assert.Equal("2 replicas · KV-aware ▾", button.Content);
+            // The engine region now spans the router and both replicas.
+            var regions = view.TourRegions().ToDictionary(r => r.Name, r => r.Box);
+            Assert.True(regions["TourEngine"].Contains(regions["TourQueue"]) && regions["TourEngine"].Contains(regions["TourBatch"]));
+            Assert.True(regions["TourStack"].Inflate(4).Contains(regions["TourEngine"]));
+            Assert.Equal(2, view.Scene.Layout!.Replicas);
+            w.Close();
+            view.Dispose();
+            return true;
+        }, TestContext.Current.CancellationToken);
+    }
 
     [Fact]
     public async Task ObservatoryViewDrawsThroughTheCompositorAndDisposes()

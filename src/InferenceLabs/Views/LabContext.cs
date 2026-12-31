@@ -270,10 +270,21 @@ public sealed class LabContext
     /// <summary>Every parameter's current value, kept with a run.</summary>
     public Dictionary<string, string> ParamSnapshot() => Lab.Params.ToDictionary(p => p.Id, p => Param(p.Id));
 
-    /// <summary>A parameter's value as the latest run of <paramref name="stepId"/> used it, or the current value when
-    /// that run didn't keep it (or there is none).</summary>
+    /// <summary>A parameter's value as the run of <paramref name="stepId"/> used it (its latest, or the run pinned for it
+    /// while a report with a shared result is built: see <see cref="RunOf"/>), or the current value when that run didn't
+    /// keep it (or there is none).</summary>
     public string ParamAtRun(string id, string? stepId) =>
-        stepId is { Length: > 0 } && Notebook.Latest(stepId)?.Params is { } ps && ps.TryGetValue(id, out var v) ? v : Param(id);
+        stepId is { Length: > 0 } && RunOf(stepId)?.Params is { } ps && ps.TryGetValue(id, out var v) ? v : Param(id);
+
+    /// <summary>
+    /// Runs to read instead of a step's latest one, while the report of a lab that shares a result is built: the server
+    /// run that answered the measurements, which a later start of the same step (Observe's Start vLLM, say) doesn't
+    /// replace. Null otherwise.
+    /// </summary>
+    public Dictionary<string, RunRecord>? Pinned { get; set; }
+
+    /// <summary>The run a step's numbers are read from: the pinned one, else its latest successful run.</summary>
+    public RunRecord? RunOf(string stepId) => Pinned is { } p && p.TryGetValue(stepId, out var r) ? r : Notebook.Latest(stepId);
 
     /// <summary>The plan's value for a parameter and why, when the current value is the plan's; else null.</summary>
     public PlanValue? FromPlan(string id) =>
@@ -400,21 +411,23 @@ public sealed class LabContext
 
     public AiperfResult? LatestResult(string stepId)
     {
-        var rec = Notebook.Latest(stepId);
+        var rec = RunOf(stepId);
         return rec == null ? null : AiperfResult.Load(Paths.ResolveRunDir(rec.RunDir));
     }
 
-    /// <summary>The points of a step's latest concurrency sweep, in order (empty if it hasn't run).</summary>
+    /// <summary>The points of a step's latest concurrency sweep (or its pinned run's), in order (empty if it hasn't run).</summary>
     public List<AiperfResult> LatestSweep(string stepId)
     {
-        var rec = Notebook.Latest(stepId);
+        var rec = RunOf(stepId);
         return rec == null ? new() : AiperfResult.LoadSweep(Paths.ResolveRunDir(rec.RunDir));
     }
 
     /// <summary>
     /// The measured value behind a prediction. Metric syntax:
-    /// "time_to_first_token.p50" (the step's latest AIPerf run) ·
-    /// "log:kv_tokens[@step][/divisor]" (a vLLM server log, see ServerLog) ·
+    /// Steps are read at <see cref="RunOf"/>: their latest run, or the pinned one.
+    /// "time_to_first_token.p50" (the step's AIPerf run) ·
+    /// "log:kv_tokens[@step][/divisor[@step]]" (a vLLM server log, see ServerLog; a parameter divisor is read at its own
+    /// step's run when it names one, else at this step's) ·
     /// "sweep:max:metric.stat" · "sweep:at:16:metric.stat" ·
     /// "sweep:last_under:metric.stat:limit" (highest concurrency whose value is still ≤ limit; limit is a number or a parameter id) ·
     /// "sweep:top" (the highest concurrency measured) · "sweep:peak_at:metric.stat" (the concurrency where the metric is largest).
@@ -427,7 +440,15 @@ public sealed class LabContext
             {
                 var body = metric[4..];
                 double div = 1;
-                if (body.IndexOf('/') is int sl and > 0) { var d = body[(sl + 1)..]; div = Num(d) ?? Num(Param(d)) ?? 1; body = body[..sl]; }
+                // A parameter divisor as it was at the step's run, like the report's step-bound values.
+                if (body.IndexOf('/') is int sl and > 0)
+                {
+                    var d = body[(sl + 1)..];
+                    string dStep = stepId;
+                    if (d.IndexOf('@') is int da and > 0) { dStep = d[(da + 1)..]; d = d[..da]; }
+                    div = Num(d) ?? Num(ParamAtRun(d, dStep)) ?? 1;
+                    body = body[..sl];
+                }
                 var step = stepId;
                 if (body.IndexOf('@') is int at and > 0) { step = body[(at + 1)..]; body = body[..at]; }
                 return ServerLog.ForStep(this, step)?.Get(body) / div;
@@ -451,7 +472,8 @@ public sealed class LabContext
                         var peak = pts.Where(p => p.GetPath(parts[2]) is double).OrderByDescending(p => p.GetPath(parts[2])!.Value).FirstOrDefault();
                         return peak?.Concurrency;
                     case "last_under":
-                        var limit = Num(parts[3]) ?? Num(Param(parts[3]));
+                        // The target as it was when the sweep ran (goodput used that one), not as it is now.
+                        var limit = Num(parts[3]) ?? Num(ParamAtRun(parts[3], stepId));
                         if (limit == null) return null;
                         double? best = null;
                         foreach (var p in pts)
@@ -470,7 +492,7 @@ public sealed class LabContext
     }
 
     /// <summary>
-    /// A string captured from a step's latest run: "out:regex" searches the step's saved output (console.log),
+    /// A string captured from a step's run (latest, or pinned: <see cref="RunOf"/>): "out:regex" searches the step's saved output (console.log),
     /// "file:glob:regex" the files matching glob in its run folder ("**/name" searches subfolders). The last match
     /// wins; its first group if it has one.
     /// </summary>
@@ -482,7 +504,7 @@ public sealed class LabContext
             if (metric.StartsWith("out:")) { glob = "console.log"; rx = metric[4..]; }
             else if (metric.StartsWith("file:") && metric.IndexOf(':', 5) is int i and > 5) { glob = metric[5..i]; rx = metric[(i + 1)..]; }
             else return null;
-            var rec = Notebook.Latest(stepId);
+            var rec = RunOf(stepId);
             if (rec == null) return null;
             var dir = Paths.ResolveRunDir(rec.RunDir);
             if (!Directory.Exists(dir)) return null;

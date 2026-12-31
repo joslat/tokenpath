@@ -14,6 +14,37 @@ public sealed partial class ReportView
 {
     readonly Dictionary<string, (double? n, string? s)> _vals = new();
 
+    /// <summary>Set while the report is built: steps a shared result reads that different starts of one server
+    /// answered, as the reason it isn't offered.</summary>
+    string? _split;
+
+    /// <summary>Set while the report is built: for each pinned server, the measured steps its pinned start answered.</summary>
+    readonly Dictionary<string, List<string>> _answered = new();
+
+    /// <summary>
+    /// Pins, for the whole report build (RefreshCore), each server a lab's share block maps to the start that answered
+    /// its measurements, so every section, the predictions and the shared JSON quote the same KV cache even after a
+    /// later start (each start sizes it from the memory free then). Labs share one result at most.
+    /// </summary>
+    void PinAnsweringStarts()
+    {
+        _split = null;
+        _answered.Clear();
+        var share = _ctx.Lab.Report.FirstOrDefault(b => b.Type == "share")?.Share;
+        _noteServer = share?.Server;
+        _ctx.Pinned = share is null ? null : AnsweringStarts(share, out _split);
+    }
+
+    /// <summary>The server the report header's note describes: the share block's own (the model and KV cache).</summary>
+    string? _noteServer;
+
+    void Unpin()
+    {
+        _ctx.Pinned = null;
+        _answered.Clear();
+        _vals.Clear();
+    }
+
     /// <summary>Builds every declared section; returns the filled "say it" paragraph.</summary>
     string GenericSections()
     {
@@ -28,6 +59,11 @@ public sealed partial class ReportView
                 case "compare": _root.Children.Add(Section(title, sub, CompareBlock(b, title))); break;
                 case "sweeps": _root.Children.Add(Section(title, sub, SweepsBlock(b, title))); break;
                 case "csv": _root.Children.Add(Section(title, sub, CsvBlock(b))); break;
+                case "share" when b.Share is { } share:
+                    var result = LabResultFrom(share);
+                    _root.Children.Add(ShareSection(title, sub, result.Problem(share), result.ToJson(), LabResult.Folder(_ctx.Lab.Id),
+                        $"community/results/{_ctx.Lab.Id}", result.FileName(), Fill(share.Summary)));
+                    break;
                 default:
                     var text = Fill(b.Text);
                     _root.Children.Add(Section(title, sub, Ui.Card(RichText.Build(text, _ctx.Glossary, 15), 16)));
@@ -37,6 +73,162 @@ public sealed partial class ReportView
         }
         return Fill(_ctx.Lab.Say);
     }
+
+    // ---------------------------------------------------------- the card's result, for community/results
+
+    /// <summary>
+    /// The result a "share" block declares, from your runs: the card and driver Setup read with nvidia-smi, vLLM's
+    /// version from the Ready check, the model as the server ran it, the settings and the numbers.
+    /// </summary>
+    LabResult LabResultFrom(ReportShare sh)
+    {
+        var reading = InferenceSizer.Core.GpuReading.Parse(_ctx.App.Ready.Gpu);
+        var card = reading is null ? null : _ctx.App.Gpus.Match(reading);
+        var steps = sh.Results.SelectMany(f => StepsOf(f.Value)).Distinct().ToList();
+        // Built inside RefreshCore, with each server pinned to the start that answered (PinAnsweringStarts).
+        var runs = steps.Select(_ctx.RunOf).OfType<RunRecord>().ToList();
+        string modelStep = sh.Server ?? steps.FirstOrDefault() ?? "";
+        string model = _ctx.ParamAtRun(sh.Model, modelStep).Trim();
+
+        var settings = new SortedDictionary<string, double>(StringComparer.Ordinal);
+        foreach (var f in sh.Settings)
+            if (Val(f.Value).n is double v && double.IsFinite(v)) settings[f.Key] = Math.Round(v, 3);
+        var results = new SortedDictionary<string, double>(StringComparer.Ordinal);
+        foreach (var f in sh.Results)
+            if (Val(f.Value).n is double v && double.IsFinite(v)) results[f.Key] = Math.Round(v, 3);
+
+        return new LabResult
+        {
+            Lab = _ctx.Lab.Id,
+            Card = reading?.Name ?? "",
+            CardId = card?.Id,
+            MemoryGb = reading is { MemoryMiB: > 0 } r ? Math.Round(r.MemoryMiB / 1024, 1) : 0,
+            Driver = reading?.Driver ?? "",
+            Engine = CardResult.EngineFrom(_ctx.MeasureText(@"out:^vLLM (\S+)", sh.EngineStep), null),
+            Date = (runs.Count > 0 ? runs.Min(x => x.StartedUtc).ToLocalTime() : DateTime.Now).ToString("yyyy-MM-dd", Inv),
+            Model = model,
+            Settings = settings,
+            Results = results,
+            Missing = WrongServer(sh) ?? _split ?? MixedRuns(sh, model, steps),
+            EngineHint = $"run {Titled(sh.EngineStep)} again",
+        };
+    }
+
+    /// <summary>
+    /// For each server a share block maps, the start that answered its measured steps' latest runs, to read its model
+    /// and log at; split names steps that different starts of one server answered (each start has its own model,
+    /// settings and KV cache), which no single figure can describe.
+    /// </summary>
+    Dictionary<string, RunRecord>? AnsweringStarts(ReportShare sh, out string? split)
+    {
+        var pins = new Dictionary<string, RunRecord>();
+        split = null;
+        foreach (var server in sh.Served.Values.Distinct())
+        {
+            var answered = sh.Served.Where(kv => kv.Value == server).OrderBy(kv => _ctx.StepNumber(kv.Key))
+                .Select(kv => (Step: kv.Key, By: _ctx.Notebook.Latest(kv.Key) is { } run ? AnsweredBy(sh, run) : null))
+                .Where(x => x.By?.StepId == server).ToList();
+            var starts = answered.Select(x => x.By!).Distinct().ToList();
+            if (starts.Count == 1) { pins[server] = starts[0]; _answered[server] = answered.Select(x => x.Step).ToList(); }
+            else if (starts.Count > 1)
+                split ??= $"{StepList(answered.Select(x => x.Step).ToList())} ran against different starts of {Titled(server)}, each with its own model, settings and KV cache (sized from the memory free at that start): run them again after one start";
+        }
+        return pins.Count > 0 ? pins : null;
+    }
+
+    /// <summary>The server run that answered a measured step's run: the last of the share block's servers (or rivals)
+    /// ready before it.</summary>
+    RunRecord? AnsweredBy(ReportShare sh, RunRecord run)
+    {
+        var servers = sh.Rivals.Concat(sh.Served.Values).ToHashSet();
+        return _ctx.Notebook.Runs.Where(r => servers.Contains(r.StepId) && r.ExitCode == 0 && r.StartedUtc <= run.StartedUtc)
+            .MaxBy(r => r.StartedUtc);
+    }
+
+    /// <summary>The steps a named value reads, through the values it's computed from.</summary>
+    IEnumerable<string> StepsOf(string name, int depth = 0)
+    {
+        if (depth > 8 || !_ctx.Lab.Values.TryGetValue(name, out var d)) yield break;
+        if (d.Op is { Length: > 0 })
+        {
+            foreach (var s in StepsOf(d.A ?? "", depth + 1)) yield return s;
+            foreach (var s in StepsOf(d.B ?? "", depth + 1)) yield return s;
+        }
+        else if (d.Step is { Length: > 0 } st && d.Param is not { Length: > 0 }) yield return st;
+    }
+
+    /// <summary>A measured step whose latest run another server answered (the last server ready before it wasn't the
+    /// one the share block names for it), or that no server answered, as the reason the result isn't offered.</summary>
+    string? WrongServer(ReportShare sh)
+    {
+        foreach (var (step, server) in sh.Served.OrderBy(kv => _ctx.StepNumber(kv.Key)))
+        {
+            if (_ctx.Notebook.Latest(step) is not RunRecord run) continue;
+            var by = AnsweredBy(sh, run);
+            int n = _ctx.StepNumber(step), v = _ctx.StepNumber(server);
+            if (by is null) return $"step {n} ran with no server of this lab ready before it: start {Titled(server)}, then run step {n} again";
+            if (by.StepId != server) return $"step {n} ran against {Titled(by.StepId)}, not {Titled(server)}: start step {v}, then run step {n} again";
+        }
+        return null;
+    }
+
+    /// <summary>
+    /// A step the result reads, or a server it maps, whose latest run used another model or another value of a shared
+    /// setting than the result says (its command uses that parameter): Lab 3's step 6 left from an earlier model, or
+    /// station 1's floor from one. Runs recorded before parameters were kept aren't checked.
+    /// </summary>
+    string? MixedRuns(ReportShare sh, string model, IEnumerable<string> steps)
+    {
+        // Each expected value with where it comes from, so the message can say which run sets the standard.
+        string From(string? step)
+        {
+            if (step is not { Length: > 0 } s || _ctx.RunOf(s)?.Params is null) return "the current value";
+            // A pinned server: the start that answered these steps, which may not be its latest.
+            if (_ctx.Pinned?.ContainsKey(s) == true)
+                return $"as step {_ctx.StepNumber(s)} ran for {Numbers(_answered.GetValueOrDefault(s) ?? [])}";
+            return $"as step {_ctx.StepNumber(s)} ran";
+        }
+        var expected = new List<(string Param, string Label, string Value, string From)> { (sh.Model, "the model", model, From(sh.Server ?? steps.FirstOrDefault())) };
+        foreach (var f in sh.Settings)
+            if (_ctx.Lab.Values.TryGetValue(f.Value, out var d) && d.Param is { Length: > 0 } p && d.Op is not { Length: > 0 })
+                expected.Add((p, $"\"{f.Label}\"", _ctx.ParamAtRun(p, d.Step).Trim(), From(d.Step)));
+        var stale = new List<string>();
+        string? why = null;
+        (string Param, string Label, string Value)? first = null;
+        foreach (var step in steps.Concat(sh.Served.Values).Distinct().OrderBy(_ctx.StepNumber))
+        {
+            if (_ctx.RunOf(step)?.Params is not { } ps) continue;
+            string cmd = _ctx.Lab.Step(step) is { } sd ? _ctx.CommandFor(sd) : "";
+            foreach (var (p, label, value, from) in expected)
+                if (Regex.IsMatch(cmd, @"\{\{" + Regex.Escape(p) + @"(\.\w+)?\}\}") && ps.TryGetValue(p, out var at) && at.Trim() != value)
+                {
+                    stale.Add(step);
+                    why ??= $"{label} {at.Trim()}, not {value} ({from})";
+                    first ??= (p, label, value);
+                    break;
+                }
+        }
+        if (stale.Count == 0) return null;
+        // When the box has moved on from the expected value, running again as it stands would repeat the mismatch.
+        var (fp, fl, fv) = first!.Value;
+        string again(string which) => _ctx.Param(fp).Trim() != fv
+            ? $"set {fl} back to {fv} and run {which} again"
+            : $"run {which} again with the same values";
+        if (stale.Count == 1) return $"{Titled(stale[0])} ran with {why}: {again("it")}";
+        var rest = stale.Skip(1).ToList();
+        return $"{Titled(stale[0])} ran with {why}; {Numbers(rest)} {(rest.Count == 1 ? "differs" : "differ")} in it or another setting: {again(Numbers(stale))}";
+    }
+
+    /// <summary>"step 6", or "steps 5 and 6", for a message.</summary>
+    string Numbers(List<string> ids) => ids.Count == 0 ? "its steps" : ids.Count == 1 ? $"step {_ctx.StepNumber(ids[0])}"
+        : "steps " + string.Join(", ", ids.Take(ids.Count - 1).Select(id => _ctx.StepNumber(id).ToString(Inv))) + " and " + _ctx.StepNumber(ids[^1]).ToString(Inv);
+
+    /// <summary>"step 3 (Agents sharing one prefix)", or "steps 3 and 6", for a message.</summary>
+    string StepList(List<string> ids) => ids.Count == 1 ? Titled(ids[0])
+        : "steps " + string.Join(", ", ids.Take(ids.Count - 1).Select(id => _ctx.StepNumber(id).ToString(Inv))) + " and " + _ctx.StepNumber(ids[^1]).ToString(Inv);
+
+    /// <summary>"step 11 (Serve the model with vLLM)": a step as the share messages name it.</summary>
+    string Titled(string id) => $"step {_ctx.StepNumber(id)} ({_ctx.Lab.Step(id)?.Title})";
 
     // ---------------------------------------------------------- values
 
@@ -280,7 +472,8 @@ public sealed partial class ReportView
                 chart.Series.Add(cs);
             }
             if (ch.Target is { Length: > 0 } tgt &&
-                (double.TryParse(tgt, NumberStyles.Float, Inv, out var tv) || double.TryParse(_ctx.Param(tgt), NumberStyles.Float, Inv, out tv)))
+                // A parameter target as the first series' sweep ran with it, so the line agrees with the knee.
+                (double.TryParse(tgt, NumberStyles.Float, Inv, out var tv) || double.TryParse(_ctx.ParamAtRun(tgt, series.FirstOrDefault().Step), NumberStyles.Float, Inv, out tv)))
                 chart.HLines.Add(($"{Fill(ch.TargetLabel)} {tv:0.##}", tv));
             charts.Add(chart);
         }

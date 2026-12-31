@@ -62,8 +62,16 @@ model a card's plan offers in its place, is listed.
 ## Sharing your card's result
 
 Lab 2's report saves a card result to `community/results/` (**Share your card's result**, then **Save for a pull
-request**). Run `python tools/community/make_table.py` to add it to the table in `community/README.md`, and send both in
-a pull request. The content checks validate every result file and that the table is up to date.
+request**); Labs 3 and 5 save theirs to `community/results/lab3/` and `lab5/`. Run
+`python tools/community/make_table.py` to add it to its table in `community/README.md`, and send both in a pull
+request. The content checks validate every result file and that the tables are up to date.
+
+Another lab can offer a result without new app code: add a `share` block to its report in its generator. It names
+the lab's values to save as settings and results, with a key, a label and a format each, and the table's columns
+follow from it. When the lab starts more than one server, `served` maps each measured step to the server it must
+have run against. Then give the lab a section in `community/README.md` with its `<!-- labN:start -->` and
+`<!-- labN:end -->` markers, where `make_table.py` writes its table. See Labs 3 and 5 (`tools/labgen/make_lab3.py`,
+`make_lab5.py`).
 
 ## Writing a story
 
@@ -115,6 +123,17 @@ first appears, and say what a number means rather than only what it is.
 `.github/workflows/ci.yml` builds, runs the tests and the content checks on Windows. To save Actions minutes, it runs
 only for a pull request into `main` that touches code or content, or when started by hand from the Actions tab. Pushes
 to a branch start nothing.
+
+## Making a release
+
+`python tools/release/package.py --version 0.3.0` builds `dist/tokenpath-0.3.0-win-x64.zip`: the app published
+self-contained for Windows x64 (no .NET install needed), with `content/`, the lab tools and `community/` beside it,
+and `Tokenpath.cmd` to open it. The app finds `content/` by walking up from its own folder, so the zip runs from
+wherever it's unzipped.
+
+Pushing a tag such as `v0.3.0` runs `.github/workflows/release.yml`: the content checks, then the same script on
+GitHub, and a release with the zip and notes generated from the pull requests since the last one. Run by hand from the
+Actions tab, the workflow builds the zip as a run artifact only, with no release.
 
 ## Licence
 

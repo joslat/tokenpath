@@ -96,7 +96,7 @@ The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more
 - Windows 10 or 11 with WSL 2 and Ubuntu 24.04
 - An NVIDIA GPU with 8 GB or more and a current Windows driver. **The labs are tested on an RTX 3070 (8 GB)** with driver 560.94; NIM in Lab 5 needs driver 580 or later and says so before downloading anything.
   - **On another card:** the labs need its **memory bus width** (Labs 2 and 5) and **memory bandwidth** (Labs 2, 11 and 12), which nvidia-smi doesn't report. Setup recognises the card, and the labs take both values from it: 25 GeForce cards from the RTX 3060 to the 5090 are described in `content/gpus/`. For a card that isn't there, type the bus width into Labs 2 and 5 and the bandwidth into Labs 2, 11 and 12; the help next to each says where to look. If Setup can't see your card, or found the wrong one, pick yours under *Your GPU* on the Setup page. With no card found, the values are the 3070's: 256 bits and 448 GB/s.
-- The [.NET 10 SDK](https://dotnet.microsoft.com/download)
+- The [.NET 10 SDK](https://dotnet.microsoft.com/download), unless you use a release's ready-to-run zip (see [Run it](#run-it))
 - Git, to get the code (`winget install Git.Git`)
 - Docker Desktop with WSL integration, for Labs 5 and 9
 - A free API key from [build.nvidia.com](https://build.nvidia.com) (Lab 1, and NIM images in Lab 5)
@@ -127,6 +127,12 @@ start-labs lab5            :: any lab, lab1 to lab12
 ```
 
 In PowerShell, type `.\start-labs.cmd`. `dotnet run --project src/InferenceLabs` works too.
+
+**Without the .NET SDK:** each [release](https://github.com/joslat/tokenpath/releases) has a ready-to-run zip for
+Windows. Unzip it anywhere and double-click `Tokenpath.cmd`, which takes the same page names (`Tokenpath calculator`).
+Your runs and notebooks stay in that folder's `runs/`: to keep them when you update, copy `runs/` into the next
+release's folder. The app isn't code-signed, so Windows SmartScreen may warn the first time: **More info → Run
+anyway**, or build it yourself from source.
 
 Start here shows the route and the lab to do next. Lab 1 needs only the hosted endpoint; Labs 2 to 5 and 10 to 12 need your GPU. Close games and video before a GPU lab, because vLLM gets only the GPU memory Windows leaves free.
 

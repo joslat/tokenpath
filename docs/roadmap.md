@@ -10,17 +10,17 @@ welcome: the items marked **good first contribution** need no deep knowledge of 
 |---|---|---|---|---|
 | 1 | [GPU profiles and lab planners](#1-gpu-profiles-and-lab-planners) | P1 | M | Every NVIDIA card gets the right numbers and models, not only the RTX 3070 |
 | 2 | [AIPerf dashboards](#2-aiperf-dashboards) | P1 | S–M | AIPerf's own dashboards one click from each report, and its live numbers beside the server's in Observe |
-| 3 | [CI and a second-machine test](#3-ci-and-a-second-machine-test) | P1 | S | Keeps the 250+ tests and the content checks green on every change |
+| 3 | [CI](#3-ci) | P1 | S | Keeps the 250+ tests and the content checks green on every change |
 | 4 | [A docs site](#4-a-docs-site) | P1 | S | A searchable home for the tour, the quickstart and the setup guide |
 | 5 | [Review leftovers](#5-review-leftovers) | P1 | S | Small known issues from the reviews |
 | 6 | [Observe: simulated GPUs, scenarios and assist mode](#6-observe-simulated-gpus-scenarios-and-assist-mode) | P2 | M | See an H100 or a B200 serve the same agents; replay classic situations slowly, explained |
 | 7 | [Energy and cost per token](#7-energy-and-cost-per-token) | P2 | S | Joules and money per million tokens, from your own measurements, in the reports and the Calculator |
 | 8 | [New labs](#8-new-labs) | P2 | M–L | Quantization, long context, engines compared, structured output, LoRA |
-| 9 | [Share a card's results](#9-share-a-cards-results) | P2 | S | A community table of decode floors and knees, card by card (built for Lab 2) |
+| 9 | [Share a card's results](#9-share-a-cards-results) | P2 | S | Community tables of decode floors, prefix caching and knees, card by card (built for Labs 2, 3 and 5) |
 | 10 | [AMD, Intel and Apple](#10-amd-intel-and-apple) | P3 | L | The vendor-neutral half of the labs on other GPUs |
 | 11 | [Native Linux and macOS, and releases](#11-native-linux-and-macos-and-releases) | P3 | M | No WSL on Linux; a download instead of a build |
 | 12 | [Learning features](#12-learning-features) | P3 | S–M | Spaced repetition, progress export |
-| 13 | [Observe extras](#13-observe-extras) | P3 | M | Two runs side by side, a replay as a GIF, a router with two replicas |
+| 13 | [Observe extras](#13-observe-extras) | P3 | M | Two runs side by side, a replay as a GIF, a router with two replicas (all three built) |
 | 14 | [Accessibility and polish](#14-accessibility-and-polish) | P3 | M | Keyboard-only use, screen readers, a light theme |
 
 Effort: **S** is hours to a day, **M** a few days, **L** a week or more.
@@ -63,8 +63,12 @@ Effort: **S** is hours to a day, **M** a few days, **L** a week or more.
   shows what its id says (its size and format) and `?` for the rest. Clicking a command's chip shows the same
   values.
 
-**Still to do:** the other labs still quote their default model's sizes in text (Labs 3, 5, 10 and 11, which a card's
-plan doesn't change), and the bigger tiers are estimated from the 3070's measured KV cache, not measured.
+- **The other labs' text follows the model too (built):** Labs 3, 5, 10 and 11 quote the model in their parameters
+  the same way: in the parameters' help, the predictions' hints, the steps' explanations and the reports. Set Lab 11's
+  model to Qwen3-8B and its KV prediction's hint reads 36 layers, each with 8 KV heads of 128 numbers. Numbers measured
+  in testing stay as measured, and say they're from the default model on an RTX 3070.
+
+**Still to do:** the bigger tiers are estimated from the 3070's measured KV cache, not measured.
 
 **The design:** cards become data, and the parts that behave differently become small, swappable strategies.
 
@@ -153,14 +157,13 @@ numbers into Observe, next to the server's and the GPU's. In stages, the first t
 
 **Good first contribution:** a plot config for one lab: which of AIPerf's plots matter there, and how its runs are named.
 
-## 3. CI and a second-machine test
+## 3. CI
 
 - **Built:** `.github/workflows/ci.yml` runs on `windows-latest`. It builds, runs the three test projects, and runs
   `tools/ci/check_content.py`: every generator reproduces its lab, chipcheck on every lab, and guidecheck. To save
   Actions minutes it runs only for a pull request into `main`, or by hand from the Actions tab. The real-GPU parts
   stay manual. See [CONTRIBUTING.md](https://github.com/joslat/tokenpath/blob/main/CONTRIBUTING.md).
-- **Still to do:** someone other than the author runs the [quickstart](quickstart.md) on a fresh PC and notes every
-  place it stumbles.
+- The second-machine test that was part of this item is [archived](#archived) until a second PC is available.
 
 ## 4. A docs site
 
@@ -320,8 +323,14 @@ engine version, fixed cost per token, effective bandwidth, each model's ITL, the
 targets. *Save for a pull request* writes it to `community/results/`; `tools/community/make_table.py` turns those files
 into the table in [community/README.md](https://github.com/joslat/tokenpath/blob/main/community/README.md), and the content checks keep it valid and up to date.
 
-**Still to do:** the same for Labs 3 and 5 (prefix-cache hit rates, the NIM knee), and a first result from each card
-family.
+**Built for Labs 3 and 5:** a lab's report can declare a `share` block that names which of its values a result holds,
+so any lab can offer one without new code. Lab 3's holds the KV cache, the TTFT with and without the prefix cache,
+the hit rates with one prefix and with many, and the settings they depend on; Lab 5's holds the ITL at one user, the
+bandwidth floor, the knee and the peak throughput, and counts only when the last server ready before the sweep was
+vLLM, not NIM. The card and driver come from Setup's reading. Each lab has its own folder in `community/results/`
+and its own table.
+
+**Still to do:** a first result from each card family.
 
 ## 10. AMD, Intel and Apple
 
@@ -350,7 +359,10 @@ The order follows demand and testers: whoever has the card and runs the labs mak
 
 - The app is Avalonia, so it runs on Linux and macOS; only the lab runner assumes `wsl.exe`. A runner that calls
   `bash` directly would make Linux a first-class platform, and macOS possible for the parts that don't need a GPU.
-- Releases: a self-contained build attached to each GitHub release, so trying Tokenpath doesn't need the .NET SDK.
+- **Releases (built):** `tools/release/package.py` publishes the app self-contained for Windows x64 and zips it with
+  the content, the lab tools, the community folder and a `Tokenpath.cmd` launcher. Pushing a version tag runs
+  `.github/workflows/release.yml`, which attaches that zip to a GitHub release, so trying Tokenpath doesn't need the
+  .NET SDK. Linux and macOS builds wait for the native runner above.
 
 ## 12. Learning features
 
@@ -370,13 +382,30 @@ The order follows demand and testers: whoever has the card and runs the labs mak
   the rectangle that changed, and unchanged pixels inside it transparent. A busy scene costs about 20–40 KB a frame:
   the bundled 16-agent sample at ¼× is about 1.6 MB, a one-agent run at 2× about 200 KB. A video
   export is still to do.
-- A router with two replicas, drawn as two engines, for Lab 7's KV-aware routing.
+- **A router with two replicas (built, in Simulated mode):** **1 replica ▾** next to the card picker puts two
+  engines behind a router, each a full simulated engine with its own batch, KV cache and prefix cache, drawn side by
+  side with each request's route. Round-robin sends requests in turn; KV-aware, like Dynamo's router, sends each to
+  the replica whose cache holds the longest start of its prompt (the less loaded one on a tie), unless that replica
+  holds more than 4 requests beyond the other. Two scenarios differ only in the routing (12,000-token caches, 16 agents
+  run three times). Measured in the app over five runs each: round-robin 62–67% prefix hits, with 8 to 10 agents
+  per run split over both replicas; KV-aware 81–88%, with 0 to 2. With the default 20,000-token caches the gap
+  shrinks (85% against 89% in a deterministic test): routing matters when caches are tight. Two narration cards explain the router and the hit rates. Approximations:
+  the router reads each replica's block table instantly (Dynamo learns it from KV events, with a delay), and its
+  load guard isn't Dynamo's cost function.
 
 ## 14. Accessibility and polish
 
 - Every action reachable from the keyboard, and names for screen readers on the custom-drawn parts.
 - A light theme.
 - Translations of the lab text.
+
+## Archived
+
+Ideas put aside until something changes.
+
+- **A second-machine test** (was part of item 3): someone other than the author runs the [quickstart](quickstart.md)
+  on a fresh PC with an NVIDIA card and notes every place it stumbles. Archived until a second PC is available: so
+  far the setup has only been run on the author's PC.
 
 ---
 

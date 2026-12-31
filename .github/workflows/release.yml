@@ -1,0 +1,66 @@
+# Builds the ready-to-run Windows download (tools/release/package.py) and attaches it to a GitHub release.
+#
+# It runs when a version tag such as v0.3.0 is pushed: that creates the release, with the zip and notes generated from
+# the pull requests since the last one (a tag with a suffix, such as v0.3.0-rc.1, makes a pre-release). Run by hand
+# from the Actions tab, on any branch or tag, it builds the zip as a run artifact only, with no release, to try a build
+# first. Nothing else starts it, to keep Actions minutes.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write   # to create the release and upload the zip
+
+jobs:
+  package:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+      PYTHONIOENCODING: utf-8
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "10.0.x"
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Version
+        id: version
+        shell: bash
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_TYPE" = "tag" ]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev.$GITHUB_RUN_NUMBER"; fi
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+
+      - name: Content checks
+        run: python tools/ci/check_content.py
+
+      - name: Package
+        run: python tools/release/package.py --version ${{ steps.version.outputs.version }} --out dist
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tokenpath-${{ steps.version.outputs.version }}-win-x64
+          path: dist/*.zip
+          retention-days: 14
+
+      - name: Release
+        if: github.event_name == 'push' && github.ref_type == 'tag'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/*.zip --title "Tokenpath $GITHUB_REF_NAME" --generate-notes $pre

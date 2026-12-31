@@ -63,6 +63,12 @@ public static class NarrationNames
         ["queue_pct"] = "share of the agents' time spent before a first token (queue + prefill), 0-100",
         ["decode_pct"] = "share of the agents' time spent decoding, 0-100",
         ["tool_pct"] = "share of the agents' time spent in tools, 0-100",
+        ["replicas"] = "engine replicas behind a router: 1, or 2 when the simulator models Lab 7's router",
+        ["replica_one_hit"] = "with two replicas: replica 1's prefix-cache hit rate since it started, 0-100 (%)",
+        ["replica_two_hit"] = "with two replicas: replica 2's prefix-cache hit rate since it started, 0-100 (%)",
+        ["split_agents"] = "with two replicas: agents in this run whose calls went to both replicas",
+        ["replica_one_running"] = "with two replicas: sequences running on replica 1",
+        ["replica_two_running"] = "with two replicas: sequences running on replica 2",
     };
 
     public static readonly IReadOnlyDictionary<string, string> Events = new Dictionary<string, string>(StringComparer.Ordinal)

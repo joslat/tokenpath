@@ -90,7 +90,7 @@ public static class DemoAgent
         Usage? usage = null;
         try
         {
-            await foreach (var e in backend.StreamAsync(new ChatRequest(model, messages, maxTokens, $"agent{agent + 1}.{step}"), ct).ConfigureAwait(false))
+            await foreach (var e in backend.StreamAsync(new ChatRequest(model, messages, maxTokens, $"agent{agent + 1}.{step}") { CallId = id }, ct).ConfigureAwait(false))
             {
                 switch (e)
                 {
