@@ -805,3 +805,27 @@ the runs used; Lab 5's floor uses the card picked by hand; a personal Hugging Fa
 Checks after the fixes: the content checks pass, the generators reproduce every lab, chipcheck and guidecheck are
 clean, the community table check passes, the zip builds (79 MB) with every lab tool and README link inside, and the
 tests pass: InferenceLabs 224 (3 skipped without WSL), Observatory 262 (2 skipped without python or a live server).
+
+## Round 31: the round 30 fixes
+
+One fresh reviewer checked round 30's fixes. No high; two mediums, both fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R31-1 | medium | Lab 5's knee read today's TTFT target while the target itself was now read at the sweep: change the target after the sweep and the report paired the sweep's 300 ms with a knee found at 500. | A sweep's limit and a log value's divisor are read as they were at the step's run. A test changes the target after the sweep: the knee and the target stay the sweep's. |
+| R31-2 | medium | The server check looked only at which server step was ready last: start the server again with another model after the measurement, and the result named the new model and its KV cache beside the old numbers. | The server's latest run must be the one that answered; otherwise the report asks for the measurement again. Tested. |
+
+Lows fixed as well: the two new narration values are registered (a test now keeps the documented names and the
+registry equal, which also found `weights_gb` undocumented); Assist says "all N sequences on replica X" when the
+other is idle, and its two-replica lines and the batching card's one-replica gate are tested; Lab 10's hint no
+longer reads "The 1.7B (1.7B parameters)"; Lab 11 says a long context adds about the same milliseconds to the
+smaller model's step, a bigger share of a shorter one; the packager explains when it isn't in a git clone and warns
+when tracked files have uncommitted changes; the content checks verify every share block's step names; the table
+script doesn't crash on a huge number; the KV-aware texts say "nearly every agent" stays on one replica.
+
+Left as low: the app rounds a value to 3 decimals before saving (to even), so at a boundary the table can differ by
+one in the last digit; and the lows of round 30.
+
+Checks after the fixes: the content checks pass (including the new share-block check), the generators reproduce
+every lab, chipcheck and guidecheck are clean, and the tests pass: InferenceLabs 225 (3 skipped without WSL),
+Observatory 263 (2 skipped without python or a live server).

@@ -25,6 +25,7 @@
     "itl_ms": "the server's mean inter-token latency in the last poll window (ms; else the last one seen)",
     "tool_ms": "the demo tool step's fixed pause (ms)",
     "bandwidth_gbs": "the serving card's peak memory bandwidth in GB/s: the simulated card's, the one in this PC (Live), or the one a session was recorded on",
+    "weights_gb": "the served model's weights in GB (NaN for a model Observe can't size)",
     "floor_ms": "the decode floor in ms: the model's weights read once at that bandwidth",
     "fixed_ms": "the fixed cost per step in ms (kernel launches, sampling, scheduling): the simulator's, or Lab 2's 1.05 ms",
     "floor_share": "the share of a one-user step spent reading the weights, 0-100: above 50 bandwidth sets the pace, below it the fixed cost",
@@ -209,7 +210,7 @@
       "when": "replicas == 2 && batch_finished && replica_one_hit >= 0 && replica_two_hit >= 0",
       "target": "TourEngineNumbers",
       "title": "Replica 1 hits {replica_one_hit:0}%, replica 2 {replica_two_hit:0}%",
-      "text": "That share of each replica's prompt tokens was already in its cache. {split_agents:0} of {agents:0} agents had calls on both replicas this run. Round-robin spreads each agent over both, so each cache needs room for every prompt or evicts and prefills again; KV-aware keeps an agent on one replica, where its prefix stays cached.",
+      "text": "That share of each replica's prompt tokens was already in its cache. {split_agents:0} of {agents:0} agents had calls on both replicas this run. Round-robin spreads each agent over both, so each cache needs room for every prompt or evicts and prefills again; KV-aware keeps nearly every agent on one replica, where its prefix stays cached.",
       "pause": true
     },
     {

@@ -196,7 +196,7 @@ lab = {
             "steps": [
                 long_step("small", "The smaller model: the same KV cache per token?",
                           "Repeats step 2 with the smaller model.",
-                          "{{model_small.kv_kib}} KiB of KV cache per token against the {{model.name}}'s {{model.kv_kib}}. With the defaults: the same per token, so the smaller weights leave a bigger KV cache in tokens, and ITL grows faster with the context, because the KV cache is a bigger share of what each step reads.",
+                          "{{model_small.kv_kib}} KiB of KV cache per token against the {{model.name}}'s {{model.kv_kib}}. With the defaults: the same per token, so the smaller weights leave a bigger KV cache in tokens, and a long context adds about the same milliseconds to each step: a bigger share of a shorter step.",
                           parts="kv,ttft,decode,stall", model="{{model_small}}", optional=True),
             ],
         },

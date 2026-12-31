@@ -199,7 +199,10 @@ def fmt(v: float, f: str) -> str:
         f = "#,0" if abs(v) >= 100 else "0.0" if abs(v) >= 10 else "0.00"
     d = len(f.split(".")[1]) if "." in f else 0
     # Halves away from zero, as .NET's custom formats round (Python's own format rounds them to even).
-    q = Decimal(repr(v)).quantize(Decimal(1).scaleb(-d), rounding=ROUND_HALF_UP)
+    try:
+        q = Decimal(repr(v)).quantize(Decimal(1).scaleb(-d), rounding=ROUND_HALF_UP)
+    except ArithmeticError:                      # a number too large to quantize: Python's own rounding then
+        q = v
     s = f"{q:,.{d}f}" if "," in f else f"{q:.{d}f}"
     if s.startswith("-") and not any(c in "123456789" for c in s):
         s = s[1:]

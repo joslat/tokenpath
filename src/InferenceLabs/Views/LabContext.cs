@@ -427,7 +427,8 @@ public sealed class LabContext
             {
                 var body = metric[4..];
                 double div = 1;
-                if (body.IndexOf('/') is int sl and > 0) { var d = body[(sl + 1)..]; div = Num(d) ?? Num(Param(d)) ?? 1; body = body[..sl]; }
+                // A parameter divisor as it was at the step's run, like the report's step-bound values.
+                if (body.IndexOf('/') is int sl and > 0) { var d = body[(sl + 1)..]; div = Num(d) ?? Num(ParamAtRun(d, stepId)) ?? 1; body = body[..sl]; }
                 var step = stepId;
                 if (body.IndexOf('@') is int at and > 0) { step = body[(at + 1)..]; body = body[..at]; }
                 return ServerLog.ForStep(this, step)?.Get(body) / div;
@@ -451,7 +452,8 @@ public sealed class LabContext
                         var peak = pts.Where(p => p.GetPath(parts[2]) is double).OrderByDescending(p => p.GetPath(parts[2])!.Value).FirstOrDefault();
                         return peak?.Concurrency;
                     case "last_under":
-                        var limit = Num(parts[3]) ?? Num(Param(parts[3]));
+                        // The target as it was when the sweep ran (goodput used that one), not as it is now.
+                        var limit = Num(parts[3]) ?? Num(ParamAtRun(parts[3], stepId));
                         if (limit == null) return null;
                         double? best = null;
                         foreach (var p in pts)

@@ -60,7 +60,7 @@
       "id": "two-replicas-kv-aware",
       "title": "Two replicas, KV-aware routing",
       "setup": "the same two replicas with 12,000-token KV caches and the same 16 agents, three times in a row, behind a KV-aware router.",
-      "watch": "The router looks at what each replica's cache holds and sends each request to the one that already has the longest start of its prompt (the less busy one on a tie). Each agent stays on one replica, so each cache holds only half the agents' prompts, they fit, and the second and third runs find them cached. Compare each replica's hit rate with the round-robin run.",
+      "watch": "The router looks at what each replica's cache holds and sends each request to the one that already has the longest start of its prompt (the less busy one on a tie). Nearly every agent stays on one replica (one or two may move when a replica gets busy), so each cache holds about half the agents' prompts, they fit, and the second and third runs find them cached. Compare each replica's hit rate with the round-robin run.",
       "target": "TourEngine",
       "agents": 16,
       "rounds": 3,

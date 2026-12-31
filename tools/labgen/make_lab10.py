@@ -201,7 +201,7 @@ lab = {
     ],
     "predictions": [
         {"id": "json_free", "step": "xgr", "label": "Free answers that parse as JSON (of 20)", "metric": "file:structured.txt:result free c1: json (\\d+)/", "unit": "",
-         "hint": "The {{model.name}} ({{model.params}} parameters), a clear instruction, temperature 0"},
+         "hint": "A model of {{model.params}} parameters, a clear instruction, temperature 0"},
         {"id": "itl_change", "step": "xgr", "label": "ITL change with the schema, one user (%)", "metric": "file:structured.txt:result change: itl1 ([-+][\\d.]+)%", "unit": "%",
          "hint": "A CPU mask per step against the GPU step (about 9 ms for the default model on an RTX 3070)"},
         {"id": "compile_ms", "step": "xgr", "label": "What a new schema adds to TTFT (ms)", "metric": "file:structured.txt:result change: .*compile ([-+][\\d.]+) ms", "unit": "ms",

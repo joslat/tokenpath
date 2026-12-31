@@ -107,6 +107,10 @@ public sealed partial class ReportView
             int n = _ctx.StepNumber(step), v = _ctx.StepNumber(server);
             if (by is null) return $"step {n} ran with no server of this lab ready before it: start {Titled(server)}, then run step {n} again";
             if (by.StepId != server) return $"step {n} ran against {Titled(by.StepId)}, not {Titled(server)}: start step {v}, then run step {n} again";
+            // The model and the server's own numbers (its KV cache) are read from the server's latest run: it must be
+            // the one that answered, or a restart with another model would pair its numbers with these.
+            if (_ctx.Notebook.Latest(server) is { } last && last.StartedUtc > run.StartedUtc)
+                return $"{Titled(server)} was started again after step {n} ran, so its model and KV cache may not be the ones step {n} measured: run step {n} again";
         }
         return null;
     }

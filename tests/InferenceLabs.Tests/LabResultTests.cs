@@ -174,6 +174,28 @@ public class LabResultTests
         Assert.Equal(16, r.Results["topLevelUsers"]);
         Assert.Equal(300, r.Settings["ttftTargetMs"]);
         Assert.Equal(2.69, r.Results["floorMs"]);            // station 1 ran before any server, as the lab orders it
+        Assert.Equal(4, r.Results["kneeUsers"]);             // TTFT 400 ms at 16 users is past the 300 ms target
+
+        // A new target after the sweep changes nothing: the knee and the target are both the sweep's.
+        ctx.Notebook.Params["ttft_slo"] = "500";
+        var view3 = new ReportView(ctx);
+        w.Content = view3;
+        Dispatcher.UIThread.RunJobs();
+        var r3 = LabResult.Parse(view3.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text?.Contains("\"lab\": \"lab5\"") == true).Text!);
+        Assert.Equal((300.0, 4.0), (r3.Settings["ttftTargetMs"], r3.Results["kneeUsers"]));
+        w.Close();
+    }
+
+    /// <summary>The model and the KV cache come from the server's latest run: a restart after the measurement could
+    /// have served another model, so the measurement must be run again.</summary>
+    [AvaloniaFact]
+    public void A_server_started_again_after_the_measurement_asks_for_the_measurement_again()
+    {
+        using var tmp = new TempRuns();
+        var ctx = Lab3Measured(tmp);
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "serve-cache", StartedUtc = DateTime.UtcNow, RunDir = RunDir(tmp.Dir, "lab3", "serve-cache2", kv: 30_000), Params = ctx.ParamSnapshot() });
+        var (view, w) = Show(ctx);
+        Assert.Contains("Not yet: step 2 (Start vLLM (prefix caching on, the default)) was started again after step 3 ran, so its model and KV cache may not be the ones step 3 measured: run step 3 again.", Texts(view));
         w.Close();
     }
 

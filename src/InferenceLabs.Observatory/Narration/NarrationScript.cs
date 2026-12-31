@@ -67,6 +67,8 @@ public static class NarrationNames
         ["replica_one_hit"] = "with two replicas: replica 1's prefix-cache hit rate since it started, 0-100 (%)",
         ["replica_two_hit"] = "with two replicas: replica 2's prefix-cache hit rate since it started, 0-100 (%)",
         ["split_agents"] = "with two replicas: agents in this run whose calls went to both replicas",
+        ["replica_one_running"] = "with two replicas: sequences running on replica 1",
+        ["replica_two_running"] = "with two replicas: sequences running on replica 2",
     };
 
     public static readonly IReadOnlyDictionary<string, string> Events = new Dictionary<string, string>(StringComparer.Ordinal)

@@ -847,7 +847,7 @@
       "label": "Free answers that parse as JSON (of 20)",
       "metric": "file:structured.txt:result free c1: json (\\d+)/",
       "unit": "",
-      "hint": "The {{model.name}} ({{model.params}} parameters), a clear instruction, temperature 0"
+      "hint": "A model of {{model.params}} parameters, a clear instruction, temperature 0"
     },
     {
       "id": "itl_change",

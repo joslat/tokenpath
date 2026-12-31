@@ -81,8 +81,12 @@ public sealed class AssistNarrator
             if (running >= 2 && !prefilling)
             {
                 double r1 = values("replica_one_running"), r2 = values("replica_two_running");
-                string split = double.IsFinite(r1) && double.IsFinite(r2) ? $", {N(r1)} and {N(r2)} sequences" : $", {N(running)} sequences in all";
-                return ("decode", $"Decode on two replicas{split}: each replica's step reads {cost} on its own GPU, plus each of its sequences' KV cache, so every sequence gets a token every {N(itl, "0.0")} ms.");
+                bool both = double.IsFinite(r1) && double.IsFinite(r2);
+                // One replica idle: only the other steps.
+                if (both && (r1 == 0 || r2 == 0))
+                    return ("decode", $"Decode: all {N(running)} sequences on replica {(r1 > 0 ? 1 : 2)}, the other idle. Its step reads {cost}, plus each sequence's KV cache, so every one of them gets a token every {N(itl, "0.0")} ms.");
+                string split = both ? $", {N(r1)} and {N(r2)} sequences" : $", {N(running)} sequences in all";
+                return ("decode", $"Decode on two replicas{split}: each replica's step reads {cost} on its own GPU, plus each of its sequences' KV cache, so a sequence gets a token about every {N(itl, "0.0")} ms.");
             }
         }
         if (preemptedJustNow)

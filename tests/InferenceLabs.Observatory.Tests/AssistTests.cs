@@ -55,6 +55,32 @@ public class AssistTests
         Assert.StartsWith("The run is over", a.Describe(V(("agents", 4), ("lanes_done", 4)), 1, 60));
     }
 
+    /// <summary>Two replicas: each steps on its own GPU, and the queue's reason is the longer queue's, never "one step
+    /// serves all of them".</summary>
+    [Fact]
+    public void With_two_replicas_the_line_speaks_of_each_replicas_own_step_and_queue()
+    {
+        var a = new AssistNarrator();
+        (string, double)[] two = [("replicas", 2), ("tokps", 900), ("itl_ms", 4.4), ("floor_ms", 2.68), ("bandwidth_gbs", 448), ("fixed_ms", 1.05)];
+        string decode = a.Describe(V([.. two, ("running", 7), ("replica_one_running", 4), ("replica_two_running", 3)]), 1, 0);
+        Assert.StartsWith("Decode on two replicas, 4 and 3 sequences: each replica's step reads", decode);
+        Assert.DoesNotContain("share each step", decode);
+        a.Reset();
+        string idle = a.Describe(V([.. two, ("running", 3), ("replica_one_running", 0), ("replica_two_running", 3)]), 1, 0);
+        Assert.StartsWith("Decode: all 3 sequences on replica 2, the other idle.", idle);
+        a.Reset();
+        // A replay may carry no per-replica counts: the total, still per replica's own step.
+        Assert.StartsWith("Decode on two replicas, 7 sequences in all:", a.Describe(V([.. two, ("running", 7)]), 1, 0));
+        a.Reset();
+        string kv = a.Describe(V([.. two, ("running", 8), ("waiting", 5), ("kv", 96), ("wait_reason", 2)]), 1, 0);
+        Assert.StartsWith("5 requests waiting on the two replicas. The longer queue's next request waits for room in its replica's KV cache", kv);
+        a.Reset();
+        Assert.StartsWith("Preemption: a replica's KV cache ran out of blocks", a.Describe(V([.. two, ("running", 8), ("waiting", 2), ("wait_reason", 4)]), 1, 0));
+        a.Reset();
+        // One replica (the default when nothing says otherwise): the one-engine line.
+        Assert.Contains("4 sequences share each step", a.Describe(V(("running", 4), ("tokps", 900), ("itl_ms", 4.4)), 1, 0));
+    }
+
     [Fact]
     public void A_preemption_is_explained_for_a_few_seconds_then_the_line_moves_on()
     {

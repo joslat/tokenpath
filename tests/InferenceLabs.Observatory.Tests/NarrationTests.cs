@@ -43,6 +43,10 @@ public class NarrationTests
         foreach (var idea in new[] { "prefill", "decode", "time to first token", "continuous batching", "kv cache", "queue", "preempt", "prefix cache", "tool" })
             Assert.Contains(idea, all);
         Assert.Contains(script.Cues, c => c.Pause);
+        // The file documents exactly the names a cue may use (a name it documents but the registry lacks fails to load).
+        using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(ContentFolder(), "narration.json")));
+        var documented = doc.RootElement.GetProperty("_values").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal);
+        Assert.Equal(NarrationNames.Values.Keys.Order(StringComparer.Ordinal), documented);
         Assert.Contains(script.Cues, c => !c.Pause);
     }
 
@@ -287,6 +291,13 @@ public class NarrationTests
         var hits = Assert.Single(narrator.Evaluate(hub));
         Assert.Equal("Replica 1 hits 80%, replica 2 50%", hits.Title);
         Assert.Contains("1 of 2 agents had calls on both replicas", hits.Text);
+
+        // "One step serves all N sequences" is one engine's story: the batching card stays silent with two replicas.
+        var batching = NarrationScript.Load(Path.Combine(ContentFolder(), "narration.json")).Cues.Single(c => c.Id == "batching");
+        var busy = Values(("running", 8), ("tokps", 900), ("replicas", 1));
+        Assert.True(batching.When.Evaluate(busy, new HashSet<string>()));
+        busy["replicas"] = 2;
+        Assert.False(batching.When.Evaluate(busy, new HashSet<string>()));
     }
 
     [Fact]

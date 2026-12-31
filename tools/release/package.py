@@ -11,7 +11,8 @@ The zip holds one folder:
     Tokenpath.cmd      the launcher (Tokenpath calculator, Tokenpath observe, Tokenpath lab5 open a page)
     app/               the published app; it finds content/ by walking up from its own folder
     content/ tools/ community/ docs/ README.md CONTRIBUTING.md LICENSE NOTICE
-Only files git tracks are copied, so nothing local (your saved results, notes, caches) ends up in the download.
+Only files git tracks are copied, as they are in your working tree, so untracked files (your saved results, notes,
+caches) never end up in the download; it warns when tracked files have uncommitted changes. It needs a git clone.
 Your runs and notebooks go to runs/ in that folder, as in a clone.
 """
 import argparse
@@ -64,6 +65,9 @@ def copy_tracked(folder: str, stage: Path, skip_top: set[str] = frozenset()) -> 
         shutil.copy2(src, dst)
 
 
+SHIPPED = ["content", "community", "docs", "tools", "README.md", "CONTRIBUTING.md", "LICENSE", "NOTICE"]
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("--version", default="0.0.0-dev", help="semantic version, such as 0.3.0 (default 0.0.0-dev)")
@@ -72,6 +76,15 @@ def main() -> int:
     if not version_ok(a.version):
         print(f"--version must look like 0.3.0 or 0.3.0-rc.1, not {a.version!r}")
         return 2
+
+    try:
+        dirty = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no", "--", *SHIPPED],
+                               capture_output=True, text=True, check=True).stdout.strip()
+    except (OSError, subprocess.CalledProcessError):
+        print("This needs a git clone (it ships only the files git tracks): clone the repository and run it there.")
+        return 2
+    if dirty:
+        print("Note: these tracked files have uncommitted changes and ship as they are now:\n  " + dirty.replace("\n", "\n  "))
 
     out = Path(a.out).resolve()
     name = f"tokenpath-{a.version}-{RID}"

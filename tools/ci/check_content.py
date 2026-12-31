@@ -6,6 +6,7 @@
 2. chipcheck: every chip of every command has an explanation, and no AIPerf command renames its exports.
 3. guidecheck: every pointer, need and question in content/guide.json names a step or value that exists, and every [[term]] link a glossary entry.
 4. Community results: every file in community/results is valid and community/README.md's table is up to date.
+5. Every step that starts vLLM sizes its memory safely; 6. every report's share block names steps the lab has.
 
 Exits 1 on any problem, printing what failed.
 """
@@ -80,6 +81,27 @@ def main() -> int:
                 pats = [b.get("pattern") for b in st.get("bubbles", [])]
                 if len(pats) != len(set(pats)):
                     problems.append(f"{lab.name} {st.get('id')}: the same bubble twice")
+
+    # 6. A share block's steps exist: a typo would make its server check skip silently. Served maps a measured step to
+    #    a service step; rivals are service steps; the engine step and the model step exist.
+    for lab in sorted(LABS.glob("lab*.json")):
+        j = json.loads(lab.read_text(encoding="utf-8"))
+        kinds = {st.get("id"): st.get("kind") for sec in j.get("sections", []) for st in sec.get("steps", [])}
+        for block in j.get("report", []):
+            sh = block.get("share")
+            if block.get("type") != "share" or not sh:
+                continue
+            bad = [f"engineStep {sh.get('engineStep', 'check')}"] if sh.get("engineStep", "check") not in kinds else []
+            if sh.get("server") and kinds.get(sh["server"]) != "service":
+                bad.append(f"server {sh['server']} (not a service step)")
+            for step, server in sh.get("served", {}).items():
+                if step not in kinds:
+                    bad.append(f"served step {step}")
+                if kinds.get(server) != "service":
+                    bad.append(f"served server {server} (not a service step)")
+            bad += [f"rival {r} (not a service step)" for r in sh.get("rivals", []) if kinds.get(r) != "service"]
+            if bad:
+                problems.append(f"{lab.name} share block names steps the lab doesn't have: " + ", ".join(bad))
 
     for p in problems:
         print("✕", p, end="\n\n")
