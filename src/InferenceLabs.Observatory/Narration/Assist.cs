@@ -118,8 +118,8 @@ public sealed class AssistNarrator
         // In Simulated the engine's state at this moment; elsewhere the server's last reading.
         double Now(string now, string polled) => values(now) is var x && double.IsFinite(x) ? x : v(polled);
         double running = Now("now_running", "running"), waiting = Now("now_waiting", "waiting"), kv = Now("now_kv", "kv"),
-               itl = v("itl_ms"), floor = v("floor_ms"),
-               bandwidth = v("bandwidth_gbs"), tokps = v("tokps"), tool = v("lanes_tool"), fixedMs = v("fixed_ms"),
+               floor = v("floor_ms"),
+               bandwidth = v("bandwidth_gbs"), tool = v("lanes_tool"), fixedMs = v("fixed_ms"),
                agents = v("agents"), done = v("lanes_done"), inflight = v("inflight");
         bool reading = double.IsFinite(values("now_running")) || double.IsFinite(values("running"));
         bool replay = v("replaying") == 1;
@@ -143,28 +143,22 @@ public sealed class AssistNarrator
         string cost = fixedMs > 0 ? $"{weights} plus about {N(fixedMs, "0.0")} ms of fixed cost per step" : weights;
         string N(double x, string f = "0") => x.ToString(f, Inv);
         string Req(double n) => n == 1 ? "1 request" : N(n) + " requests";
-        // A token's pace: the simulator's last step (a decode step: no prefill in it, or the line would be Prefill's);
-        // elsewhere the mean over the last reading, whose steps may have computed prompt chunks too.
+        // A token's pace only where it is this moment's: the simulator's last step (a decode step: no prefill in it, or
+        // the line would be Prefill's). A server's counters give only the last reading's mean, over whatever batch ran
+        // then, so a server's lines quote no pace: they point to the engine layer's ITL mean, which is that reading's.
         double stepMs = values("step_ms");
-        bool stepNow = double.IsFinite(stepMs) && stepMs > 0;
-        double pace = stepNow ? stepMs : itl;
-        // A server's pace is the last reading's mean. Tokens per second times seconds per token is how many decoded on
-        // average over that reading, idle time included: idle time lowers it but not the pace, so only a count clearly
-        // above this one shows a bigger batch set the pace (one that drained during the reading). Then the pace is said
-        // as that reading's. A batch that grew comes with a prefill ending, and the mixed note says it as the reading's.
-        double sharing = tokps * pace / 1000;
-        bool other = !stepNow && pace > 0 && tokps > 0 && sharing > running * 1.25 + 0.5;
-        bool mixed = !stepNow && pace > 0 && credited && !other;
-        string WindowPace() => $" Over the last reading about {N(sharing)} sequences were decoding on average, more than now, and a token came every {N(pace, "0.0")} ms: that reading's pace, not this batch's."
-            + (credited ? " A prompt's prefill also ended during it, so some of its steps computed prompt chunks too, which lengthens them." : "");
-        string Every(string subject, bool about = false) =>
-            pace <= 0 ? "."
-            : stepNow && two ? $", so {subject} gets a token per step of its replica; the slower replica's last step took {N(pace, "0.0")} ms."
-            : stepNow ? $", so {subject} gets a token per step, and the last step took {N(pace, "0.0")} ms."
-            : $", so {subject} gets a token {(about ? "about " : "")}every {N(pace, "0.0")} ms.";
-        string MixedNote() => $" A prompt's prefill also ended during the last reading, so some of its steps computed prompt chunks too, which lengthens them: a token came every {N(pace, "0.0")} ms over that reading.";
-        string Decode(string lead, string subject, bool about = false) =>
-            other ? lead + "." + WindowPace() : mixed ? lead + "." + MixedNote() : lead + Every(subject, about);
+        bool stepNow = sim && double.IsFinite(stepMs) && stepMs > 0;
+        double pace = stepNow ? stepMs : double.NaN;
+        bool mixed = !sim && stepsKnown && credited;
+        string Every(string subject) =>
+            !stepNow ? "."
+            : two ? $", so {subject} gets a token per step of its replica; the slower replica's last step took {N(pace, "0.0")} ms."
+            : $", so {subject} gets a token per step, and the last step took {N(pace, "0.0")} ms.";
+        // A server's: a prefill that ended during the last reading shared some of its steps; then where its pace is.
+        string Server() => sim ? ""
+            : (mixed ? " A prompt's prefill also ended during the last reading, so some of its steps computed prompt chunks too." : "")
+              + " The engine layer's ITL mean is the pace over the last reading.";
+        string Decode(string lead, string subject) => lead + Every(subject) + Server();
         // A server's first reading has nothing to compare with: running requests may be prefilling or decoding.
         bool unsure = running > 0 && !sim && !stepsKnown && !(pending > 0);
         (string, string, double) Unsure() => ("running", $"{Req(running)} running on the server. Its next reading will show whether {(running == 1 ? "it is" : "they are")} prefilling or decoding.", running);
@@ -214,7 +208,7 @@ public sealed class AssistNarrator
                 if (both && (r1 == 0 || r2 == 0))
                     return ("decode", Decode($"Decode: {(running == 2 ? "both" : "all " + N(running))} sequences on replica {(r1 > 0 ? 1 : 2)}, the other idle. Its step reads {cost}, plus each sequence's KV cache", "every one of them"), pace);
                 string split = both ? $", {N(r1)} and {N(r2)} sequences" : $", {N(running)} sequences in all";
-                return ("decode", Decode($"Decode on two replicas{split}: each replica's step reads {cost} on its own GPU, plus each of its sequences' KV cache", "a sequence", about: true), pace);
+                return ("decode", Decode($"Decode on two replicas{split}: each replica's step reads {cost} on its own GPU, plus each of its sequences' KV cache", "a sequence"), pace);
             }
         }
         if (preempted is { } p)
@@ -256,11 +250,7 @@ public sealed class AssistNarrator
         if (running >= 2)
             return ("decode", Decode($"Decode: {N(running)} sequences share each step. A step reads {cost}, plus each sequence's KV cache", "every one of them") + maybe, pace);
         if (running == 1)
-            return ("alone", other
-                ? $"One sequence decoding: each step reads {cost} for a single token.{WindowPace()} More users would share that cost."
-                : mixed
-                ? $"One sequence decoding: each step reads {cost} for a single token.{MixedNote()} More users would share that cost."
-                : $"One sequence decoding: each step reads {cost} for a single token{(pace > 0 ? $": {N(pace, "0.0")} ms per token" : "")}. More users would share that cost.{maybe}", pace);
+            return ("alone", $"One sequence decoding: each step reads {cost} for a single token{(stepNow ? $": {N(pace, "0.0")} ms per token" : "")}. More users would share that cost.{Server()}{maybe}", pace);
         // Sent but not yet counted: a server's metrics are read a poll behind what the agents send; the simulator's
         // counts are this moment's, so there the requests are still on their way into the engine.
         if (inflight > 0)

@@ -1546,3 +1546,19 @@ Checks after the fixes:
 - Tests: InferenceLabs 308 (4 skipped without WSL), Observatory 307 (3 skipped without a server), InferenceSizer 73.
 - The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
 - Each change fails a test when taken out: the window pace, the two-replica prefill wording, the two-replica step wording, the preemption count, and keeping a waiting preemption in the count.
+
+## After round 53: Assist quotes a pace only in Simulated
+
+The review loop stopped here. Rounds 48–53 found a high or medium issue in Assist every round. Most of them came from
+one source: in Live and replays, a server's counters give only the mean over the last reading, whatever batch ran
+then, and Assist kept pairing that mean with this moment's batch. Round 53's fix, which says a pace as the reading's
+when a bigger batch set it, was correct but one more inference on the same counters. So the claim is gone instead:
+- Live and replays: the decode lines say what a step reads and point to the engine layer's ITL mean for the pace
+  over the last reading. They quote no milliseconds. The mixed note stays without its number: a prefill that ended
+  during the last reading computed prompt chunks in some of its steps.
+- Simulated keeps its exact pace, the engine's last step, and with two replicas the slower replica's step.
+
+Tests: no Live or replay line quotes a pace (the sample's drained batch at 1.93 s, one sequence alone, two replicas),
+the pointer is there, and Simulated still gives its step. Removing the pointer fails three tests. All suites pass:
+InferenceLabs 308 (4 skipped without WSL), Observatory 307 (3 skipped without a server), InferenceSizer 73, with the
+content checks and the docs-picture tests.

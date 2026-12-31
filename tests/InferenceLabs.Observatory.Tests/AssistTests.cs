@@ -71,7 +71,8 @@ public class AssistTests
         (string, double)[] two = [("replicas", 2), ("tokps", 1590), ("itl_ms", 4.4), ("floor_ms", 2.68), ("bandwidth_gbs", 448), ("fixed_ms", 1.05)];
         string decode = a.Describe(V([.. two, ("running", 7), ("replica_one_running", 4), ("replica_two_running", 3)]), 1, 0);
         Assert.StartsWith("Decode on two replicas, 4 and 3 sequences: each replica's step reads", decode);
-        Assert.EndsWith("so a sequence gets a token about every 4.4 ms.", decode);
+        Assert.EndsWith("plus each of its sequences' KV cache. The engine layer's ITL mean is the pace over the last reading.", decode);
+        Assert.DoesNotContain("4.4", decode);
         Assert.StartsWith("Decode: both sequences on replica 2, the other idle", new AssistNarrator().Describe(V([.. two, ("running", 2), ("replica_one_running", 0), ("replica_two_running", 2)]), 1, 0));
         Assert.DoesNotContain("share each step", decode);
         a.Reset();
@@ -134,17 +135,20 @@ public class AssistTests
         Assert.Contains("every one of them gets a token per step, and the last step took 13.1 ms", sim);
         Assert.DoesNotContain("92.1", sim);
         a.Reset();
-        // A real server: the last reading's mean. If its steps also computed prompts, it says so rather than blame KV reads.
+        // A real server: only the last reading's mean, over whatever batch ran then, so no pace: the line points to the
+        // engine layer's ITL mean. If its steps also computed prompts, it says so rather than blame KV reads.
         string mixed = a.Describe(V([.. model, ("running", 16), ("itl_ms", 92.1), ("prefill_tokps", 900), ("tokps", 174)]), 1, 0);
-        Assert.Contains("A prompt's prefill also ended during the last reading", mixed);
-        Assert.Contains("a token came every 92.1 ms over that reading", mixed);
+        Assert.Contains("A prompt's prefill also ended during the last reading, so some of its steps computed prompt chunks too.", mixed);
+        Assert.EndsWith("The engine layer's ITL mean is the pace over the last reading.", mixed);
+        Assert.DoesNotContain("92.1", mixed);
         Assert.DoesNotContain("tokens/s", mixed);
-        Assert.DoesNotContain("gets a token every", mixed);
         a.Reset();
-        Assert.Contains("gets a token every 4.4 ms", a.Describe(V([.. model, ("running", 16), ("itl_ms", 4.4), ("prefill_tokps", 0), ("tokps", 3600)]), 1, 0));
+        string plain = a.Describe(V([.. model, ("running", 16), ("itl_ms", 4.4), ("prefill_tokps", 0), ("tokps", 3600), ("prefill_pending", 0)]), 1, 0);
+        Assert.EndsWith("plus each sequence's KV cache. The engine layer's ITL mean is the pace over the last reading.", plain);
+        Assert.DoesNotContain("4.4", plain);
         a.Reset();
-        // No pace read yet: no "0.0 ms".
-        string none = a.Describe(V([.. model, ("running", 4), ("tokps", 900), ("prefill_pending", 0)]), 1, 0);
+        // Simulated before its first step: no pace, and no "0.0 ms".
+        string none = a.Describe(V([.. model, ("running", 4), ("prefill_now", 0)]), 1, 0);
         Assert.DoesNotContain("0.0 ms", none);
         Assert.EndsWith("KV cache.", none);
         a.Reset();
@@ -240,13 +244,11 @@ public class AssistTests
     public void A_prompt_credited_while_tokens_decoded_is_decode_with_the_mixed_note_not_a_prefill()
     {
         var a = new AssistNarrator();
-        // The sample's reading at 1.43 s: the queue drained, its prompts credited, nothing pending. The batch grew during
-        // the reading (about 12 decoded on average, 16 now): the mixed note says the pace as the reading's.
+        // The sample's reading at 1.43 s: the queue drained, its prompts credited, nothing pending.
         string line = a.Describe(V(("running", 16), ("tokps", 348), ("itl_ms", 35.1), ("prefill_tokps", 41000), ("hit", 60), ("prefill_pending", 0)), 1, 0);
         Assert.StartsWith("Decode: 16 sequences share each step", line);
-        Assert.Contains("A prompt's prefill also ended during the last reading", line);
-        Assert.Contains("a token came every 35.1 ms over that reading", line);
-        Assert.DoesNotContain("on average", line);
+        Assert.Contains("A prompt's prefill also ended during the last reading, so some of its steps computed prompt chunks too.", line);
+        Assert.DoesNotContain("35.1", line);
         a.Reset();
         // Unknown (a queue before it) and tokens decoded: still decode.
         Assert.StartsWith("Decode: 16 sequences", a.Describe(V(("running", 16), ("tokps", 900), ("itl_ms", 12.4), ("prefill_tokps", 25000), ("hit", 0)), 1, 0));
@@ -287,35 +289,30 @@ public class AssistTests
     }
 
     [Fact]
-    public void A_pace_set_by_a_bigger_batch_is_said_as_the_last_reading_s()
+    public void A_server_s_lines_quote_no_pace_and_Simulated_quotes_its_own_step()
     {
         (string, double)[] model = [("floor_ms", 2.68), ("bandwidth_gbs", 448), ("fixed_ms", 1.05)];
-        // The sample at 1.93 s: 16 ran most of the reading and 2 at its end. 843 tok/s at 16.3 ms is about 14 on average.
+        // Live, or any replay (a replay has no simulator state): the sample at 1.93 s, where 16 ran most of the reading
+        // and 2 at its end. Its 16.3 ms mean was set by the bigger batch: no line pairs it with the 2.
         string drained = new AssistNarrator().Describe(V([.. model, ("running", 2), ("tokps", 843), ("itl_ms", 16.3)]), 1, 0);
         Assert.StartsWith("Decode: 2 sequences share each step. A step reads", drained);
-        Assert.Contains("Over the last reading about 14 sequences were decoding on average, more than now, and a token came every 16.3 ms: that reading's pace, not this batch's.", drained);
-        Assert.DoesNotContain("every one of them gets a token", drained);
-        // The same batch all through (2 at 5.8 ms is about 345 tok/s): its own pace.
-        string same = new AssistNarrator().Describe(V([.. model, ("running", 2), ("tokps", 345), ("itl_ms", 5.8)]), 1, 0);
-        Assert.Contains("so every one of them gets a token every 5.8 ms.", same);
-        Assert.DoesNotContain("on average", same);
-        // Idle for half the reading, between two rounds of 2 (about 1 on average): idle time doesn't change the pace.
-        string idle = new AssistNarrator().Describe(V([.. model, ("running", 2), ("tokps", 172), ("itl_ms", 5.8)]), 1, 0);
-        Assert.Contains("so every one of them gets a token every 5.8 ms.", idle);
-        Assert.DoesNotContain("on average", idle);
-        // Alone at the end of a busy reading.
+        Assert.Contains("The engine layer's ITL mean is the pace over the last reading.", drained);
+        Assert.DoesNotContain("16.3", drained);
+        Assert.DoesNotContain("gets a token", drained);
         string alone = new AssistNarrator().Describe(V([.. model, ("running", 1), ("tokps", 600), ("itl_ms", 10.0)]), 1, 0);
-        Assert.StartsWith("One sequence decoding", alone);
-        Assert.Contains("about 6 sequences were decoding on average, more than now", alone);
+        Assert.StartsWith("One sequence decoding: each step reads", alone);
+        Assert.Contains("The engine layer's ITL mean is the pace over the last reading.", alone);
         Assert.DoesNotContain("ms per token", alone);
-        // Two replicas: 4 run on replica 2 now, about 15 decoded on average over the reading.
         string two = new AssistNarrator().Describe(V([.. model, ("replicas", 2), ("running", 4), ("replica_one_running", 0), ("replica_two_running", 4), ("tokps", 1700), ("itl_ms", 8.8)]), 1, 0);
         Assert.StartsWith("Decode: all 4 sequences on replica 2, the other idle", two);
-        Assert.Contains("about 15 sequences were decoding on average", two);
+        Assert.DoesNotContain("8.8", two);
         // Simulated: the step is this moment's, never a window's; with two replicas, the slower one's.
         string sim = new AssistNarrator().Describe(V([.. model, ("replicas", 2), ("running", 6), ("replica_one_running", 3), ("replica_two_running", 3), ("tokps", 100), ("itl_ms", 30), ("step_ms", 9.5), ("prefill_now", 0)]), 1, 0);
         Assert.Contains("gets a token per step of its replica; the slower replica's last step took 9.5 ms", sim);
-        Assert.DoesNotContain("on average", sim);
+        Assert.DoesNotContain("ITL mean", sim);
+        string simAlone = new AssistNarrator().Describe(V([.. model, ("running", 1), ("itl_ms", 30), ("step_ms", 4.2), ("prefill_now", 0)]), 1, 0);
+        Assert.Contains("for a single token: 4.2 ms per token.", simAlone);
+        Assert.DoesNotContain("ITL mean", simAlone);
     }
 
     [Fact]

@@ -272,7 +272,9 @@ holds that order.
   in Simulated as well as in replays), and adds a **Now:** line under the buttons that explains the moment: a queue
   and its cause (KV cache full, or the token budget), a preemption, prefill, decode with its floor, a tool call. The
   line holds a few seconds unless the situation changes, so it can be read. Tools wait in simulated time, so slow
-  time keeps their length.
+  time keeps their length. Only Simulated quotes a token's pace, from the engine's last step. A server's counters
+  give only the mean over the last reading, whatever batch ran then, so in Live and replays the decode line points
+  to the engine layer's ITL mean instead.
 - **Prefill as Lab 11 measured it (built):** the simulator timed prefill at a fixed 15,000 prompt tokens/s, so a
   512-token prompt's first token came after 47 ms (Lab 11 measured 27) and a 15,000-token one's after 1,039 ms (Lab 11:
   1,183), counting the 9 ms Lab 11 spends outside the engine. It now has Lab 11's two parts for Qwen3-0.6B on
