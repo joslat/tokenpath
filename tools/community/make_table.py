@@ -56,7 +56,7 @@ def huge_numbers(o, where: str = "") -> list[str]:
 
 
 def problems(name: str, r: dict) -> list[str]:
-    out = [f"{name}: {where} is past a double's range" for where in huge_numbers(r)]
+    out = [f"{name}: {where} isn't a finite number a double can hold" for where in huge_numbers(r)]
     if out:
         return out
     for k, t in REQUIRED.items():
@@ -152,7 +152,7 @@ def shares() -> dict[str, dict]:
 
 
 def lab_problems(name: str, lab: str, share: dict, r: dict) -> list[str]:
-    out = [f"{name}: {where} is past a double's range" for where in huge_numbers(r)]
+    out = [f"{name}: {where} isn't a finite number a double can hold" for where in huge_numbers(r)]
     if out:
         return out
     for k, t in LAB_REQUIRED.items():
@@ -260,7 +260,7 @@ def main() -> int:
     for f in sorted(RESULTS.glob("*.json")):
         try:
             r = json.loads(f.read_text(encoding="utf-8"))
-        except json.JSONDecodeError as e:
+        except ValueError as e:                  # JSONDecodeError, or an integer of more than 4,300 digits
             errors.append(f"{f.name}: not valid JSON ({e})")
             continue
         if not isinstance(r, dict):
@@ -286,7 +286,7 @@ def main() -> int:
             name = f"{lab}/{f.name}"
             try:
                 r = json.loads(f.read_text(encoding="utf-8"))
-            except json.JSONDecodeError as e:
+            except ValueError as e:                  # JSONDecodeError, or an integer of more than 4,300 digits
                 errors.append(f"{name}: not valid JSON ({e})")
                 continue
             if not isinstance(r, dict):

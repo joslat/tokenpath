@@ -186,23 +186,36 @@ public class LabResultTests
         w.Close();
     }
 
-    /// <summary>The model and the KV cache come from the server's latest run. A restart with the same settings (as
-    /// Observe's Start vLLM does) changes neither; one with other settings asks for the measurements again.</summary>
+    /// <summary>The model and the KV cache come from the server start that answered the measurements: later starts (as
+    /// Observe's Start vLLM makes), with the same settings or others, change nothing in the result.</summary>
     [AvaloniaFact]
-    public void A_server_started_again_with_other_settings_asks_for_the_measurement_again()
+    public void Later_server_starts_leave_the_result_on_the_start_that_answered()
     {
         using var tmp = new TempRuns();
         var ctx = Lab3Measured(tmp);
-        ctx.Notebook.Runs.Add(new RunRecord { StepId = "serve-cache", StartedUtc = DateTime.UtcNow, RunDir = RunDir(tmp.Dir, "lab3", "serve-cache2", kv: 20_000), Params = ctx.ParamSnapshot() });
-        var (view, w) = Show(ctx);
-        Assert.Contains(view.GetVisualDescendants().OfType<SelectableTextBlock>(), t => t.Text?.Contains("\"lab\": \"lab3\"") == true);
-
+        // The same settings, with a slightly different KV cache (free memory differs at each start); then other settings.
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "serve-cache", StartedUtc = DateTime.UtcNow, RunDir = RunDir(tmp.Dir, "lab3", "serve-cache2", kv: 21_000), Params = ctx.ParamSnapshot() });
         ctx.Notebook.Params["max_len"] = "4096";
+        ctx.Notebook.Params["model"] = "Qwen/Qwen3-1.7B";
         ctx.Notebook.Runs.Add(new RunRecord { StepId = "serve-cache", StartedUtc = DateTime.UtcNow.AddSeconds(1), RunDir = RunDir(tmp.Dir, "lab3", "serve-cache3", kv: 19_000), Params = ctx.ParamSnapshot() });
-        var view2 = new ReportView(ctx);
-        w.Content = view2;
-        Dispatcher.UIThread.RunJobs();
-        Assert.Contains("Not yet: step 2 (Start vLLM (prefix caching on, the default)) was started again with other settings after steps 3 and 4 ran, so its model and KV cache may not be the ones measured: run steps 3 and 4 again.", Texts(view2));
+        var (view, w) = Show(ctx);
+        var r = LabResult.Parse(view.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text?.Contains("\"lab\": \"lab3\"") == true).Text!);
+        Assert.Null(r.Problem(Share("lab3")));
+        Assert.Equal(("Qwen/Qwen3-0.6B", 20_000.0), (r.Model, r.Results["kvTokens"]));     // the start that answered steps 3 and 4
+        Assert.Equal(5, r.Results["prefixesFit"]);                                         // 20,000 ÷ 4,000, not 19,000's
+        w.Close();
+    }
+
+    /// <summary>Steps 3 and 4 answered by two starts of step 2 can't share one KV cache figure.</summary>
+    [AvaloniaFact]
+    public void Steps_answered_by_different_server_starts_are_named()
+    {
+        using var tmp = new TempRuns();
+        var ctx = Lab3Measured(tmp);
+        var three = ctx.Notebook.Latest("shared-cache")!.StartedUtc;
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "serve-cache", StartedUtc = three.AddSeconds(30), RunDir = RunDir(tmp.Dir, "lab3", "serve-cache-mid", kv: 21_000), Params = ctx.ParamSnapshot() });
+        var (view, w) = Show(ctx);
+        Assert.Contains("Not yet: steps 3 and 4 ran against different starts of step 2 (Start vLLM (prefix caching on, the default)), and each start sizes its KV cache from the memory free then: run them again after one start.", Texts(view));
         w.Close();
     }
 
@@ -220,7 +233,7 @@ public class LabResultTests
         Again("shared-cache", RunDir(tmp.Dir, "lab3", "shared-cache-b", ttft: 70, tokS: 800, hits: "prefix cache: 140,000 of 168,000 prompt tokens (83.3%)"), 2);
         Again("many", RunDir(tmp.Dir, "lab3", "many-b", ttft: 250, tokS: 550, hits: "prefix cache: 40,000 of 192,000 prompt tokens (20.8%)"), 3);
         var (view, w) = Show(ctx);
-        Assert.Contains("Not yet: steps 5 and 6 ran with the model Qwen/Qwen3-0.6B, not Qwen/Qwen3-1.7B (as step 2 ran); the others differ in it or another setting: run them again with the same values.", Texts(view));
+        Assert.Contains("Not yet: step 5 (Start vLLM with prefix caching off) ran with the model Qwen/Qwen3-0.6B, not Qwen/Qwen3-1.7B (as step 2 ran); step 6 differs in it or another setting: run steps 5 and 6 again with the same values.", Texts(view));
 
         // A shared setting changed for one step only (step 6 run again with 8 users): that step is named.
         ctx.Notebook.Params["model"] = "Qwen/Qwen3-0.6B";

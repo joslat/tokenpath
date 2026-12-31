@@ -54,32 +54,65 @@ public sealed partial class ReportView
         var reading = InferenceSizer.Core.GpuReading.Parse(_ctx.App.Ready.Gpu);
         var card = reading is null ? null : _ctx.App.Gpus.Match(reading);
         var steps = sh.Results.SelectMany(f => StepsOf(f.Value)).Distinct().ToList();
-        var runs = steps.Select(s => _ctx.Notebook.Latest(s)).OfType<RunRecord>().ToList();
-        string modelStep = sh.Server ?? steps.FirstOrDefault() ?? "";
-        string model = _ctx.ParamAtRun(sh.Model, modelStep).Trim();
 
-        var settings = new SortedDictionary<string, double>(StringComparer.Ordinal);
-        foreach (var f in sh.Settings)
-            if (Val(f.Value).n is double v && double.IsFinite(v)) settings[f.Key] = Math.Round(v, 3);
-        var results = new SortedDictionary<string, double>(StringComparer.Ordinal);
-        foreach (var f in sh.Results)
-            if (Val(f.Value).n is double v && double.IsFinite(v)) results[f.Key] = Math.Round(v, 3);
+        // The server's model and its own numbers (the KV cache) come from the start that answered the measurements,
+        // not a later one: each start sizes its cache from the memory free then. Steps answered by different starts
+        // can't share one KV cache figure.
+        var answered = sh.Server is { Length: > 0 } srv
+            ? sh.Served.Where(kv => kv.Value == srv).OrderBy(kv => _ctx.StepNumber(kv.Key))
+                .Select(kv => (Step: kv.Key, By: _ctx.Notebook.Latest(kv.Key) is { } run ? AnsweredBy(sh, run) : null))
+                .Where(x => x.By?.StepId == srv).ToList()
+            : [];
+        var starts = answered.Select(x => x.By!).Distinct().ToList();
+        string? split = starts.Count > 1
+            ? $"{StepList(answered.Select(x => x.Step).ToList())} ran against different starts of {Titled(sh.Server!)}, and each start sizes its KV cache from the memory free then: run them again after one start"
+            : null;
 
-        return new LabResult
+        _vals.Clear();                                           // values read with the pinned run aren't the report's
+        _ctx.Pinned = starts.Count == 1 ? new() { [sh.Server!] = starts[0] } : null;
+        try
         {
-            Lab = _ctx.Lab.Id,
-            Card = reading?.Name ?? "",
-            CardId = card?.Id,
-            MemoryGb = reading is { MemoryMiB: > 0 } r ? Math.Round(r.MemoryMiB / 1024, 1) : 0,
-            Driver = reading?.Driver ?? "",
-            Engine = CardResult.EngineFrom(_ctx.MeasureText(@"out:^vLLM (\S+)", sh.EngineStep), null),
-            Date = (runs.Count > 0 ? runs.Min(x => x.StartedUtc).ToLocalTime() : DateTime.Now).ToString("yyyy-MM-dd", Inv),
-            Model = model,
-            Settings = settings,
-            Results = results,
-            Missing = WrongServer(sh) ?? MixedRuns(sh, model, steps),
-            EngineHint = $"run {Titled(sh.EngineStep)} again",
-        };
+            var runs = steps.Select(_ctx.RunOf).OfType<RunRecord>().ToList();
+            string modelStep = sh.Server ?? steps.FirstOrDefault() ?? "";
+            string model = _ctx.ParamAtRun(sh.Model, modelStep).Trim();
+
+            var settings = new SortedDictionary<string, double>(StringComparer.Ordinal);
+            foreach (var f in sh.Settings)
+                if (Val(f.Value).n is double v && double.IsFinite(v)) settings[f.Key] = Math.Round(v, 3);
+            var results = new SortedDictionary<string, double>(StringComparer.Ordinal);
+            foreach (var f in sh.Results)
+                if (Val(f.Value).n is double v && double.IsFinite(v)) results[f.Key] = Math.Round(v, 3);
+
+            return new LabResult
+            {
+                Lab = _ctx.Lab.Id,
+                Card = reading?.Name ?? "",
+                CardId = card?.Id,
+                MemoryGb = reading is { MemoryMiB: > 0 } r ? Math.Round(r.MemoryMiB / 1024, 1) : 0,
+                Driver = reading?.Driver ?? "",
+                Engine = CardResult.EngineFrom(_ctx.MeasureText(@"out:^vLLM (\S+)", sh.EngineStep), null),
+                Date = (runs.Count > 0 ? runs.Min(x => x.StartedUtc).ToLocalTime() : DateTime.Now).ToString("yyyy-MM-dd", Inv),
+                Model = model,
+                Settings = settings,
+                Results = results,
+                Missing = WrongServer(sh) ?? split ?? MixedRuns(sh, model, steps),
+                EngineHint = $"run {Titled(sh.EngineStep)} again",
+            };
+        }
+        finally
+        {
+            _ctx.Pinned = null;
+            _vals.Clear();
+        }
+    }
+
+    /// <summary>The server run that answered a measured step's run: the last of the share block's servers (or rivals)
+    /// ready before it.</summary>
+    RunRecord? AnsweredBy(ReportShare sh, RunRecord run)
+    {
+        var servers = sh.Rivals.Concat(sh.Served.Values).ToHashSet();
+        return _ctx.Notebook.Runs.Where(r => servers.Contains(r.StepId) && r.ExitCode == 0 && r.StartedUtc <= run.StartedUtc)
+            .MaxBy(r => r.StartedUtc);
     }
 
     /// <summary>The steps a named value reads, through the values it's computed from.</summary>
@@ -98,36 +131,15 @@ public sealed partial class ReportView
     /// one the share block names for it), or that no server answered, as the reason the result isn't offered.</summary>
     string? WrongServer(ReportShare sh)
     {
-        if (sh.Served.Count == 0) return null;
-        var servers = sh.Rivals.Concat(sh.Served.Values).ToHashSet();
-        var again = new List<string>();
         foreach (var (step, server) in sh.Served.OrderBy(kv => _ctx.StepNumber(kv.Key)))
         {
             if (_ctx.Notebook.Latest(step) is not RunRecord run) continue;
-            var by = _ctx.Notebook.Runs.Where(r => servers.Contains(r.StepId) && r.ExitCode == 0 && r.StartedUtc <= run.StartedUtc)
-                .MaxBy(r => r.StartedUtc);
+            var by = AnsweredBy(sh, run);
             int n = _ctx.StepNumber(step), v = _ctx.StepNumber(server);
             if (by is null) return $"step {n} ran with no server of this lab ready before it: start {Titled(server)}, then run step {n} again";
             if (by.StepId != server) return $"step {n} ran against {Titled(by.StepId)}, not {Titled(server)}: start step {v}, then run step {n} again";
-            // The model and the server's KV cache are read from the share block's server's latest run. A restart since
-            // (Observe's Start vLLM runs this same step) with the same settings changes neither; one with other
-            // settings would pair its numbers with these.
-            if (server == sh.Server && _ctx.Notebook.Latest(server) is { } last && last.StartedUtc > run.StartedUtc && !SameSettings(server, by, last))
-                again.Add(step);
         }
-        return again.Count == 0 ? null
-            : $"{Titled(sh.Server!)} was started again with other settings after {StepList(again)} ran, so its model and KV cache may not be the ones measured: run {StepList(again)} again";
-    }
-
-    /// <summary>Two runs of a step with the same values for every parameter its command uses (runs recorded before
-    /// parameters were kept count as the same: there's nothing to tell them apart).</summary>
-    bool SameSettings(string stepId, RunRecord a, RunRecord b)
-    {
-        if (a.Params is not { } pa || b.Params is not { } pb) return true;
-        string cmd = _ctx.Lab.Step(stepId) is { } sd ? _ctx.CommandFor(sd) : "";
-        foreach (var name in Regex.Matches(cmd, @"\{\{(\w+)(?:\.\w+)?\}\}").Select(m => m.Groups[1].Value).Distinct())
-            if (pa.TryGetValue(name, out var x) && pb.TryGetValue(name, out var y) && x.Trim() != y.Trim()) return false;
-        return true;
+        return null;
     }
 
     /// <summary>
@@ -138,7 +150,7 @@ public sealed partial class ReportView
     string? MixedRuns(ReportShare sh, string model, IEnumerable<string> steps)
     {
         // Each expected value with where it comes from, so the message can say which run sets the standard.
-        string From(string? step) => step is { Length: > 0 } s && _ctx.Notebook.Latest(s)?.Params is not null ? $"as step {_ctx.StepNumber(s)} ran" : "the current value";
+        string From(string? step) => step is { Length: > 0 } s && _ctx.RunOf(s)?.Params is not null ? $"as step {_ctx.StepNumber(s)} ran" : "the current value";
         var expected = new List<(string Param, string Label, string Value, string From)> { (sh.Model, "the model", model, From(sh.Server ?? steps.FirstOrDefault())) };
         foreach (var f in sh.Settings)
             if (_ctx.Lab.Values.TryGetValue(f.Value, out var d) && d.Param is { Length: > 0 } p && d.Op is not { Length: > 0 })
@@ -147,7 +159,7 @@ public sealed partial class ReportView
         string? why = null;
         foreach (var step in steps.Concat(sh.Served.Values).Distinct().OrderBy(_ctx.StepNumber))
         {
-            if (_ctx.Notebook.Latest(step)?.Params is not { } ps) continue;
+            if (_ctx.RunOf(step)?.Params is not { } ps) continue;
             string cmd = _ctx.Lab.Step(step) is { } sd ? _ctx.CommandFor(sd) : "";
             foreach (var (p, label, value, from) in expected)
                 if (Regex.IsMatch(cmd, @"\{\{" + Regex.Escape(p) + @"(\.\w+)?\}\}") && ps.TryGetValue(p, out var at) && at.Trim() != value)
@@ -158,8 +170,14 @@ public sealed partial class ReportView
                 }
         }
         if (stale.Count == 0) return null;
-        return $"{StepList(stale)} ran with {why}{(stale.Count > 1 ? "; the others differ in it or another setting" : "")}: run {(stale.Count > 1 ? "them" : "it")} again with the same values";
+        if (stale.Count == 1) return $"{Titled(stale[0])} ran with {why}: run it again with the same values";
+        var rest = stale.Skip(1).ToList();
+        return $"{Titled(stale[0])} ran with {why}; {Numbers(rest)} {(rest.Count == 1 ? "differs" : "differ")} in it or another setting: run {Numbers(stale)} again with the same values";
     }
+
+    /// <summary>"step 6", or "steps 5 and 6", for a message.</summary>
+    string Numbers(List<string> ids) => ids.Count == 1 ? $"step {_ctx.StepNumber(ids[0])}"
+        : "steps " + string.Join(", ", ids.Take(ids.Count - 1).Select(id => _ctx.StepNumber(id).ToString(Inv))) + " and " + _ctx.StepNumber(ids[^1]).ToString(Inv);
 
     /// <summary>"step 3 (Agents sharing one prefix)", or "steps 3 and 6", for a message.</summary>
     string StepList(List<string> ids) => ids.Count == 1 ? Titled(ids[0])

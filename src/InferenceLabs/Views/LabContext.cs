@@ -273,7 +273,16 @@ public sealed class LabContext
     /// <summary>A parameter's value as the latest run of <paramref name="stepId"/> used it, or the current value when
     /// that run didn't keep it (or there is none).</summary>
     public string ParamAtRun(string id, string? stepId) =>
-        stepId is { Length: > 0 } && Notebook.Latest(stepId)?.Params is { } ps && ps.TryGetValue(id, out var v) ? v : Param(id);
+        stepId is { Length: > 0 } && RunOf(stepId)?.Params is { } ps && ps.TryGetValue(id, out var v) ? v : Param(id);
+
+    /// <summary>
+    /// Runs to read instead of a step's latest one, while a shared result is built: the server run that answered the
+    /// measurements, which a later start of the same step (Observe's Start vLLM, say) doesn't replace. Null otherwise.
+    /// </summary>
+    public Dictionary<string, RunRecord>? Pinned { get; set; }
+
+    /// <summary>The run a step's numbers are read from: the pinned one, else its latest successful run.</summary>
+    public RunRecord? RunOf(string stepId) => Pinned is { } p && p.TryGetValue(stepId, out var r) ? r : Notebook.Latest(stepId);
 
     /// <summary>The plan's value for a parameter and why, when the current value is the plan's; else null.</summary>
     public PlanValue? FromPlan(string id) =>
@@ -400,14 +409,14 @@ public sealed class LabContext
 
     public AiperfResult? LatestResult(string stepId)
     {
-        var rec = Notebook.Latest(stepId);
+        var rec = RunOf(stepId);
         return rec == null ? null : AiperfResult.Load(Paths.ResolveRunDir(rec.RunDir));
     }
 
     /// <summary>The points of a step's latest concurrency sweep, in order (empty if it hasn't run).</summary>
     public List<AiperfResult> LatestSweep(string stepId)
     {
-        var rec = Notebook.Latest(stepId);
+        var rec = RunOf(stepId);
         return rec == null ? new() : AiperfResult.LoadSweep(Paths.ResolveRunDir(rec.RunDir));
     }
 
@@ -492,7 +501,7 @@ public sealed class LabContext
             if (metric.StartsWith("out:")) { glob = "console.log"; rx = metric[4..]; }
             else if (metric.StartsWith("file:") && metric.IndexOf(':', 5) is int i and > 5) { glob = metric[5..i]; rx = metric[(i + 1)..]; }
             else return null;
-            var rec = Notebook.Latest(stepId);
+            var rec = RunOf(stepId);
             if (rec == null) return null;
             var dir = Paths.ResolveRunDir(rec.RunDir);
             if (!Directory.Exists(dir)) return null;

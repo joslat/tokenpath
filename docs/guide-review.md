@@ -858,10 +858,9 @@ One fresh reviewer checked round 32's fixes. No high; one medium, fixed:
 
 | # | Severity | Found | Fixed |
 |---|---|---|---|
-| R33-1 | medium | Pressing Observe's **Start vLLM** after Lab 5 runs Lab 5's own vLLM step, which blocked the shared result ("was started again after step 15 ran … run it again"), and "it" read as the server, so restarting it again didn't help. | A restart with the same values for every parameter the server's command uses is accepted (the model and KV cache are the same); one with other settings names the steps to run: "run steps 3 and 4 again". Tested both ways. |
+| R33-1 | medium | Pressing Observe's **Start vLLM** after Lab 5 runs Lab 5's own vLLM step, which blocked the shared result ("was started again after step 15 ran … run it again"), and "it" read as the server, so restarting it again didn't help. | A restart with the same values for every parameter the server's command uses was accepted; one with other settings named the steps to run. Round 34 replaced this: a later start's KV cache isn't the same (each start sizes it from the memory free then), so the result now reads the start that answered. |
 
-Lows fixed as well: the mixed-runs message says where each expected value comes from ("not 4 (as step 3 ran)"), so
-following it doesn't loop; it reads a step's edited command, not the lab's original; a hosted run's recorded model
+Lows fixed as well: the mixed-runs message says where each expected value comes from ("not 4 (as step 3 ran)"); it reads a step's edited command, not the lab's original; a hosted run's recorded model
 comes from the parameters it started with; the community table rejects an out-of-range number anywhere in a result
 file (round 32 covered only the lab fields); the packager's note says untracked files outside src/ stay out of the zip.
 
@@ -871,3 +870,22 @@ is right); the vLLM version is read from the check step's latest run, not tied t
 
 Checks after the fixes: the content checks pass, the community table check passes, and the tests pass: InferenceLabs
 226 (3 skipped without WSL); Observe's code didn't change.
+
+## Round 34: the round 33 fixes
+
+One fresh reviewer checked round 33's fixes. No high; one medium, fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R34-1 | medium | Round 33 accepted a server restarted with the same settings, but the result read the KV cache from that restart, and Labs 3 and 5 size it from the memory free at each start: a start that never answered the measurements gave the shared KV cache and Lab 3's prefixes that fit. | A shared result reads the server's model and its log from the start that answered the measurements (pinned while the result is built), so later starts, with any settings, change nothing in it; round 33's restart rule is gone. Steps answered by two different starts are named to run again after one. Tested: later starts with other KV sizes and another model leave the result on the answering start's 20,000 tokens. |
+
+Lows fixed as well: round 33's log entry no longer says a restart's KV cache is the same; the mixed-runs message names
+the first step's reason and then the others by number ("step 5 … ; step 6 differs in it or another setting: run steps
+5 and 6 again"); the table script reports a JSON integer of more than 4,300 digits instead of a traceback, and calls
+NaN and infinity "not a finite number".
+
+Left as low: the report's own tiles show the latest server start's KV cache, so after a later start they can differ
+from the shared figure; the lows of rounds 30 to 33.
+
+Checks after the fixes: the content checks pass, the community table check passes, and the tests pass: InferenceLabs
+227 (3 skipped without WSL); Observe's code didn't change.
