@@ -16,12 +16,16 @@ public sealed class Narrator
     int _batch = -1, _sent, _firstTokens, _tools, _finished, _series = -1;
     bool _running;
     double _preemptBase = double.NaN;
+    /// <summary>The server's counter when narration came on mid-run, or NaN: cues on preemptions wait until it goes up.</summary>
+    double _quietUntil = double.NaN;
+    readonly bool[] _onPreemptions;
 
     public Narrator(NarrationScript script)
     {
         _script = script;
         _was = new bool[script.Cues.Count];
         _fired = new bool[script.Cues.Count];
+        _onPreemptions = script.Cues.Select(c => c.When.Terms.Any(t => t.Name == "preemptions")).ToArray();
     }
 
     public NarrationScript Script => _script;
@@ -37,16 +41,14 @@ public sealed class Narrator
         _batch = p.BatchId; _running = p.Running;
         _sent = p.Sent; _firstTokens = p.FirstTokens; _tools = p.ToolsStarted; _finished = p.AgentsFinished;
         _series = hub.SeriesGeneration;
-        // Turned on during a run: its preemptions count from its start. Otherwise from now.
-        _preemptBase = (p.Running ? hub.PreemptionsAtBatchStart : null) ?? hub.Metrics?.Preemptions ?? double.NaN;
+        // Turned on during a run: its preemptions count from its start, for the numbers. A card on them waits for the
+        // next one: those that already happened don't fire it, a poll that failed in between doesn't either, and the
+        // first new one does, with the run's total. Before any run, they count from now.
+        var last = hub.LastPreemptions ?? double.NaN;
+        _preemptBase = (p.Running ? hub.PreemptionsAtBatchStart : null) ?? (double.IsNaN(last) ? double.NaN : last);
+        _quietUntil = last;
         Array.Clear(_was);
         Array.Clear(_fired);
-        // The run's count is for the numbers; a card on it doesn't fire now for preemptions that already happened. A
-        // cue on the count stays quiet for the rest of this run. One on what is true now (a queue) still shows.
-        Read(hub);
-        for (int i = 0; i < _script.Cues.Count; i++)
-            if (_script.Cues[i].When.Terms.Any(t => t.Name == "preemptions"))
-                _was[i] = _script.Cues[i].When.Evaluate(_values, _events);
     }
 
     /// <summary>Read the hub; returns the cues that fired on this tick, in file order.</summary>
@@ -57,7 +59,7 @@ public sealed class Narrator
         for (int i = 0; i < _script.Cues.Count; i++)
         {
             var cue = _script.Cues[i];
-            bool now = cue.When.Evaluate(_values, _events);
+            bool now = !(_onPreemptions[i] && !double.IsNaN(_quietUntil)) && cue.When.Evaluate(_values, _events);
             bool rising = now && !_was[i];
             _was[i] = now;
             if (!rising || (cue.Once && _fired[i])) continue;
@@ -78,7 +80,9 @@ public sealed class Narrator
             _batch = p.BatchId;
             _sent = _firstTokens = _tools = _finished = 0;
             _running = p.BatchId > 0;          // it ran since the last tick, even if it is over already
-            _preemptBase = hub.Metrics?.Preemptions ?? double.NaN;
+            // From the run's start, as the hub saw it when the run began: a poll that failed since doesn't lose it.
+            _preemptBase = hub.PreemptionsAtBatchStart ?? hub.Metrics?.Preemptions ?? double.NaN;
+            _quietUntil = double.NaN;
             Array.Clear(_fired);
         }
         if (p.Sent > 0 && _sent == 0) _events.Add("first_request");
@@ -101,9 +105,10 @@ public sealed class Narrator
         _values["inflight"] = hub.InFlight;
         // Another source's counter isn't this one's: counted from its first poll. A counter that went down started over
         // (a restarted server): all of it is new.
-        if (hub.SeriesGeneration != _series) { _series = hub.SeriesGeneration; _preemptBase = double.NaN; }
+        if (hub.SeriesGeneration != _series) { _series = hub.SeriesGeneration; _preemptBase = double.NaN; _quietUntil = double.NaN; }
         if (double.IsNaN(_preemptBase) && m?.Preemptions is double first) _preemptBase = first;
-        else if (m?.Preemptions is double now2 && now2 < _preemptBase) _preemptBase = 0;
+        else if (m?.Preemptions is double now2 && now2 < _preemptBase) { _preemptBase = 0; _quietUntil = double.NaN; }
+        if (m?.Preemptions is double raw && raw > _quietUntil) _quietUntil = double.NaN;   // a new one: cues on them may fire
         _values["preemptions"] = m?.Preemptions is double pre && !double.IsNaN(_preemptBase) ? Math.Max(0, pre - _preemptBase) : double.NaN;
         _values["itl_ms"] = (w?.ItlMean ?? hub.LastItlMean) is double itl ? itl * 1000 : double.NaN;
         _values["ttft_ms"] = hub.LastClientTtft is double ttft ? ttft * 1000 : double.NaN;

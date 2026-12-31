@@ -469,11 +469,15 @@ public sealed class ObservatoryHub
     public double BatchStartedAt { get; private set; }
     /// <summary>The server's preemption counter when this run started (null before the first poll): narration turned on
     /// mid-run counts the run's preemptions from here.</summary>
-    public double? PreemptionsAtBatchStart { get; private set; }
+    public double? PreemptionsAtBatchStart => double.IsNaN(_startPreemptions) ? null : _startPreemptions;
+    /// <summary>The last preemption counter any poll read from this source, kept across a failed poll.</summary>
+    public double? LastPreemptions => double.IsNaN(_lastPreemptions) ? null : _lastPreemptions;
+    // Plain doubles (NaN for none): read from the narration timer while a poll writes them, and a double is read whole.
+    double _startPreemptions = double.NaN;
     /// <summary>Goes up each time the server series are cleared (a new source): counters from before are another server's.</summary>
     public int SeriesGeneration { get; private set; }
     /// <summary>The last counter any poll read from this source: a poll that failed just before a run doesn't lose it.</summary>
-    double? _lastPreemptions;
+    double _lastPreemptions = double.NaN;
     public double? BatchFinishedAt { get; private set; }
     public bool BatchRunning { get; private set; }
 
@@ -599,8 +603,8 @@ public sealed class ObservatoryHub
     {
         _metrics = null; _window = null; _external = ExternalLoad.None; _externalPolls = 0;
         SeriesGeneration++;
-        PreemptionsAtBatchStart = null;
-        _lastPreemptions = null;
+        _startPreemptions = double.NaN;
+        _lastPreemptions = double.NaN;
         lock (_aiperfLock) { _aiperf = null; _aiperfBase = null; _serverHistory.Clear(); _gapHistory.Clear(); }
         LastTtftMean = null; LastTtftAt = null; LastTtftP50 = null; LastTtftP50Bucket = null;
         LastItlMean = null; LastItlAt = null; LastHitRate = null; LastHitAt = null;
@@ -700,7 +704,7 @@ public sealed class ObservatoryHub
             for (int i = 0; i < agents; i++) _lanes[i] = new AgentLane(i) { StartedAt = now };
             BatchId++;
             BatchStartedAt = now;
-            PreemptionsAtBatchStart = _lastPreemptions;
+            _startPreemptions = _lastPreemptions;
             BatchFinishedAt = null;
             BatchRunning = true;
             _requests.Clear();

@@ -44,7 +44,7 @@ public sealed partial class StartView
         row.Children.Add(export);
         row.Children.Add(import);
         var box = Ui.V(6, row);
-        bool canUndo = _undo is { } b && !_transferBad && File.Exists(b);
+        bool canUndo = _undo is { } b && File.Exists(b);   // also beside an error that left everything as it was
         if (_transferNote != null || canUndo)
         {
             var line = new WrapPanel { Orientation = Orientation.Horizontal };
@@ -96,7 +96,6 @@ public sealed partial class StartView
     async void Export()
     {
         if (_transferBusy || Notebook.ReadOnly) return;
-        _undo = null;
         _app.SaveOpenPages?.Invoke();
         var items = ProgressArchive.Collect(Paths.Runs);
         if (items.Count == 0)
@@ -224,9 +223,10 @@ public sealed partial class StartView
         var list = Ui.V(3);
         void Line(string s, IBrush? ink = null) => list.Children.Add(Ui.T("• " + s, 13.5, ink ?? Skin.Soft));
         bool undo = p.Preview.Undo != null;
-        // A backup made before a restore redoes the import that restore undid.
+        // A backup made before a restore redoes the import that restore undid; one a recovery made holds an import cut off.
         bool redo = p.Preview.Undo?.Before == "restore";
-        string then = redo ? "after that import" : "before that import";
+        bool cut = p.Preview.Undo?.Before == "recovery";
+        string then = redo ? "after that import" : cut ? "when that import was cut off" : "before that import";
         var edited = new List<string>();
         foreach (var id in p.Preview.Labs.OrderBy(id => Lab(id)?.Number ?? int.MaxValue).ThenBy(id => id, StringComparer.Ordinal))
         {
@@ -249,7 +249,7 @@ public sealed partial class StartView
         }
         if (p.Preview.Calculator) Line(undo ? "The Calculator's last workload and recall: back as they were." : "The Calculator's last workload and recall: the file's replace these.");
         if (p.Preview.Recordings > 0) Line($"{Count(p.Preview.Recordings, "Observe recording")}: {(undo ? "back as they were" : "added")}.");
-        if (p.Preview.Undo is { Remove.Count: > 0 } u) Line($"{Count(u.Remove.Count, "file")} that {(redo ? "restore" : "import")} added: removed.");
+        if (p.Preview.Undo is { Remove.Count: > 0 } u) Line($"{Count(u.Remove.Count, "file")} that {(redo ? "restore" : cut ? "recovery" : "import")} added: removed.");
         if (edited.Count > 0)
             Line($"Commands and values edited by hand come too ({string.Join(", ", edited)}). They go into what runs in Ubuntu when you press Run, so import only a file you trust.", Skin.Dim);
 
@@ -260,10 +260,12 @@ public sealed partial class StartView
         var cancel = Small(Ui.Btn("Cancel", () => { Forget(p); _pending = null; Note(null, false); }));
         go.IsEnabled = cancel.IsEnabled = !_transferBusy;
         var body = Ui.V(10,
-            Ui.T(redo ? $"Redo the import that {p.Shown} undid{made}?" : undo ? $"Restore {p.Shown}{made}?" : $"Import {p.Shown}{made}?", 15, Skin.Ink, FontWeight.SemiBold),
+            Ui.T(redo ? $"Redo the import ({p.Shown}{made})?" : undo ? $"Restore {p.Shown}{made}?" : $"Import {p.Shown}{made}?", 15, Skin.Ink, FontWeight.SemiBold),
             list,
             Wide(Ui.T(redo
                 ? "It puts back what the import brought and removes what the restore added: what you did in those labs since is replaced too. What's here now is saved first, in runs/backups/."
+                : cut
+                ? "It puts back the files as that import had left them when it was cut off, and removes what the recovery added: what you did in those labs since is replaced too. What's here now is saved first, in runs/backups/."
                 : undo
                 ? "It puts back what that import replaced and removes what it added: what you did in those labs since is replaced too. What's here now is saved first, in runs/backups/."
                 : "Labs the file doesn't hold stay as they are. What this replaces is saved first, in runs/backups/, and Undo puts it back.", 13, Skin.Dim), 900),
@@ -316,7 +318,8 @@ public sealed partial class StartView
             if (ex.Changed) _app.ProgressImported?.Invoke();
             _transferNote = ex.Message;
             _transferBad = true;
-            _undo = null;
+            // Put back as it was: the last Undo… still does what it says. Changed part-way: it may not.
+            if (ex.Changed) _undo = null;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

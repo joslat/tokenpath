@@ -209,6 +209,42 @@ public class StoryTests
         }
     }
 
+    [Fact]
+    public async Task Narration_turned_on_after_the_first_preemption_still_shows_the_preemption_card_with_the_run_s_count()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var c = new ObservatoryController(ReplayTests.Sim(ReplayTests.TempFolder(), content: NarrationTests.ContentFolder()));
+        var path = c.ListSessions().Single(s => Path.GetFileName(s.Path) == "story-3-kv-pressure.jsonl").Path;
+        var seen = new List<ObserveCue>();
+        c.CueChanged += cue => { if (cue is not null) lock (seen) seen.Add(cue); };
+        await c.StartReplayAsync(path, speed: 1, ct);
+        c.Narrate = false;
+        var player = c.Player!;
+        // On again after the recording's first preemption (t 1.98 s), before its second (4.48 s).
+        while (c.Hub.Replay is not { } r || r.RecordedTime(c.Hub.Now) < 2.3)
+        {
+            Assert.False(player.Completion.IsCompleted);
+            await Task.Delay(20, ct);
+        }
+        lock (seen) seen.Clear();
+        c.Narrate = true;
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (!player.Completion.IsCompleted)
+        {
+            Assert.True(DateTime.UtcNow < deadline);
+            if (c.CurrentCue is { Pause: true }) c.ContinueAfterCue();
+            await Task.Delay(50, ct);
+        }
+        for (int i = 0; i < 40; i++) { lock (seen) if (seen.Any(x => x.Id == "kv-done")) break; await Task.Delay(100, ct); }
+        lock (seen)
+        {
+            var ids = seen.Select(x => x.Id).ToList();
+            Assert.Contains("kv-preempt", ids);                     // the next preemption, seen happen, shows it
+            Assert.True(ids.IndexOf("kv-preempt") < ids.IndexOf("kv-done"), string.Join(", ", ids));
+            Assert.Contains("preempted 6 times", seen.Single(x => x.Id == "kv-done").Text);   // the run's, from its start
+        }
+    }
+
     /// <summary>What a recording shows, for checking the numbers a story's cards quote.</summary>
     sealed record Recorded(double[] PlanTtftMs, double[] AnswerTtftMs, double[] PlanMsPerToken, double[] PlanEndsAfterStart,
         double RunSeconds, (double Hits, double Lookups) PlanPrefix, double Start, double FirstPlanToken)

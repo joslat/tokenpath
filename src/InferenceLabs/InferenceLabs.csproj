@@ -33,4 +33,9 @@
     <ProjectReference Include="..\InferenceLabs.Observatory\InferenceLabs.Observatory.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The tests reach a few seams (another program grabbing a file mid-import), as Observe's do. -->
+    <InternalsVisibleTo Include="InferenceLabs.Tests" />
+  </ItemGroup>
+
 </Project>

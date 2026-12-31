@@ -470,8 +470,14 @@ public class ProgressArchiveTests
             Assert.Contains("What was there before it is back", said.Value.Text);
             Assert.Equal(before, Snapshot(b.Dir));
             Assert.False(Directory.Exists(stage));
-            // The recovery writes no backup or mark of its own: cut off in turn, the import's own mark does it again.
-            Assert.Equal(r.Backup, Assert.Single(Directory.GetFiles(Path.Combine(b.Dir, "backups"))));
+            // The recovery backs up what it replaced, as every import does, but writes no mark of its own: cut off in
+            // turn, the import's own mark does it again.
+            var backups = Directory.GetFiles(Path.Combine(b.Dir, "backups")).Select(Path.GetFileName).Order(StringComparer.Ordinal).ToList();
+            Assert.Equal(2, backups.Count);
+            Assert.StartsWith("before-import-", backups[0]);
+            Assert.StartsWith("before-recovery-", backups[1]);
+            Assert.Contains("What it had brought so far is in runs/backups/before-recovery-", said.Value.Text);
+            Assert.Equal("recovery", ProgressArchive.Inspect(Path.Combine(b.Dir, "backups", backups[1]!), b.Dir).Undo!.Before);
 
             // A stage with no mark had moved nothing yet: it is only removed.
             Put(b.Dir, ".import-early001/new/lab1/notebook.json", "{}");
@@ -582,6 +588,116 @@ public class ProgressArchiveTests
                 Assert.Equal(state, Snapshot(b.Dir));
             }
             Assert.False(ProgressArchive.Recover(b.Dir)!.Value.Failed);   // let go: it was cut off, and is put back
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void An_import_that_stops_and_can_t_move_its_stage_is_never_applied_later()
+    {
+        // Windows: a file another program holds can't be moved, nor can the folder holding it.
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Linux moves a file that is open, and a folder holding one");
+        var zip = ExportOf(d => { Lab(d, "lab1", "file 1"); Lab(d, "lab2", "file 2"); });
+        using var b = new TempRuns();
+        FileStream? grabbed = null;
+        try
+        {
+            Lab(b.Dir, "lab1", "here 1");
+            Lab(b.Dir, "lab2", "here 2");
+            Lab(b.Dir, "lab9", "here 9");
+            // A sync tool opens Lab 1's notebook the moment it is set aside; an editor holds Lab 2's, which stops the import.
+            ProgressArchive.AfterMoveAside = away =>
+            {
+                if (grabbed == null && away.EndsWith(Path.Combine("lab1", "notebook.json"), StringComparison.Ordinal))
+                    grabbed = new FileStream(away, FileMode.Open, FileAccess.Read, FileShare.None);
+            };
+            ProgressArchive.ArchiveException e;
+            using (new FileStream(Path.Combine(b.Dir, "lab2", "notebook.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                e = Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Import(zip, b.Dir));
+            ProgressArchive.AfterMoveAside = null;
+            Assert.True(e.Changed);
+            Assert.Contains("not everything could be put back", e.Message);
+            var stage = Assert.Single(Directory.GetDirectories(b.Dir, ".import-*"));         // it couldn't move either
+            Assert.False(File.Exists(Path.Combine(stage, "import.json")));                     // but its mark is retired
+            Assert.True(File.Exists(Path.Combine(stage, "import.stopped.json")));
+            grabbed!.Dispose();
+
+            // Work goes on; the next start keeps the stage and applies nothing over that work.
+            Lab(b.Dir, "lab9", "my work since");
+            Assert.Null(ProgressArchive.Recover(b.Dir));
+            Assert.Equal("my work since", Notebook.Load("lab9").Predictions["ttft"]);
+            Assert.Empty(Directory.GetDirectories(b.Dir, ".import-*"));
+            var kept = Assert.Single(Directory.GetDirectories(Path.Combine(b.Dir, "backups"), "stopped-import-*"));
+            Assert.Contains("here 1", File.ReadAllText(Path.Combine(kept, "old", "lab1", "notebook.json")));
+        }
+        finally
+        {
+            ProgressArchive.AfterMoveAside = null;
+            grabbed?.Dispose();
+            File.Delete(zip);
+        }
+    }
+
+    [Fact]
+    public void Each_backup_in_an_undo_and_redo_chain_says_what_restoring_it_does()
+    {
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            Lab(b.Dir, "lab1", "here");
+            string Ttft() => Notebook.Load("lab1").Predictions["ttft"];
+            var t = new DateTime(2026, 12, 31, 10, 0, 0, DateTimeKind.Utc);
+            var import = ProgressArchive.Import(zip, b.Dir, nowUtc: t);
+            Assert.Equal("import", ProgressArchive.Inspect(import.Backup!, b.Dir).Undo!.Before);       // undoes the import
+            var undo = ProgressArchive.Import(import.Backup!, b.Dir, nowUtc: t.AddMinutes(1));
+            Assert.Equal("here", Ttft());
+            Assert.Equal("restore", ProgressArchive.Inspect(undo.Backup!, b.Dir).Undo!.Before);       // redoes it
+            var redo = ProgressArchive.Import(undo.Backup!, b.Dir, nowUtc: t.AddMinutes(2));
+            Assert.Equal("from the file", Ttft());
+            Assert.StartsWith("before-redo-", Path.GetFileName(redo.Backup));
+            Assert.Equal("import", ProgressArchive.Inspect(redo.Backup!, b.Dir).Undo!.Before);        // undoes it again
+            ProgressArchive.Import(redo.Backup!, b.Dir, nowUtc: t.AddMinutes(3));
+            Assert.Equal("here", Ttft());
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_file_whose_list_of_files_is_damaged_says_so()
+    {
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        try
+        {
+            // The end record claims more files than the list holds.
+            var bytes = File.ReadAllBytes(zip);
+            int end = bytes.Length - 22;
+            while (end >= 0 && !(bytes[end] == 0x50 && bytes[end + 1] == 0x4B && bytes[end + 2] == 5 && bytes[end + 3] == 6)) end--;
+            Assert.True(end >= 0);
+            ushort n = BitConverter.ToUInt16(bytes, end + 10);
+            BitConverter.GetBytes((ushort)(n + 5)).CopyTo(bytes, end + 8);
+            BitConverter.GetBytes((ushort)(n + 5)).CopyTo(bytes, end + 10);
+            File.WriteAllBytes(zip, bytes);
+            using var b = new TempRuns();
+            Assert.Contains("damaged", Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Inspect(zip, b.Dir)).Message);
+            Assert.Contains("damaged", Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Import(zip, b.Dir)).Message);
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_mark_that_can_t_be_read_points_to_the_newest_backup()
+    {
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            var (_, backup) = CutOff(b.Dir, zip, ".import-cut00001");
+            File.WriteAllText(Path.Combine(b.Dir, ".import-cut00001", "import.json"), "");   // a power cut before it reached the disk
+            var said = ProgressArchive.Recover(b.Dir)!.Value;
+            Assert.True(said.Failed);
+            Assert.Contains("its mark can't be read", said.Text);
+            Assert.Contains($"The newest backup, runs/backups/{Path.GetFileName(backup)}, was most likely made just before it", said.Text);
         }
         finally { File.Delete(zip); }
     }
@@ -760,7 +876,7 @@ public class ProgressArchiveTests
 
             // Undo… now opens the backup the restore made: it redoes the import, and says so.
             Click(start, "Undo…");
-            Assert.True(PumpUntil(() => Texts(start).Any(t => t.StartsWith("Redo the import that the backup before-undo-", StringComparison.Ordinal)), 5000), "no redo card");
+            Assert.True(PumpUntil(() => Texts(start).Any(t => t.StartsWith("Redo the import (the backup before-undo-", StringComparison.Ordinal)), 5000), "no redo card");
             Assert.Contains(Texts(start), t => t.StartsWith("• Lab 1: ", StringComparison.Ordinal) && t.Contains("as it was after that import"));
             Assert.DoesNotContain(Texts(start), t => t.Contains("before that import"));
             Assert.Contains("Redo", start.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Select(x => x.Content as string));

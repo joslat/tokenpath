@@ -1221,3 +1221,43 @@ Checks after the fixes:
   - naming a locked file;
   - the scenario's reset;
   - the quiet preemption card, and the count kept across a failed poll.
+
+## Round 45: the whole import design, and narration
+
+Two fresh reviewers: one read the whole import, undo and recovery design, not only the last diff; one read narration.
+**One high issue and four medium**, all fixed. Each fix has a test, and each of those tests fails when its fix is
+taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R45-1 | high | Suppose a sync tool grabbed a file the import had just set aside. The import then failed, and couldn't put that file back or move its stage out of the way (Windows refuses to move a folder holding an open file). The stage stayed in `runs/` with its live mark, so the next start silently applied the backup over work done since, with no copy kept. | An import that stops retires its mark before anything else, so no start applies it. Every recovery also backs up what it replaces (`before-recovery-…`). Test (Windows): the sync tool is simulated; "my work since" survives the next start, and the stage moves to `runs/backups/`. |
+| R45-2 | medium | After Undo then Redo, the Undo… card said "Redo" but would undo the import. Every restore's backup was labelled as made before a restore. | A redo's backup is `before-redo-…` and restoring it undoes the import again; the card says so. The redo card's title reads "Redo the import (…)?". Test: import, undo, redo, undo, with each backup's label checked. |
+| R45-3 | medium | After a failed poll, with narration already on, a new run's starting count was lost. The end card could say "preempted 0 times". Round 44 had fixed this only for narration turned on mid-run. | A new run counts from the hub's reading when it started. |
+| R45-4 | medium | Round 44's "stays quiet for the rest of this run" broke after one failed poll: the card then fired for preemptions that had already happened. | When narration comes on, it notes the server's counter. Cards that read `preemptions` wait until it goes up; a failed poll in between changes nothing. This covers combined conditions too. |
+| R45-5 | medium | Narration turned on after story 3's first preemption never showed the story's preemption card, though five more preemptions followed. | The first new preemption fires the card, with the run's total. Test: that replay shows the card, and the end card says "preempted 6 times". |
+
+Lows fixed:
+- A zip whose list of files is damaged says "This progress file is damaged" instead of a system message. The preview
+  and the import both say it.
+- The mark is written through a temporary file and flushed to disk before any file moves. A mark that can't be read
+  points to the newest backup.
+- Undo… stays after a failure that put everything back, and after an export.
+- `Reset` no longer reads the hub twice, which could lose an event that came between the two readings.
+
+Lows left as they are:
+- Two windows passing the live-stage check at the same instant: their backups' temporary files collide and one import
+  fails; nothing is lost.
+- The instant between creating a stage and locking it, and between retiring a mark and moving the stage.
+
+Checks after the fixes:
+- Tests: InferenceLabs 279 (4 skipped without WSL), Observatory 277 (3 skipped without a server), InferenceSizer 73.
+- The content checks pass.
+- Taking out each fix fails its test. Checked for:
+  - retiring the stopped import's mark;
+  - the redo label;
+  - the damaged-list message;
+  - the newest-backup pointer;
+  - the narration gate, both closed and never opening;
+  - a run's start count after a failed poll.
+- One full Observatory run failed one test, right after the InferenceLabs suite had run. That test wasn't identified.
+  The nine runs after it passed. The Assist test's wait for the next run's card was lengthened in case it was that one.

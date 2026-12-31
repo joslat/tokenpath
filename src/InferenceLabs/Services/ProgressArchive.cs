@@ -68,7 +68,8 @@ public static class ProgressArchive
 
     /// <summary>What a backup undoes: restoring it puts its files back and removes these, which the import added.</summary>
     /// <param name="Folders">Folders the import made, removed once nothing else is in them.</param>
-    /// <param name="Before">What the backup was made before: "import", or "restore" (restoring it redoes the import).</param>
+    /// <param name="Before">What the backup was made before: "import" (restoring it undoes the import), "restore"
+    /// (restoring it redoes the import that restore undid), or "recovery" (it holds an import cut off half-way).</param>
     public sealed record UndoPlan(IReadOnlyList<string> Remove, IReadOnlyList<string> Folders, string Before = "import");
 
     /// <summary>What an archive holds, read before importing it.</summary>
@@ -287,7 +288,7 @@ public static class ProgressArchive
     public static Preview Inspect(string zipPath, string? runs = null)
     {
         using var zip = Open(zipPath);
-        var preview = Inspect(zip);
+        var preview = InspectChecked(zip);
         if (runs != null) CheckBackupPlace(preview, zipPath, runs);
         return preview;
     }
@@ -313,6 +314,13 @@ public static class ProgressArchive
 
     static ArchiveException Damaged(string name) => new($"This progress file is damaged: {Shorten(name)} can't be unpacked, so nothing was imported.");
 
+    /// <summary>As <see cref="Inspect(ZipArchive)"/>, with a zip whose list of files is damaged said so.</summary>
+    static Preview InspectChecked(ZipArchive zip)
+    {
+        try { return Inspect(zip); }
+        catch (InvalidDataException) { throw new ArchiveException("This progress file is damaged: its list of files can't be read, so nothing was imported."); }
+    }
+
     static Preview Inspect(ZipArchive zip)
     {
         if (zip.Entries.Count > MaxEntries) throw new ArchiveException($"This file holds {zip.Entries.Count:N0} files, more than a progress file can.");
@@ -327,7 +335,7 @@ public static class ProgressArchive
         if (format > Format) throw new ArchiveException("This progress file comes from a newer Tokenpath. Update this copy, then import it.");
         DateTime? created = DateTime.TryParse(Str(m["created"]), null, System.Globalization.DateTimeStyles.RoundtripKind, out var c) ? c : null;
         var undo = Str(m["kind"]) == "backup"
-            ? new UndoPlan(ToRemove(m["remove"], folders: false), ToRemove(m["removeFolders"], folders: true), Str(m["before"]) == "restore" ? "restore" : "import")
+            ? new UndoPlan(ToRemove(m["remove"], folders: false), ToRemove(m["removeFolders"], folders: true), Str(m["before"]) is "restore" or "recovery" ? Str(m["before"])! : "import")
             : null;
 
         long bytes = 0;
@@ -412,7 +420,7 @@ public static class ProgressArchive
     public static Imported Import(string zipPath, string runs, DateTime? nowUtc = null)
     {
         using var zip = Open(zipPath);
-        var preview = Inspect(zip);
+        var preview = InspectChecked(zip);
         CheckBackupPlace(preview, zipPath, runs);
         var now = (nowUtc ?? DateTime.UtcNow).ToLocalTime();
         // Another Tokenpath importing into this folder at the same time would move the same files.
@@ -428,6 +436,9 @@ public static class ProgressArchive
     /// <summary>Held open, unshared, while an import runs: a stage whose lock can't be had is another window's, live.</summary>
     const string StageLock = "lock";
 
+    /// <summary>Tests only: runs after each file is moved aside, as another program could open it then.</summary>
+    internal static Action<string>? AfterMoveAside;
+
     static bool Live(string stage)
     {
         var path = Path.Combine(stage, StageLock);
@@ -437,9 +448,10 @@ public static class ProgressArchive
         catch (UnauthorizedAccessException) { return true; }
     }
 
-    /// <param name="record">False for a recovery: no backup and no mark of its own. The stage it undoes keeps its
-    /// mark until it is done, so a recovery cut off is simply done again at the next start.</param>
-    static Imported Apply(ZipArchive zip, Preview preview, string runs, DateTime now, bool record = true)
+    /// <param name="recovery">Undoing an import cut off: it backs up what it replaces, as every import does, but writes
+    /// no mark of its own. The stage it undoes keeps its mark until it is done, so a recovery cut off in turn is simply
+    /// done again at the next start.</param>
+    static Imported Apply(ZipArchive zip, Preview preview, string runs, DateTime now, bool recovery = false)
     {
         var stage = Path.Combine(runs, ".import-" + Guid.NewGuid().ToString("N")[..8]);
         var fresh = Path.Combine(stage, "new");
@@ -515,14 +527,16 @@ public static class ProgressArchive
                 using var _ = new FileStream(Here(n), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             }
             doing = null;
-            if (record)
-            {
-                backup = BackupPath(runs, preview.Undo == null ? "before-import" : "before-undo", now);
-                WriteBackup(backup, runs, replace.Concat(remove).ToList(), add, folders, now, preview.Undo == null ? "import" : "restore");
-                // From here files move: the mark names the backup, so an import cut off (the app closed, the machine
-                // stopped) is undone the next time Tokenpath starts.
-                File.WriteAllText(Path.Combine(stage, StageMark), new JsonObject { ["backup"] = Rel(runs, backup) }.ToJsonString());
-            }
+            // What restoring this backup does: an import's undoes it, an undo's redoes the import, a redo's undoes it again.
+            var (kind, tag) = recovery ? ("before-recovery", "recovery")
+                : preview.Undo == null ? ("before-import", "import")
+                : preview.Undo.Before == "restore" ? ("before-redo", "import")
+                : ("before-undo", "restore");
+            backup = BackupPath(runs, kind, now);
+            WriteBackup(backup, runs, replace.Concat(remove).ToList(), add, folders, now, tag);
+            // From here files move: the mark names the backup, so an import cut off (the app closed, the machine
+            // stopped) is undone the next time Tokenpath starts.
+            if (!recovery) WriteMark(Path.Combine(stage, StageMark), Rel(runs, backup));
 
             // Out of the way first: a file here that is in use stops it at this point, and everything moves back.
             foreach (var n in replace.Concat(remove))
@@ -532,6 +546,7 @@ public static class ProgressArchive
                 Directory.CreateDirectory(Path.GetDirectoryName(away)!);
                 File.Move(Here(n), away);
                 aside.Add((Here(n), away));
+                AfterMoveAside?.Invoke(away);
             }
             foreach (var dir in folders)
             {
@@ -546,7 +561,7 @@ public static class ProgressArchive
                 placed.Add((Staged(n), Here(n)));
             }
             doing = null;
-            if (record) File.Delete(Path.Combine(stage, StageMark)); // all moved: nothing to undo at the next start
+            if (!recovery) File.Delete(Path.Combine(stage, StageMark)); // all moved: nothing to undo at the next start
             RemoveFolders(runs, preview.Undo);
             return new Imported(preview.Labs, names.Count, backup, preview.Undo != null, remove.Count);
         }
@@ -567,6 +582,8 @@ public static class ProgressArchive
             keepStage = true;
             held.Dispose();
             held = null;
+            // Its mark retired first: if the stage can't move either, no later start applies it over work done since.
+            try { File.Move(Path.Combine(stage, StageMark), Path.Combine(stage, StoppedMark)); } catch { }
             // Kept, never applied by itself later: the learner goes on working, and a later start must not undo that.
             var kept = KeepStage(runs, stage, now);
             throw new ArchiveException($"The import stopped part-way: {what}, and not everything could be put back. " +
@@ -629,14 +646,17 @@ public static class ProgressArchive
                 var path = backup == null ? null : Path.Combine(runs, backup.Replace('/', Path.DirectorySeparatorChar));
                 try
                 {
-                    if (path == null || !File.Exists(path)) throw new ArchiveException("its backup is missing");
+                    if (path == null) throw new ArchiveException("its mark can't be read");
+                    if (!File.Exists(path)) throw new ArchiveException("its backup is missing");
+                    Imported done;
                     using (var zip = Open(path))
                     {
-                        var preview = Inspect(zip);
+                        var preview = InspectChecked(zip);
                         CheckBackupPlace(preview, path, runs);
-                        Apply(zip, preview, runs, now, record: false);
+                        done = Apply(zip, preview, runs, now, recovery: true);
                     }
-                    said.Add("An import or restore was cut off before it finished (Tokenpath closed, or the machine stopped). What was there before it is back.");
+                    said.Add("An import or restore was cut off before it finished (Tokenpath closed, or the machine stopped). What was there before it is back." +
+                             (done.Backup != null ? $" What it had brought so far is in runs/{Rel(runs, done.Backup)}." : ""));
                     try { Directory.Delete(stage, recursive: true); } catch { }
                 }
                 catch (Exception ex) when (ex is ArchiveException or IOException or UnauthorizedAccessException or InvalidDataException)
@@ -644,8 +664,10 @@ public static class ProgressArchive
                     failed = true;
                     try { File.Move(mark, Path.Combine(stage, StoppedMark)); } catch { }
                     var kept = KeepStage(runs, stage, now);
+                    var newest = path != null && File.Exists(path) ? null : NewestBackup(runs);
                     said.Add($"An import or restore was cut off before it finished, and putting back what was there didn't work ({ex.Message.TrimEnd('.')}). " +
-                             (path != null && File.Exists(path) ? $"runs/{backup} holds it: Import progress… with that file puts it back. " : "") +
+                             (path != null && File.Exists(path) ? $"runs/{backup} holds it: Import progress… with that file puts it back. "
+                              : newest != null ? $"The newest backup, runs/{Rel(runs, newest)}, was most likely made just before it: Import progress… with that file puts it back. " : "") +
                              $"What the import had moved aside is in runs/{Rel(runs, kept)}/old.");
                 }
             }
@@ -657,7 +679,25 @@ public static class ProgressArchive
         return said.Count == 0 ? null : (string.Join(" ", said), failed);
     }
 
+    static string? NewestBackup(string runs)
+    {
+        var dir = Path.Combine(runs, BackupFolder);
+        return Directory.Exists(dir) ? Directory.GetFiles(dir, "before-*.zip").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault() : null;
+    }
+
     static bool HasFiles(string dir) => Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Any();
+
+    /// <summary>The mark, on the disk before any file moves: written whole to a temporary file, then put in place.</summary>
+    static void WriteMark(string path, string backup)
+    {
+        var tmp = path + ".tmp";
+        using (var f = File.Create(tmp))
+        {
+            JsonSerializer.Serialize(f, new JsonObject { ["backup"] = backup });
+            f.Flush(flushToDisk: true);
+        }
+        File.Move(tmp, path);
+    }
 
     /// <summary>Moves a stage out of runs/ into backups/, where nothing applies it; returns where it is now.</summary>
     static string KeepStage(string runs, string stage, DateTime now)

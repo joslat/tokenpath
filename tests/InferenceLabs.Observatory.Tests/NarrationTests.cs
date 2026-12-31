@@ -244,25 +244,51 @@ public class NarrationTests
     }
 
     [Fact]
-    public void Narration_on_mid_run_shows_what_is_true_now_but_no_card_for_preemptions_that_already_happened()
+    public void Narration_on_mid_run_shows_what_is_true_now_and_waits_for_the_next_preemption()
     {
         var hub = new ObservatoryHub();
         void Poll(double total, int waiting) => hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 4, Waiting = waiting, KvUsage = 0.9, Preemptions = total });
         var narrator = new Narrator(Rules("""
             { "id": "pre", "when": "preemptions >= 1", "target": "TourKvMeter", "title": "t", "text": "{preemptions:0}" },
+            { "id": "both", "when": "preemptions >= 1 && waiting > 1", "target": "TourKvMeter", "title": "t", "text": "x" },
             { "id": "queue", "when": "waiting > 0", "target": "TourQueue", "title": "q", "text": "{waiting:0}" }
             """));
         // A poll that failed just before the run doesn't lose the count the run starts from.
         Poll(10, 0);
         hub.OnMetricsMissing();
         hub.BeginBatch(16);
-        Poll(13, 2);
+        Poll(13, 1);
         narrator.Reset(hub);
         Assert.Equal(["queue"], narrator.Evaluate(hub).Select(c => c.Id));   // a queue now: shown
         Assert.Equal(3, narrator.Values["preemptions"]);                       // the run's, for the numbers
+        // No card for the ones that already happened: not after a failed poll, nor when another term comes true.
+        hub.OnMetricsMissing();
+        Assert.Empty(narrator.Evaluate(hub));
+        Poll(13, 2);
+        Assert.Empty(narrator.Evaluate(hub));
+        // The next one, seen happen, fires them, with the run's total.
         Poll(16, 2);
-        Assert.Empty(narrator.Evaluate(hub));                                 // no card for ones that already happened
-        Assert.Equal(6, narrator.Values["preemptions"]);
+        var fired = narrator.Evaluate(hub);
+        Assert.Equal(["pre", "both"], fired.Select(c => c.Id));
+        Assert.Equal("6", fired[0].Text);
+    }
+
+    [Fact]
+    public void A_failed_poll_just_before_a_run_doesn_t_lose_its_start_when_narration_was_already_on()
+    {
+        var hub = new ObservatoryHub();
+        void Poll(double total) => hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 4, Waiting = 0, KvUsage = 0.9, Preemptions = total });
+        var narrator = new Narrator(Rules("""
+            { "id": "pre", "when": "preemptions >= 1", "target": "TourKvMeter", "title": "t", "text": "{preemptions:0}" }
+            """));
+        narrator.Reset(hub);
+        Poll(10);
+        narrator.Evaluate(hub);
+        hub.OnMetricsMissing();
+        hub.BeginBatch(16);
+        narrator.Evaluate(hub);                      // the new run, seen with no reading
+        Poll(13);
+        Assert.Equal("3", Assert.Single(narrator.Evaluate(hub)).Text);
     }
 
     [Fact]
@@ -299,7 +325,7 @@ public class NarrationTests
         lock (cues) Assert.DoesNotContain(cues, x => x.Id is "start" or "done");
         // The next run is narrated.
         await c.RunAgentsAsync(4).WaitAsync(TimeSpan.FromSeconds(30), ct);
-        for (int i = 0; i < 30; i++) { lock (cues) if (cues.Any(x => x.Id == "start")) break; await Task.Delay(100, ct); }
+        for (int i = 0; i < 100; i++) { lock (cues) if (cues.Any(x => x.Id == "start")) break; await Task.Delay(100, ct); }
         lock (cues) Assert.Contains(cues, x => x.Id == "start");
     }
 
