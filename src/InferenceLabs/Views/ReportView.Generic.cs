@@ -24,16 +24,19 @@ public sealed partial class ReportView
     /// <summary>
     /// Pins, for the whole report build (RefreshCore), each server a lab's share block maps to the start that answered
     /// its measurements, so every section, the predictions and the shared JSON quote the same KV cache even after a
-    /// later start (each start sizes it from the memory free then). Returns false when nothing is pinned.
+    /// later start (each start sizes it from the memory free then). Labs share one result at most.
     /// </summary>
-    bool PinAnsweringStarts()
+    void PinAnsweringStarts()
     {
         _split = null;
         _answered.Clear();
         var share = _ctx.Lab.Report.FirstOrDefault(b => b.Type == "share")?.Share;
+        _noteServer = share?.Server;
         _ctx.Pinned = share is null ? null : AnsweringStarts(share, out _split);
-        return _ctx.Pinned is { Count: > 0 };
     }
+
+    /// <summary>The server the report header's note describes: the share block's own (the model and KV cache).</summary>
+    string? _noteServer;
 
     void Unpin()
     {
@@ -191,6 +194,7 @@ public sealed partial class ReportView
                 expected.Add((p, $"\"{f.Label}\"", _ctx.ParamAtRun(p, d.Step).Trim(), From(d.Step)));
         var stale = new List<string>();
         string? why = null;
+        (string Param, string Label, string Value)? first = null;
         foreach (var step in steps.Concat(sh.Served.Values).Distinct().OrderBy(_ctx.StepNumber))
         {
             if (_ctx.RunOf(step)?.Params is not { } ps) continue;
@@ -200,17 +204,23 @@ public sealed partial class ReportView
                 {
                     stale.Add(step);
                     why ??= $"{label} {at.Trim()}, not {value} ({from})";
+                    first ??= (p, label, value);
                     break;
                 }
         }
         if (stale.Count == 0) return null;
-        if (stale.Count == 1) return $"{Titled(stale[0])} ran with {why}: run it again with the same values";
+        // When the box has moved on from the expected value, running again as it stands would repeat the mismatch.
+        var (fp, fl, fv) = first!.Value;
+        string again(string which) => _ctx.Param(fp).Trim() != fv
+            ? $"set {fl} back to {fv} and run {which} again"
+            : $"run {which} again with the same values";
+        if (stale.Count == 1) return $"{Titled(stale[0])} ran with {why}: {again("it")}";
         var rest = stale.Skip(1).ToList();
-        return $"{Titled(stale[0])} ran with {why}; {Numbers(rest)} {(rest.Count == 1 ? "differs" : "differ")} in it or another setting: run {Numbers(stale)} again with the same values";
+        return $"{Titled(stale[0])} ran with {why}; {Numbers(rest)} {(rest.Count == 1 ? "differs" : "differ")} in it or another setting: {again(Numbers(stale))}";
     }
 
     /// <summary>"step 6", or "steps 5 and 6", for a message.</summary>
-    string Numbers(List<string> ids) => ids.Count == 1 ? $"step {_ctx.StepNumber(ids[0])}"
+    string Numbers(List<string> ids) => ids.Count == 0 ? "its steps" : ids.Count == 1 ? $"step {_ctx.StepNumber(ids[0])}"
         : "steps " + string.Join(", ", ids.Take(ids.Count - 1).Select(id => _ctx.StepNumber(id).ToString(Inv))) + " and " + _ctx.StepNumber(ids[^1]).ToString(Inv);
 
     /// <summary>"step 3 (Agents sharing one prefix)", or "steps 3 and 6", for a message.</summary>

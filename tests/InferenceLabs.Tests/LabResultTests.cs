@@ -221,6 +221,7 @@ public class LabResultTests
         Assert.Contains("competing for room for about 5.0,", Texts(view));                  // the summary above the JSON agrees
         Assert.DoesNotContain("about 4.8", Texts(view));
         Assert.DoesNotContain("4.75", Texts(view));                                          // nor the fit prediction row
+        Assert.DoesNotContain("19,000", Texts(view));                                        // nor the KV tile
         Assert.Null(ctx.Pinned);                                                           // nothing stays pinned after the build
         w.Close();
     }
@@ -264,6 +265,13 @@ public class LabResultTests
         w.Content = view2;
         Dispatcher.UIThread.RunJobs();
         Assert.Contains("Not yet: step 6 (The same agents, no cache) ran with \"Users at once\" 8, not 4 (as step 3 ran): run it again with the same values.", Texts(view2));
+
+        // With the box itself moved on to 8, running step 6 again as it stands would repeat the mismatch: say to set it back.
+        ctx.Notebook.Params["users"] = "8";
+        var view3 = new ReportView(ctx);
+        w.Content = view3;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains("Not yet: step 6 (The same agents, no cache) ran with \"Users at once\" 8, not 4 (as step 3 ran): set \"Users at once\" back to 4 and run it again.", Texts(view3));
         w.Close();
     }
 

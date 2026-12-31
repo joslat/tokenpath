@@ -30,7 +30,7 @@ public sealed partial class ReportView : ScrollViewer
     string H(string title) => $"{++_sec} · {title}";
 
     /// <summary>While a server is pinned (a lab that shares a result): it's read at the start that answered the measurements.</summary>
-    string ServerNote => _ctx.Pinned is { Count: > 0 }
+    string ServerNote => _ctx.Pinned is { } p && _noteServer is { } s && p.ContainsKey(s)
         ? " (for a server the measurements ran against: the start that answered them, even if it was started again since)" : "";
     static string MdH(string numbered) => numbered.Replace(" · ", ". ");
 

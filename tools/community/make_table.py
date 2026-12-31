@@ -195,7 +195,7 @@ def lab_problems(name: str, lab: str, share: dict, r: dict) -> list[str]:
         for k, v in r[part].items():
             if k not in known or not KEY.fullmatch(k):
                 out.append(f"{name}: unknown {part[:-1]} '{k}'")
-            elif not is_num(v) or v != v or v in (float("inf"), float("-inf")):
+            elif not is_num(v):                          # also NaN and infinity
                 out.append(f"{name}: {part[:-1]} '{k}' must be a number")
         for f in fields:
             if required(f) and f["key"] not in r[part]:
@@ -266,7 +266,10 @@ def main() -> int:
     for f in sorted(RESULTS.glob("*.json")):
         try:
             r = json.loads(f.read_text(encoding="utf-8"))
-        except (ValueError, RecursionError) as e:                  # JSONDecodeError, an integer of more than 4,300 digits, or nesting too deep
+        except RecursionError:
+            errors.append(f"{f.name}: nested too deeply to read")
+            continue
+        except ValueError as e:                  # JSONDecodeError, invalid UTF-8, or an integer of more than 4,300 digits
             errors.append(f"{f.name}: not valid JSON ({e})")
             continue
         if not isinstance(r, dict):
@@ -292,7 +295,10 @@ def main() -> int:
             name = f"{lab}/{f.name}"
             try:
                 r = json.loads(f.read_text(encoding="utf-8"))
-            except (ValueError, RecursionError) as e:                  # JSONDecodeError, an integer of more than 4,300 digits, or nesting too deep
+            except RecursionError:
+                errors.append(f"{name}: nested too deeply to read")
+                continue
+            except ValueError as e:              # JSONDecodeError, invalid UTF-8, or an integer of more than 4,300 digits
                 errors.append(f"{name}: not valid JSON ({e})")
                 continue
             if not isinstance(r, dict):

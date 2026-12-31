@@ -277,8 +277,9 @@ public sealed class LabContext
         stepId is { Length: > 0 } && RunOf(stepId)?.Params is { } ps && ps.TryGetValue(id, out var v) ? v : Param(id);
 
     /// <summary>
-    /// Runs to read instead of a step's latest one, while a shared result is built: the server run that answered the
-    /// measurements, which a later start of the same step (Observe's Start vLLM, say) doesn't replace. Null otherwise.
+    /// Runs to read instead of a step's latest one, while the report of a lab that shares a result is built: the server
+    /// run that answered the measurements, which a later start of the same step (Observe's Start vLLM, say) doesn't
+    /// replace. Null otherwise.
     /// </summary>
     public Dictionary<string, RunRecord>? Pinned { get; set; }
 

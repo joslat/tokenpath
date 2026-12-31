@@ -901,8 +901,9 @@ One fresh reviewer checked round 34's fixes. No high; one medium (borderline), f
 Lows fixed as well: "(as step 2 ran for steps 3 and 4)" names the steps a pinned server's value comes from; the
 different-starts message no longer blames free memory alone (each start has its own model, settings and KV cache);
 restarting Lab 3's cache-off server with another model after step 6 no longer refuses a valid result; comments that
-said "latest run" mention the pin; the table script reports deeply nested JSON too, and its number test says it
-rejects NaN and infinity; a test checks nothing stays pinned after a build.
+said "latest run" mention the pin; the table script catches deeply nested JSON while reading it (a file nested 1,000
+to 3,000 levels deep still crashed its number walk until round 36), and its number test says it rejects NaN and
+infinity; a test checks nothing stays pinned after a build.
 
 Left as low: the lows of rounds 30 to 33.
 
@@ -915,7 +916,7 @@ One fresh reviewer checked round 35's fixes. No high; one medium (borderline), f
 
 | # | Severity | Found | Fixed |
 |---|---|---|---|
-| R36-1 | medium | The predictions table is built after the lab's sections, once the pin was released, so after a later server start it showed that start's KV cache: Lab 5's "KV cache (tokens)" row said 30,000 beside the tile's and the JSON's 24,928, and Lab 3's fit row 4.75 beside 5.0, under a header saying the report reads the answering start. | The pin now covers the whole report build, the predictions table included. Tested: after a later vLLM start, Lab 5's report shows 24,928 and nowhere 30,000, and Lab 3's shows neither 4.8 nor 4.75; with the pin turned off, four result tests fail. |
+| R36-1 | medium | The predictions table is built after the lab's sections, once the pin was released, so after a later server start it showed that start's KV cache: Lab 5's "KV cache (tokens)" row said 30,000 beside the tile's and the JSON's 24,928, and Lab 3's fit row 4.75 beside 5.0, under a header saying the report reads the answering start. | The pin now covers the whole report build, the predictions table included. Tested: after a later vLLM start, Lab 5's report shows 24,928 and nowhere 30,000, and Lab 3's shows neither 4.8 nor 4.75; with the pinning turned off (it also finds steps answered by different starts), four result tests fail. |
 
 Lows fixed as well: the header's note is shown only while a server is pinned, and reads "for a server the measurements
 ran against: the start that answered them, even if it was started again since"; "(as step 2 ran for …)" names only
@@ -926,3 +927,27 @@ Left as low: the lows of rounds 30 to 33.
 
 Checks after the fixes: the content checks pass, the community table check passes, and the tests pass: InferenceLabs
 227 (3 skipped without WSL); Observe's code didn't change.
+
+## Round 37: the server pin, end to end
+
+One fresh reviewer read the whole feature (rounds 34 to 36) end to end instead of only the last fix: every place
+Labs 3 and 5's report reads a server, report.md, the predictions table, the header, the explain-it-back panel,
+re-entrant refreshes, exceptions and early returns, and labs without a share block. **No high or medium issue.** Lows
+fixed:
+
+- A mixed-runs message whose advice would repeat itself, because the box had moved on from the value the measurements
+  used, now says to set it back: "set "Users at once" back to 4 and run it again". Tested.
+- The header's note appears only while the share block's own server is pinned, not when only another one is.
+- The table script calls a too-deeply nested file "nested too deeply to read" rather than "not valid JSON", and a
+  redundant NaN test is gone.
+- Lab 3's test also checks the KV tile shows no 19,000; comments and an unused return value tidied; an empty step list
+  can't throw.
+- Round 35's and 36's log entries corrected where they overstated.
+
+Left as low: the Run tab's prediction cards read a server's latest start while the report reads the answering one,
+so after a later start they can differ (the report's header says which it uses); a measured run is attributed to the
+last server started before it, as there are no stop times; steps answered by two starts of one server are refused
+even when only one of them depends on the KV cache; the lows of rounds 30 to 33.
+
+Checks after the fixes: the content checks pass, the guide check passes, the community table check passes, and the
+tests pass: InferenceLabs 227 (3 skipped without WSL); Observe's code didn't change since round 32 (263 passed).
