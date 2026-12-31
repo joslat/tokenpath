@@ -90,7 +90,9 @@ A story is a recording that Observe replays with its own narration cards: a sess
    the recording's own, what a card's `clock_s` reads. Add `--skeleton` to write the story file with three cards to fill in.
 4. Write the cards. Each has an `id`, a `when` condition, a `target` region, a `title` and a `text`, as in
    `content/observe/narration.json`, whose `_values` list the names a condition or a `{placeholder}` can use. Cards that
-   hold the replay until Continue have `"pause": true`. `"general": false` leaves out the usual cards.
+   hold the replay until Continue have `"pause": true`. `"general": false` leaves out the usual cards. A card whose
+   `when` reads `preemptions` waits, when narration is turned on part-way, until the next preemption: none fires for
+   ones that already happened. Its text still gets the run's total.
 5. Quote only numbers the recording shows, and say where one comes from when it isn't on the screen.
 
 `StoryTests` checks that every bundled story parses and that each of its cards shows, in order, when its recording plays.

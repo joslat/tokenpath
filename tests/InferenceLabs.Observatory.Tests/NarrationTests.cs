@@ -274,6 +274,25 @@ public class NarrationTests
     }
 
     [Fact]
+    public void A_server_restarted_mid_run_before_narration_came_on_fires_no_card_for_its_past_preemptions()
+    {
+        var hub = new ObservatoryHub();
+        void Poll(double total) => hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 4, Waiting = 0, KvUsage = 0.9, Preemptions = total });
+        var narrator = new Narrator(Rules("""
+            { "id": "pre", "when": "preemptions >= 1", "target": "TourKvMeter", "title": "t", "text": "{preemptions:0}" }
+            """));
+        Poll(10);
+        hub.BeginBatch(16);
+        Poll(12);
+        Poll(2);                                     // restarted: its counter started over
+        narrator.Reset(hub);
+        Assert.Empty(narrator.Evaluate(hub));
+        Assert.Equal(2, narrator.Values["preemptions"]);
+        Poll(3);
+        Assert.Equal("3", Assert.Single(narrator.Evaluate(hub)).Text);
+    }
+
+    [Fact]
     public void A_failed_poll_just_before_a_run_doesn_t_lose_its_start_when_narration_was_already_on()
     {
         var hub = new ObservatoryHub();

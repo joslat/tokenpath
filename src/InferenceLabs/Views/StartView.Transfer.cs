@@ -249,7 +249,15 @@ public sealed partial class StartView
         }
         if (p.Preview.Calculator) Line(undo ? "The Calculator's last workload and recall: back as they were." : "The Calculator's last workload and recall: the file's replace these.");
         if (p.Preview.Recordings > 0) Line($"{Count(p.Preview.Recordings, "Observe recording")}: {(undo ? "back as they were" : "added")}.");
-        if (p.Preview.Undo is { Remove.Count: > 0 } u) Line($"{Count(u.Remove.Count, "file")} that {(redo ? "restore" : cut ? "recovery" : "import")} added: removed.");
+        string who = redo ? "restore" : cut ? "recovery" : "import";
+        if (p.Preview.Undo is { Remove.Count: > 0 } u)
+        {
+            // A lab whose notebook goes: what was done in it since goes too, so it is named.
+            foreach (var id in u.Remove.Where(n => n.EndsWith("/notebook.json", StringComparison.Ordinal) && n.Count(ch => ch == '/') == 1)
+                                       .Select(n => n[..n.IndexOf('/')]).Where(id => !p.Preview.Labs.Contains(id)))
+                Line(Lab(id) is { } l ? $"Lab {l.Number}: {l.Title}: its notebook, which that {who} added, is removed." : $"{id}: its notebook, which that {who} added, is removed.");
+            Line($"{Count(u.Remove.Count, "file")} that {who} added: removed.");
+        }
         if (edited.Count > 0)
             Line($"Commands and values edited by hand come too ({string.Join(", ", edited)}). They go into what runs in Ubuntu when you press Run, so import only a file you trust.", Skin.Dim);
 
@@ -305,7 +313,7 @@ public sealed partial class StartView
             _transferNote = r.Files + r.Removed == 0
                 ? "Nothing changed: " + (r.Restored ? "what that backup holds is what's here now." : "every file in it is already here, as it is in the file.")
                 : r.Restored
-                ? $"Restored {Count(r.Files, "file")}" + (r.Removed > 0 ? $" and removed {Count(r.Removed, "file")} the import had added." : ".")
+                ? $"Restored {Count(r.Files, "file")}" + (r.Removed > 0 ? $" and removed {Count(r.Removed, "file")} the {(r.Undid == "restore" ? "restore" : r.Undid == "recovery" ? "recovery" : "import")} had added." : ".")
                 : $"Imported {labs}{Count(r.Files, "file")}.";
             _transferBad = false;
             // Nothing changed: the backup that undoes the last change is still the one to offer.

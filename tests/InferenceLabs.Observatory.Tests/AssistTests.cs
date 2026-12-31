@@ -125,6 +125,16 @@ public class AssistTests
     }
 
     [Fact]
+    public void A_failed_poll_is_not_taken_for_a_preemption()
+    {
+        var a = new AssistNarrator();
+        Assert.DoesNotContain("Preemption", a.Describe(V(("running", 4), ("kv", 90), ("preemptions", 3)), 1.0, 0));
+        Assert.DoesNotContain("Preemption", a.Describe(V(("running", 4), ("kv", 90), ("preemptions", double.NaN)), 1.1, 10));
+        Assert.DoesNotContain("Preemption", a.Describe(V(("running", 4), ("kv", 90), ("preemptions", 3)), 1.2, 20));   // the same 3
+        Assert.StartsWith("Preemption", a.Describe(V(("running", 4), ("kv", 90), ("preemptions", 4)), 1.3, 30));         // a new one
+    }
+
+    [Fact]
     public async Task Assist_turns_narration_on_and_fills_the_line_during_a_run()
     {
         using var c = new ObservatoryController(new ObservatoryOptions

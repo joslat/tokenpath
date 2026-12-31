@@ -80,7 +80,7 @@ public static class ProgressArchive
 
     /// <param name="Backup">What was here before, with what to remove to undo it: importing it undoes this import.</param>
     /// <param name="Removed">Files a restore removed (the ones the undone import had added).</param>
-    public sealed record Imported(IReadOnlyList<string> Labs, int Files, string? Backup, bool Restored = false, int Removed = 0);
+    public sealed record Imported(IReadOnlyList<string> Labs, int Files, string? Backup, bool Restored = false, int Removed = 0, string? Undid = null);
 
     static StringComparer Names => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
@@ -327,8 +327,13 @@ public static class ProgressArchive
         var manifest = zip.GetEntry(ManifestName) ?? throw new ArchiveException($"This isn't a Tokenpath progress file: it has no {ManifestName}.");
         if (manifest.Length > MaxJson) throw new ArchiveException($"This progress file's {ManifestName} is too large to be one.");
         JsonObject m;
-        try { using var s = manifest.Open(); m = JsonNode.Parse(s) as JsonObject ?? throw new JsonException(); }
-        catch (JsonException) { throw new ArchiveException($"This progress file's {ManifestName} can't be read."); }
+        try
+        {
+            using var s = manifest.Open();
+            m = JsonNode.Parse(s) as JsonObject ?? throw new JsonException();
+            _ = m.Count; // a key given twice shows only when the object is first read: here, where it is said
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException) { throw new ArchiveException($"This progress file's {ManifestName} can't be read."); }
         catch (InvalidDataException) { throw Damaged(ManifestName); }
         int format = m["format"] is JsonValue fv && fv.TryGetValue<int>(out var f) ? f : 0;
         if (format < 1) throw new ArchiveException($"This progress file's {ManifestName} doesn't say its format.");
@@ -371,7 +376,12 @@ public static class ProgressArchive
                         using var s = e.Open();
                         notebooks[parts[0]] = JsonSerializer.Deserialize<Notebook>(s, ContentLoader.Json) ?? new Notebook();
                     }
-                    catch (JsonException) { throw new ArchiveException($"{name} in this progress file can't be read."); }
+                    // A backup puts back this machine's own files byte for byte, a notebook damaged here included: it
+                    // isn't read for the preview, and doesn't stop the restore. A progress file's must be readable.
+                    catch (Exception ex) when (ex is JsonException or ArgumentException or NotSupportedException)
+                    {
+                        if (undo == null) throw new ArchiveException($"{name} in this progress file can't be read.");
+                    }
                     catch (InvalidDataException) { throw Damaged(name); }
                 }
             }
@@ -426,6 +436,8 @@ public static class ProgressArchive
         // Another Tokenpath importing into this folder at the same time would move the same files.
         if (Directory.Exists(runs) && Directory.EnumerateDirectories(runs, ".import-*").Any(Live))
             throw new ArchiveException("Another Tokenpath window is importing into this runs folder. Wait for it to finish, then import again.");
+        if (OtherWindow(runs))
+            throw new ArchiveException("Another Tokenpath window is open on this runs folder. Close it, then import: a lab open there would write its old notebook back over the imported one.");
         return Apply(zip, preview, runs, now);
     }
 
@@ -436,17 +448,61 @@ public static class ProgressArchive
     /// <summary>Held open, unshared, while an import runs: a stage whose lock can't be had is another window's, live.</summary>
     const string StageLock = "lock";
 
-    /// <summary>Tests only: runs after each file is moved aside, as another program could open it then.</summary>
-    internal static Action<string>? AfterMoveAside;
+    // ------------------------------------------------------------------ one window at a time
 
-    static bool Live(string stage)
+    static readonly HashSet<string> OwnInstances = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Held while a Tokenpath window is open on this runs folder. An import refuses while another window holds one: a
+    /// lab page open there keeps its old notebook, and would write it back over the imported one.
+    /// </summary>
+    public static IDisposable? HoldInstance(string runs)
     {
-        var path = Path.Combine(stage, StageLock);
-        if (!File.Exists(path)) return false;
+        try
+        {
+            Directory.CreateDirectory(runs);
+            var path = Path.Combine(runs, $".app-{Environment.ProcessId}-{Guid.NewGuid().ToString("N")[..6]}.lock");
+            var held = new FileStream(path, FileMode.Create, FileAccess.ReadWrite, FileShare.None, 1, FileOptions.DeleteOnClose);
+            lock (OwnInstances) OwnInstances.Add(path);
+            return new Held(held, path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    sealed class Held(FileStream file, string path) : IDisposable
+    {
+        public void Dispose()
+        {
+            lock (OwnInstances) OwnInstances.Remove(path);
+            file.Dispose();
+        }
+    }
+
+    /// <summary>Another window holds this runs folder. A lock no one holds is left from one that crashed: removed.</summary>
+    static bool OtherWindow(string runs)
+    {
+        if (!Directory.Exists(runs)) return false;
+        foreach (var f in Directory.EnumerateFiles(runs, ".app-*.lock").ToList())
+        {
+            lock (OwnInstances) if (OwnInstances.Contains(f)) continue;
+            if (IsHeld(f)) return true;
+            try { File.Delete(f); } catch { }
+        }
+        return false;
+    }
+
+    static bool IsHeld(string path)
+    {
         try { using var _ = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); return false; }
+        catch (FileNotFoundException) { return false; }
         catch (IOException) { return true; }
         catch (UnauthorizedAccessException) { return true; }
     }
+
+    /// <summary>Tests only: runs after each file is moved aside, as another program could open it then.</summary>
+    internal static Action<string>? AfterMoveAside;
+
+    static bool Live(string stage) => IsHeld(Path.Combine(stage, StageLock));
 
     /// <param name="recovery">Undoing an import cut off: it backs up what it replaces, as every import does, but writes
     /// no mark of its own. The stage it undoes keeps its mark until it is done, so a recovery cut off in turn is simply
@@ -518,7 +574,7 @@ public static class ProgressArchive
             if (names.Count == 0 && remove.Count == 0)
             {
                 RemoveFolders(runs, preview.Undo);
-                return new Imported(preview.Labs, 0, null, preview.Undo != null, 0);
+                return new Imported(preview.Labs, 0, null, preview.Undo != null, 0, preview.Undo?.Before);
             }
             // Each file it will move, opened once first: one another program holds is named, before any backup is written.
             foreach (var n in replace.Concat(remove))
@@ -530,8 +586,10 @@ public static class ProgressArchive
             // What restoring this backup does: an import's undoes it, an undo's redoes the import, a redo's undoes it again.
             var (kind, tag) = recovery ? ("before-recovery", "recovery")
                 : preview.Undo == null ? ("before-import", "import")
-                : preview.Undo.Before == "restore" ? ("before-redo", "import")
+                : preview.Undo.Before is "restore" or "recovery" ? ("before-redo", "import")
                 : ("before-undo", "restore");
+            // Room for the backup too: on a full disk it would fail half-written, and a recovery is tried only once.
+            CheckRoom(runs, replace.Concat(remove).Sum(n => new FileInfo(Here(n)).Length), "the backup of what it replaces needs up to");
             backup = BackupPath(runs, kind, now);
             WriteBackup(backup, runs, replace.Concat(remove).ToList(), add, folders, now, tag);
             // From here files move: the mark names the backup, so an import cut off (the app closed, the machine
@@ -563,7 +621,7 @@ public static class ProgressArchive
             doing = null;
             if (!recovery) File.Delete(Path.Combine(stage, StageMark)); // all moved: nothing to undo at the next start
             RemoveFolders(runs, preview.Undo);
-            return new Imported(preview.Labs, names.Count, backup, preview.Undo != null, remove.Count);
+            return new Imported(preview.Labs, names.Count, backup, preview.Undo != null, remove.Count, preview.Undo?.Before);
         }
         catch (Exception ex) when (ex is not ArchiveException)
         {
@@ -748,13 +806,13 @@ public static class ProgressArchive
     }
 
     /// <summary>The disk holding runs/ needs room for the file unpacked once, and some to spare.</summary>
-    static void CheckRoom(string runs, long bytes)
+    static void CheckRoom(string runs, long bytes, string needs = "the file unpacks to")
     {
         long free;
         try { free = new DriveInfo(Path.GetFullPath(runs)).AvailableFreeSpace; }
         catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { return; }
         if (free < bytes + (256L << 20))
-            throw new ArchiveException($"Nothing was imported: the file unpacks to {Mb(bytes)}, and the disk holding runs/ has {Mb(free)} free.");
+            throw new ArchiveException($"Nothing was imported: {needs} {Mb(bytes)}, and the disk holding runs/ has {Mb(free)} free.");
     }
 
     static string Mb(long bytes) => bytes < 1 << 20 ? $"{Math.Max(1, bytes >> 10):N0} KB" : $"{bytes / 1048576.0:N0} MB";

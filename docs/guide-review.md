@@ -1261,3 +1261,48 @@ Checks after the fixes:
   - a run's start count after a failed poll.
 - One full Observatory run failed one test, right after the InferenceLabs suite had run. That test wasn't identified.
   The nine runs after it passed. The Assist test's wait for the next run's card was lengthened in case it was that one.
+
+## Round 46: the import design and narration again
+
+Two fresh reviewers, on the same two areas. They found **no high issue and three medium**, all fixed. Each fix has a
+test, and each of those tests fails when its fix is taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R46-1 | medium | A notebook damaged on this machine (a power cut mid-save) went into the backup as it was, and the backup was then checked as strictly as a progress file from elsewhere. Undo… and start-up recovery both refused it, so nothing could be put back without copying files by hand. | A backup puts this machine's files back byte for byte; a notebook it can't read is left out of the preview only. A progress file from elsewhere must still be readable. Tests: undo, and a recovery, with a damaged notebook. |
+| R46-2 | medium | Restoring the `before-recovery` backup that a recovery points to made a backup labelled as a restore's. **Undo…** then offered "Redo the import", but would undo it. The note after it said "removed 1 file the import had added", though the file was the learner's own Lab 1 notebook that the recovery had put back. | A recovery's backup restored is a redo, and its backup undoes the import again. The note names what added the files it removed: the import, the restore or the recovery. Test: recovery, redo, undo, with each state checked. |
+| R46-3 | medium | After a failed poll, Assist's line said "Preemption: the KV cache ran out of blocks…" when none had happened: it read the missing number as 0, so the next reading looked like a new preemption. This predates round 45, which fixed the same path for the cards only. | Assist counts only readings. Test: a failed poll, then the same count, gives no preemption line; a higher one does. |
+
+Lows fixed:
+- Another Tokenpath window open on the same `runs/`: a lab page there kept its old notebook and could save it over the
+  imported one. Each window now holds a lock file in `runs/`. An import refuses while another window's lock is held,
+  and removes one left by a window that crashed. The lock never goes into an export. Test.
+- On a new machine, the undo card named no lab whose notebook it removes; it now names each. Test.
+- A manifest giving a key twice showed the generic error dialog; it now says the file can't be read. Test.
+- The message of a failed start-up recovery waited until Start here was opened. The app now opens there after one.
+  Test.
+- Room for the backup is checked before it is written, not only room to unpack. `getting-started.md` now says that
+  backups and stopped imports stay in `runs/backups/` until deleted.
+- A server restarted during a run, before narration came on: the card fired at once for preemptions already past.
+  Now it waits for the next one. Test.
+- The narrator reads the source before its counter, so a reconnect between the two can't give it the old server's
+  count.
+- The card authors' docs (`CONTRIBUTING.md`, `narration.json`) say how a card on `preemptions` behaves when
+  narration comes on part-way.
+
+Lows left as they are:
+- One `runs/` folder can still be imported into from two windows of the same process; Tokenpath opens one window per
+  process.
+
+Checks after the fixes:
+- Tests: InferenceLabs 285 (4 skipped without WSL), Observatory 279 (3 skipped without a server), InferenceSizer 73.
+- The content checks pass.
+- Taking out each fix fails its test. Checked for:
+  - backup notebooks parsed strictly (undo and recovery);
+  - the recovery backup's label;
+  - the window check;
+  - the duplicate-key check;
+  - the first page after a recovery;
+  - the lab names on the undo card;
+  - Assist reading a failed poll as 0;
+  - a restart before narration came on.

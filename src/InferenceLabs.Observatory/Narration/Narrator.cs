@@ -16,7 +16,7 @@ public sealed class Narrator
     int _batch = -1, _sent, _firstTokens, _tools, _finished, _series = -1;
     bool _running;
     double _preemptBase = double.NaN;
-    /// <summary>The server's counter when narration came on mid-run, or NaN: cues on preemptions wait until it goes up.</summary>
+    /// <summary>The server's counter when narration came on, or NaN: cues on preemptions wait until a reading goes above it.</summary>
     double _quietUntil = double.NaN;
     readonly bool[] _onPreemptions;
 
@@ -46,6 +46,8 @@ public sealed class Narrator
         // first new one does, with the run's total. Before any run, they count from now.
         var last = hub.LastPreemptions ?? double.NaN;
         _preemptBase = (p.Running ? hub.PreemptionsAtBatchStart : null) ?? (double.IsNaN(last) ? double.NaN : last);
+        // Below the run's start: the server restarted during the run. Its count since is the run's, and is past too.
+        if (last < _preemptBase) _preemptBase = 0;
         _quietUntil = last;
         Array.Clear(_was);
         Array.Clear(_fired);
@@ -92,6 +94,8 @@ public sealed class Narrator
         if (_running && !p.Running) _events.Add("batch_finished");
         _sent = p.Sent; _firstTokens = p.FirstTokens; _tools = p.ToolsStarted; _finished = p.AgentsFinished; _running = p.Running;
 
+        // The source first, then its reading: a connect between the two would make the old source's counter the new base.
+        if (hub.SeriesGeneration != _series) { _series = hub.SeriesGeneration; _preemptBase = double.NaN; _quietUntil = double.NaN; }
         var m = hub.Metrics;
         var w = hub.Window;
         double now = hub.Now;
@@ -105,7 +109,6 @@ public sealed class Narrator
         _values["inflight"] = hub.InFlight;
         // Another source's counter isn't this one's: counted from its first poll. A counter that went down started over
         // (a restarted server): all of it is new.
-        if (hub.SeriesGeneration != _series) { _series = hub.SeriesGeneration; _preemptBase = double.NaN; _quietUntil = double.NaN; }
         if (double.IsNaN(_preemptBase) && m?.Preemptions is double first) _preemptBase = first;
         else if (m?.Preemptions is double now2 && now2 < _preemptBase) { _preemptBase = 0; _quietUntil = double.NaN; }
         if (m?.Preemptions is double raw && raw > _quietUntil) _quietUntil = double.NaN;   // a new one: cues on them may fire

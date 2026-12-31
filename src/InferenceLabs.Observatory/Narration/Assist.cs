@@ -29,10 +29,14 @@ public sealed class AssistNarrator
     public string Describe(IReadOnlyDictionary<string, double> values, double hubNow, double wall)
     {
         double V(string k) => values.TryGetValue(k, out var v) && double.IsFinite(v) ? v : 0;
-        double pre = V("preemptions");
-        if (!double.IsNaN(_preemptions) && pre > _preemptions) _preemptedAt = hubNow;
-        _preemptions = pre;
         double Raw(string k) => values.TryGetValue(k, out var v) ? v : double.NaN;
+        // Only a reading counts: a failed poll (no number) isn't "none", and the next reading isn't a new preemption.
+        double pre = Raw("preemptions");
+        if (double.IsFinite(pre))
+        {
+            if (!double.IsNaN(_preemptions) && pre > _preemptions) _preemptedAt = hubNow;
+            _preemptions = pre;
+        }
         var (kind, text) = Situation(V, Raw, hubNow - _preemptedAt < PreemptionSeconds);
         if (kind != _kind || wall - _shownAt >= HoldSeconds)
         {

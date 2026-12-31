@@ -703,6 +703,120 @@ public class ProgressArchiveTests
     }
 
     [Fact]
+    public void A_notebook_damaged_on_this_machine_doesn_t_stop_its_backup_from_putting_it_back()
+    {
+        var zip = ExportOf(d => { Lab(d, "lab1", "from the file"); Lab(d, "lab2", "from the file"); });
+        using var b = new TempRuns();
+        try
+        {
+            Lab(b.Dir, "lab1", "here");
+            Put(b.Dir, "lab2/notebook.json", "{\"predictions\": {\"ttft\": \"cut off");   // a power cut mid-save
+            var before = Snapshot(b.Dir);
+            var r = ProgressArchive.Import(zip, b.Dir);
+            var undo = ProgressArchive.Inspect(r.Backup!, b.Dir);
+            Assert.Contains("lab2", undo.Labs);
+            Assert.False(undo.Notebooks.ContainsKey("lab2"));                    // not read for the preview
+            ProgressArchive.Import(r.Backup!, b.Dir);
+            Assert.Equal(before, Snapshot(b.Dir));                               // byte for byte, the damaged one too
+            // A progress file from elsewhere must still be readable.
+            var bad = ExportOf(d => Put(d, "lab2/notebook.json", "{ not json"));
+            try { Assert.Contains("can't be read", Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Inspect(bad, b.Dir)).Message); }
+            finally { File.Delete(bad); }
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_recovery_cut_off_with_a_damaged_notebook_still_puts_it_back()
+    {
+        var zip = ExportOf(d => { Lab(d, "lab1", "from the file"); Lab(d, "lab2", "from the file"); });
+        using var b = new TempRuns();
+        try
+        {
+            Put(b.Dir, "lab2/notebook.json", "{\"predictions\":");
+            var (before, _) = CutOff(b.Dir, zip, ".import-cut00002");
+            var said = ProgressArchive.Recover(b.Dir)!.Value;
+            Assert.False(said.Failed, said.Text);
+            Assert.Equal(before, Snapshot(b.Dir));
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void Restoring_what_a_recovery_replaced_is_a_redo_and_its_backup_undoes_it_again()
+    {
+        var zip = ExportOf(d => { Lab(d, "lab1", "from the file"); Put(d, "lab1/new/" + Ts + "/added.txt", "from the file"); });
+        using var b = new TempRuns();
+        try
+        {
+            var (before, _) = CutOff(b.Dir, zip, ".import-cut00003");
+            var cutState = Snapshot(b.Dir);
+            Assert.False(ProgressArchive.Recover(b.Dir)!.Value.Failed);
+            var recovery = Assert.Single(Directory.GetFiles(Path.Combine(b.Dir, "backups"), "before-recovery-*"));
+            var redo = ProgressArchive.Import(recovery, b.Dir);                   // back to where the import was cut off
+            Assert.Equal("recovery", redo.Undid);
+            Assert.Equal(cutState, Snapshot(b.Dir));
+            Assert.StartsWith("before-redo-", Path.GetFileName(redo.Backup));
+            Assert.Equal("import", ProgressArchive.Inspect(redo.Backup!, b.Dir).Undo!.Before);
+            ProgressArchive.Import(redo.Backup!, b.Dir);
+            Assert.Equal(before, Snapshot(b.Dir));
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void An_import_waits_while_another_window_is_open_on_the_folder_but_not_for_one_that_crashed()
+    {
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            Lab(b.Dir, "lab1", "here");
+            // Another process's window: a lock file it holds. This process's own windows never count.
+            using (ProgressArchive.HoldInstance(b.Dir))
+            {
+                var other = Path.Combine(b.Dir, ".app-1-abcdef.lock");
+                using (new FileStream(other, FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+                    Assert.Contains("Another Tokenpath window is open", Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Import(zip, b.Dir)).Message);
+                Assert.Equal("here", Notebook.Load("lab1").Predictions["ttft"]);
+                // Closed without removing its lock (it crashed): the import goes ahead and clears it.
+                ProgressArchive.Import(zip, b.Dir);
+                Assert.False(File.Exists(other));
+                Assert.Equal("from the file", Notebook.Load("lab1").Predictions["ttft"]);
+            }
+            Assert.Empty(Directory.GetFiles(b.Dir, ".app-*.lock"));
+            // The lock never travels in an export.
+            using (ProgressArchive.HoldInstance(b.Dir))
+            {
+                var out1 = TempFile("again.zip");
+                try
+                {
+                    ProgressArchive.Export(b.Dir, out1, secrets: []);
+                    using var z = System.IO.Compression.ZipFile.OpenRead(out1);
+                    Assert.DoesNotContain(z.Entries, e => e.FullName.Contains(".lock", StringComparison.Ordinal));
+                }
+                finally { File.Delete(out1); }
+            }
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_manifest_that_gives_a_key_twice_can_t_be_read()
+    {
+        var zip = TempFile("twice.zip");
+        try
+        {
+            using (var z = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+            using (var w = new StreamWriter(z.CreateEntry(ProgressArchive.ManifestName).Open()))
+                w.Write("{\"format\": 1, \"format\": 1}");
+            using var b = new TempRuns();
+            Assert.Contains("can't be read", Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Inspect(zip, b.Dir)).Message);
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
     public void A_message_never_shows_a_key_whole()
     {
         var nv = "nvapi-" + new string('n', 40);
@@ -837,6 +951,7 @@ public class ProgressArchiveTests
         using (var a = new TempRuns())
         {
             Lab(a.Dir, "lab1", "from the file");
+            Lab(a.Dir, "lab2", "from the file");      // a lab not started on this machine
             Put(a.Dir, "observe/sessions/s1.json", "{}");
             ProgressArchive.Export(a.Dir, zip, secrets: []);
         }
@@ -859,7 +974,7 @@ public class ProgressArchiveTests
 
             var go = start.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Single(x => x.Content as string == "Import");
             go.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
-            Assert.True(PumpUntil(() => Texts(start).Any(t => t.StartsWith("Imported 1 lab, ", StringComparison.Ordinal)), 5000), "no 'Imported' note");
+            Assert.True(PumpUntil(() => Texts(start).Any(t => t.StartsWith("Imported 2 labs, ", StringComparison.Ordinal)), 5000), "no 'Imported' note");
             Assert.Equal("from the file", Notebook.Load("lab1").Predictions["ttft"]);
             Assert.Single(Directory.GetFiles(Path.Combine(b.Dir, "backups"), "before-import-*.zip"));
             Assert.Contains("Export progress…", start.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Select(x => x.Content as string));
@@ -869,6 +984,7 @@ public class ProgressArchiveTests
             Assert.True(PumpUntil(() => Texts(start).Any(t => t.StartsWith("Restore the backup before-import-", StringComparison.Ordinal)), 5000), "no restore card");
             Assert.Contains(Texts(start), t => t.StartsWith("• Lab 1: ", StringComparison.Ordinal) && t.Contains("as it was before that import"));
             Assert.Contains(Texts(start), t => t.Contains("that import added: removed"));
+            Assert.Contains(Texts(start), t => t.StartsWith("• Lab 2: ", StringComparison.Ordinal) && t.EndsWith("its notebook, which that import added, is removed.", StringComparison.Ordinal));
             Click(start, "Restore");
             Assert.True(PumpUntil(() => Texts(start).Any(t => t.StartsWith("Restored ", StringComparison.Ordinal)), 5000), "no 'Restored' note");
             Assert.Equal("here", Notebook.Load("lab1").Predictions["ttft"]);

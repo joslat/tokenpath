@@ -93,8 +93,12 @@ public sealed class MainWindow : Window
         _app.Labs = _labs;
         // An import cut off last time (the app closed, the machine stopped) is put back before any notebook is read.
         if (!Notebook.ReadOnly)
+        {
             try { _app.ImportRecovery = ProgressArchive.Recover(Paths.Runs); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            // Held while this window is open: an import from another window waits until it closes.
+            _instance = ProgressArchive.HoldInstance(Paths.Runs);
+        }
         _app.AutoRecheck = o.SnapshotPath == null; // a snapshot runs nothing it wasn't asked to
         // The open lab's notebook is the live one; a lab that isn't open is read from disk.
         _app.NotebookFor = id => _views.GetValueOrDefault(id) is LabView v ? v.Ctx.Notebook : Notebook.Load(id);
@@ -175,7 +179,7 @@ public sealed class MainWindow : Window
         // Start where it makes sense: the page asked for, else Setup while something blocks Lab 1, else Start here.
         // Setup's headline is about what blocks Lab 1, so once Lab 1 is done it no longer decides the first page.
         bool lab1Done = _labs.FirstOrDefault(l => l.Id == "lab1") is { } l1 && Route.Done(_app, l1);
-        var start = FirstPage(o.Lab, _app.Headline().level, lab1Done);
+        var start = FirstPage(o.Lab, _app.Headline().level, lab1Done, _app.ImportRecovery != null);
         int idx = _pages.IndexOf(start);
         _nav.SelectedIndex = idx >= 0 ? idx : 0;
         if (_views.GetValueOrDefault(start) is LabView lv) lv.SelectTab(o.Tab);
@@ -643,6 +647,14 @@ public sealed class MainWindow : Window
     }
 
     bool _closeAfterImport;
+    IDisposable? _instance;
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _instance?.Dispose();
+        _instance = null;
+        base.OnClosed(e);
+    }
 
     protected override void OnClosing(WindowClosingEventArgs e)
     {
@@ -667,9 +679,10 @@ public sealed class MainWindow : Window
         base.OnClosing(e);
     }
 
-    /// <summary>The page asked for, else Setup while something blocks Lab 1, else Start here.</summary>
-    public static string FirstPage(string? asked, Level setup, bool lab1Done) =>
-        asked ?? (setup == Level.Bad && !lab1Done ? "setup" : "start");
+    /// <summary>The page asked for, else Setup while something blocks Lab 1, else Start here. Start here too when
+    /// start-up put back an import cut off: it says so there.</summary>
+    public static string FirstPage(string? asked, Level setup, bool lab1Done, bool recovered = false) =>
+        asked ?? (setup == Level.Bad && !lab1Done && !recovered ? "setup" : "start");
 
     // ---- snapshot helpers (developer mode, see Program.Snapshot)
 

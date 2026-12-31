@@ -25,7 +25,7 @@ public static class NarrationNames
         ["hit"] = "prefix-cache hit rate in the last poll window, 0-100 (%)",
         ["tokps"] = "tokens per second the server generated in the last poll window",
         ["inflight"] = "our agents' requests between sending and their last token",
-        ["preemptions"] = "preemptions since this run started (before any run: since narration came on, or the source connected)",
+        ["preemptions"] = "preemptions since this run started (before any run: since narration came on, or the source connected). When narration comes on, a cue that reads it waits for the next preemption",
         ["agents"] = "agents in this run",
         ["lanes_done"] = "agents that finished",
         ["lanes_tool"] = "agents in their tool step now",

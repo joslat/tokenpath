@@ -137,8 +137,12 @@ byte, are left alone, so importing the same file twice changes nothing.
   **Undo…** offers to redo the import.
 - **Backups:** **Import progress…** with a backup does the same later, but only from this machine's `runs/backups/`.
   Restoring removes files, so a backup sent from anywhere else is refused.
-- **Timing:** stop running steps before importing. Until the import ends, the other pages wait, and so does closing
-  the window.
+- **Timing:** stop running steps before importing, and close any other Tokenpath window: the import waits until it
+  is the only one open, since a lab open elsewhere would save its old notebook over the imported one. Until the
+  import ends, the other pages wait, and so does closing the window.
+- **Disk space:** backups are never deleted by Tokenpath, nor are the folders a failed recovery leaves in
+  `runs/backups/`. Each holds what it replaced: an undo on a new machine holds the whole import. Delete the ones you
+  no longer need. An import first checks there is room for what it unpacks and for its backup.
 
 ## 10. When something goes wrong
 
