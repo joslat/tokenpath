@@ -1003,7 +1003,7 @@ medium, all fixed:**
   by SIGHUP closes it with exit code 0.
 - Lab 5's disk check on Linux stopped with no output when Docker couldn't answer (not installed, not running, or you
   not in the `docker` group), before its fallback to the root disk. It now carries on. Checked with a failing `docker`.
-  (Round 40 found it stopped two lines later, at `docker system df`, and fixed that.)
+  (Round 40 found it stopped three lines later, at `docker system df`, and fixed that.)
 - Lab 9 couldn't work on Linux: nothing installed kubectl, which Docker Desktop brings on Windows. Its first step now
   installs kubectl v1.37.0 (kind v0.33.0's default node is v1.37.0) when none is found, checked against its published
   SHA-256; the guide's need and the Linux notes say so. The download itself wasn't run here, where kubectl exists.
@@ -1032,7 +1032,7 @@ fixed:
 - Lab 9 on Windows with Docker Desktop stopped (the doubt): its kubectl disappears with it, so the step would have
   downloaded one into `~/.local/bin` that then shadowed Docker Desktop's. The download now runs on native Linux only;
   in WSL the "No kubectl" bubble says to start Docker Desktop. The download goes into a private temporary folder,
-  removed afterwards, instead of a fixed `/tmp/kubectl`.
+  removed afterwards, instead of a fixed `/tmp/kubectl` (round 41 found it stayed when `install` failed, and fixed that).
 - Lab 5's disk check, with Docker not answering on Linux, called the root disk "Docker's disk" and then stopped at
   `docker system df`. It names the root disk, says Docker didn't answer, and runs to the end.
 - In the Linux `~/.bashrc` block, `~/.inferencelabs.env` won over a key the environment held under an alias name
@@ -1052,3 +1052,26 @@ real Linux build and the new release launcher: a second launch says the window i
 
 Seen once, not explained: in one of five launches in WSL the app exited within 7 s without a window, a message in
 `runs/tokenpath.log` or any file written; the four launches around it, including one right after closing, stayed up.
+
+## Round 41: the round 40 fixes
+
+One fresh reviewer read round 40's fixes on both hosts. **No high or medium issue**, the second round in a row; on
+Windows, the `~/.bashrc` block is byte for byte what it was. Seven lows, all fixed:
+
+- Lab 9's tools step downloads kind, Helm and kubectl into one private temporary folder that a trap removes when the
+  step ends, however it ends. Before, kubectl's folder stayed when `install` failed, and kind and Helm used fixed
+  names in `/tmp`, which another user's earlier run on a shared machine makes unwritable. With Docker Engine inside WSL
+  instead of Docker Desktop, the "No kubectl" bubble says to install kubectl yourself.
+- Lab 5's free-space bubble reads "The root disk: 924 GB free", not "924 GB free on The root disk", and its
+  explanation says only Windows' virtual disk doesn't shrink by itself.
+- The `~/.bashrc` test's check that the WSL block doesn't read the key file could never fail; it now looks for the
+  line itself, and fails when that line comes back (checked by putting it back). It also checks the NVIDIA alias's
+  place. The WSL-gated test uses the app's WSL distro, or this machine's bash off Windows.
+- Round 39's correction said "two lines later"; it's three.
+
+Checks after the fixes: the content checks pass, with an explanation for every chip in Labs 5 and 9; the tests pass:
+InferenceLabs 238 (4 skipped without WSL), and the host tests with `TOKENPATH_WSL_TESTS=1`. In WSL, Lab 9's real
+tools step with stand-in `curl` and `grep` serving small stand-in programs: on native Linux all three are checked
+(`OK`) and installed; with `~/.local/bin` not writable it stops at `install`; with wrong checksums nothing is
+installed and the step stops at `kind version`; in WSL kubectl isn't downloaded and the step stops at its bubble. No
+temporary folder is left in any of the four.

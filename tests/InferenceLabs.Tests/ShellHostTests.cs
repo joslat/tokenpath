@@ -10,13 +10,15 @@ public class ShellHostTests
     public void The_bashrc_block_names_aliases_first_then_reads_the_key_file_on_Linux_only()
     {
         var linux = Readiness.BashrcBlock(wsl: false, nvSrc: "NGC_API_KEY", hfSrc: "HUGGING_FACE_HUB_TOKEN");
-        int alias = linux.IndexOf("export HF_TOKEN=\"$HUGGING_FACE_HUB_TOKEN\"", StringComparison.Ordinal);
+        int hfAlias = linux.IndexOf("export HF_TOKEN=\"$HUGGING_FACE_HUB_TOKEN\"", StringComparison.Ordinal);
+        int nvAlias = linux.IndexOf("export NVIDIA_API_KEY=\"$NGC_API_KEY\"", StringComparison.Ordinal);
         int file = linux.IndexOf(". \"$HOME/.inferencelabs.env\"", StringComparison.Ordinal);
         int ngc = linux.IndexOf("export NGC_API_KEY=", StringComparison.Ordinal);
-        Assert.True(alias >= 0 && file > alias && ngc > file);    // an alias in the environment wins over the file, as in the runs
+        // An alias in the environment wins over the file, as in the runs; NGC_API_KEY is filled in last.
+        Assert.True(hfAlias >= 0 && nvAlias >= 0 && file > hfAlias && file > nvAlias && ngc > file);
         Assert.DoesNotContain("\r", linux);
         var wsl = Readiness.BashrcBlock(wsl: true, nvSrc: null, hfSrc: "HUGGING_FACE_INFERENCE_LABS_READ");
-        Assert.DoesNotContain(".inferencelabs.env\"; then", wsl);          // in WSL the keys come from Windows alone
+        Assert.DoesNotContain(". \"$HOME/.inferencelabs.env\"", wsl);     // in WSL the keys come from Windows alone
         Assert.Contains("export HF_TOKEN=\"$HUGGING_FACE_INFERENCE_LABS_READ\"", wsl);
     }
 
@@ -31,8 +33,10 @@ public class ShellHostTests
             "unset HF_TOKEN NVIDIA_API_KEY NGC_API_KEY; export HUGGING_FACE_HUB_TOKEN=new\n" +
             "eval \"$1\"\n" +
             "echo \"hf=$HF_TOKEN nv=$NVIDIA_API_KEY ngc=$NGC_API_KEY left=${__il_nv-none}\"\n";
-        var psi = new System.Diagnostics.ProcessStartInfo("wsl.exe") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-        foreach (var a in new[] { "-d", "Ubuntu-24.04", "--exec", "bash", "-c", script, "block", block }) psi.ArgumentList.Add(a);
+        // WSL's bash on Windows (the distro the app uses), this machine's own bash elsewhere.
+        bool win = OperatingSystem.IsWindows();
+        var psi = new System.Diagnostics.ProcessStartInfo(win ? "wsl.exe" : "bash") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        foreach (var a in (win ? new[] { "-d", Paths.Distro, "--exec", "bash" } : []).Concat(["-c", script, "block", block])) psi.ArgumentList.Add(a);
         using var p = System.Diagnostics.Process.Start(psi)!;
         string output = p.StandardOutput.ReadToEnd(), errors = p.StandardError.ReadToEnd();
         p.WaitForExit(30000);

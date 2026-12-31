@@ -98,7 +98,7 @@ lab = {
                     "id": "disk",
                     "title": "Room for the image (on C: in Windows)",
                     "kind": "setup",
-                    "explain": "Docker keeps images in a virtual disk on C: (on Linux, in its own folder), and that disk grows but doesn't shrink by itself. Check the free space before pulling about 11 GB (13 GB on disk).",
+                    "explain": "Docker keeps images on a disk you can run out of: on Windows a virtual disk on C:, which grows but doesn't shrink by itself; on Linux its own folder, usually on the root disk. Check the free space before pulling about 11 GB (13 GB on disk).",
                     "watch": "Free GB on that drive, and what Docker's images already take.",
                     "command": ("if grep -qi microsoft /proc/version && [ -d /mnt/c ]; then D=/mnt/c; W=C:\n"
                                 "else D=$(docker info 2>/dev/null | awk -F': ' '/Docker Root Dir/ {print $2}' || true); W=\"Docker's disk\"; [ -d \"$D\" ] || { D=/; W=\"The root disk\"; }; fi\n"
@@ -153,7 +153,7 @@ lab = {
                         "1": "exit 1: the step fails.",
                     },
                     "bubbles": [
-                        {"pattern": "^(.+) has (\\d+) GB free", "kind": "info", "title": "{2} GB free on {1}", "text": "The NIM image takes about 13 GB, plus its model cache."},
+                        {"pattern": "^(.+) has (\\d+) GB free", "kind": "info", "title": "{1}: {2} GB free", "text": "The NIM image takes about 13 GB, plus its model cache."},
                         {"pattern": "Less than (\\d+) GB free", "kind": "error", "title": "Not enough room", "text": "Free some space on that drive, or skip the NIM: station 6's vLLM path needs no image."},
                         {"pattern": "^Docker didn't answer", "kind": "warn", "title": "Docker isn't reachable", "text": "Start Docker (on Windows, Docker Desktop with WSL integration for Ubuntu; on Linux, the docker service, with you in the docker group), then run this again."},
                     ],
