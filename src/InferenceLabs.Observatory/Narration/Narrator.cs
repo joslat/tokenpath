@@ -123,6 +123,11 @@ public sealed class Narrator
         _values["wait_reason"] = hub.SimWaitReason ?? double.NaN;
         _values["simulated"] = hub.Server.Source == ObservatoryMode.Simulated ? 1 : 0;
         _values["prefill_now"] = hub.SimPrefilling is bool pf ? (pf ? 1 : 0) : double.NaN;
+        _values["step_ms"] = hub.SimStepSeconds is double step ? step * 1000 : double.NaN;
+        _values["now_running"] = hub.SimRunning ?? double.NaN;
+        _values["now_waiting"] = hub.SimWaiting ?? double.NaN;
+        _values["now_kv"] = hub.SimKv is double kvNow ? kvNow * 100 : double.NaN;
+        _values["replaying"] = hub.Replay is not null ? 1 : 0;
         // Two replicas behind a router: each replica's own hit rate so far, from its engine's series.
         var engines = m?.Engines;
         _values["replicas"] = hub.Server.Replicas;

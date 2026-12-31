@@ -77,7 +77,8 @@ USERS = rf"(?:[A-Za-z]:{SEP}+(?i:users)|/mnt/[A-Za-z]/(?i:users)|/[A-Za-z]/(?i:u
 
 def scrub_copy(src, dst, names):
     """Copies src to dst, replacing the repo's path and the user names in every text file. Returns how many files changed."""
-    shutil.copytree(src, dst)
+    # Not the app's working files: an open window's lock, an import's stage, the backups.
+    shutil.copytree(src, dst, ignore=shutil.ignore_patterns(".app-*.lock", ".import-*", "backups"))
     pats = [(re.compile(re.escape(f), re.I), rep.replace("\\", "\\\\")) for f, rep in root_forms()]
     # The verification harness's output folder (tools/verify), shown as the app's own runs folder.
     pats.append((re.compile(r"/tmp/il-v/r\d+/"), "runs/"))

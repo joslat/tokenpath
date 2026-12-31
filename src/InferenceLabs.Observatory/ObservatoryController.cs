@@ -926,17 +926,24 @@ public sealed class ObservatoryController : IDisposable
             if (p is null && _sim is { } simNow)
             {
                 // With two replicas: the reason of the one with the longer queue, and what both prefilled.
-                var (why, pre, waiting) = simNow.InspectReplicas(es =>
+                var (why, pre, waiting, step, running, allWaiting, kv) = simNow.InspectReplicas(es =>
                 {
                     var e = es.MaxBy(x => x.WaitingCount)!;
-                    return (e.HeadWaitReason, es.Any(x => x.PrefilledLastStep), e.WaitingCount);
+                    var busy = es.Where(x => x.RunningCount > 0).ToList();
+                    return (e.HeadWaitReason, es.Any(x => x.PrefilledLastStep), e.WaitingCount,
+                            busy.Count > 0 ? busy.Max(x => x.LastStepSeconds) : (double?)null,
+                            es.Sum(x => x.RunningCount), es.Sum(x => x.WaitingCount), es.Max(x => x.KvUsage));
                 });
                 // A request that came in during the current step hasn't been looked at yet: the reason is from before it.
                 if (why == WaitReason.None && waiting > 0) why = WaitReason.Arrived;
                 Hub.SimWaitReason = (double)why;
                 Hub.SimPrefilling = pre;
+                Hub.SimStepSeconds = step;
+                Hub.SimRunning = running;
+                Hub.SimWaiting = allWaiting;
+                Hub.SimKv = kv;
             }
-            else { Hub.SimWaitReason = null; Hub.SimPrefilling = null; }
+            else { Hub.SimWaitReason = null; Hub.SimPrefilling = null; Hub.SimStepSeconds = Hub.SimRunning = Hub.SimWaiting = Hub.SimKv = null; }
             if (on || _assist) EnsureScriptLocked();
             // A replay with a story narrates with its cues (and the usual ones after them, if the story keeps them).
             var narrator = (p is not null ? _storyNarrator : null) ?? _narrator;

@@ -816,6 +816,116 @@ public class ProgressArchiveTests
         finally { File.Delete(zip); }
     }
 
+    [Theory]
+    [InlineData("lab1/NOTEBO~1.JSO", "holds a file it shouldn't")]       // a Windows short name: another name for notebook.json
+    [InlineData("lab1/FLOOR~1/x.json", "holds a file it shouldn't")]
+    [InlineData("lab1/Notebook.json", "spelled differently from notebook.json")]
+    public void Another_name_for_a_file_here_is_refused_before_the_preview(string entry, string said)
+    {
+        var zip = TempFile("alias.zip");
+        try
+        {
+            using (var z = System.IO.Compression.ZipFile.Open(zip, System.IO.Compression.ZipArchiveMode.Create))
+            {
+                using (var w = new StreamWriter(z.CreateEntry(ProgressArchive.ManifestName).Open())) w.Write("{\"format\": 1}");
+                using (var w = new StreamWriter(z.CreateEntry(entry).Open())) w.Write("{\"predictions\": {\"ttft\": \"from the file\"}}");
+            }
+            using var b = new TempRuns();
+            Assert.Contains(said, Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Inspect(zip, b.Dir)).Message);
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_file_spelled_otherwise_than_the_one_here_is_refused_on_Windows()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Linux file names are case-sensitive: two spellings are two files");
+        var zip = ExportOf(d => Put(d, "lab1/floor/" + Ts + "/Profile_Export_Aiperf.json", "{\"from\": \"the file\"}"));
+        using var b = new TempRuns();
+        try
+        {
+            Lab(b.Dir, "lab1", "here");
+            var before = Snapshot(b.Dir);
+            var e = Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Import(zip, b.Dir));
+            Assert.Contains("another spelling of profile_export_aiperf.json here", e.Message);
+            Assert.False(e.Changed);
+            Assert.Equal(before, Snapshot(b.Dir));
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_stage_another_start_is_recovering_is_left_to_it()
+    {
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            var (before, _) = CutOff(b.Dir, zip, ".import-cut00005");
+            var stage = Path.Combine(b.Dir, ".import-cut00005");
+            // The other start holds the stage while it recovers it: from before this one looked, or from just after.
+            using (new FileStream(Path.Combine(stage, "lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None))
+                Assert.Null(ProgressArchive.Recover(b.Dir));
+            FileStream? other = null;
+            ProgressArchive.AfterRecoverListed = () => other = new FileStream(Path.Combine(stage, "lock"), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            try { Assert.Null(ProgressArchive.Recover(b.Dir)); }
+            finally { ProgressArchive.AfterRecoverListed = null; other?.Dispose(); }
+            Assert.True(File.Exists(Path.Combine(stage, "import.json")));
+            Assert.False(ProgressArchive.Recover(b.Dir)!.Value.Failed);
+            Assert.Equal(before, Snapshot(b.Dir));
+            Assert.Empty(Directory.GetDirectories(b.Dir, ".import-*"));
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void Recovering_a_cut_off_undo_labels_its_backups_by_what_was_cut_off()
+    {
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            string? Ttft() => File.Exists(Path.Combine(b.Dir, "lab1", "notebook.json")) ? Notebook.Load("lab1").Predictions["ttft"] : null;
+            Lab(b.Dir, "lab1", "here");
+            var t = new DateTime(2026, 12, 31, 10, 0, 0, DateTimeKind.Utc);
+            var import = ProgressArchive.Import(zip, b.Dir, nowUtc: t);
+            var undo = ProgressArchive.Import(import.Backup!, b.Dir, nowUtc: t.AddMinutes(1));     // before-undo: redoes the import
+            // Say that undo was cut off half-way: its mark names its backup, and Lab 1's notebook was set aside.
+            var stage = Path.Combine(b.Dir, ".import-cut00006");
+            Put(stage, "old/lab1/notebook.json", File.ReadAllText(Path.Combine(b.Dir, "lab1", "notebook.json")));
+            File.Delete(Path.Combine(b.Dir, "lab1", "notebook.json"));
+            File.WriteAllText(Path.Combine(stage, "import.json"), JsonSerializer.Serialize(new { backup = Path.GetRelativePath(b.Dir, undo.Backup!).Replace('\\', '/') }));
+            Assert.False(ProgressArchive.Recover(b.Dir, t.AddMinutes(2))!.Value.Failed);
+            Assert.Equal("from the file", Ttft());                                                  // as before the undo
+            var recovery = Assert.Single(Directory.GetFiles(Path.Combine(b.Dir, "backups"), "before-recovery-*"));
+            Assert.Equal("restore", ProgressArchive.Inspect(recovery, b.Dir).Undo!.Cut);
+            var again = ProgressArchive.Import(recovery, b.Dir, nowUtc: t.AddMinutes(3));          // back to the half-done undo
+            Assert.Null(Ttft());
+            // Its backup puts the import back, and says so: a redo, not an undo.
+            Assert.Equal("restore", ProgressArchive.Inspect(again.Backup!, b.Dir).Undo!.Before);
+            ProgressArchive.Import(again.Backup!, b.Dir, nowUtc: t.AddMinutes(4));
+            Assert.Equal("from the file", Ttft());
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_backup_s_notebook_is_read_as_the_lab_reads_it()
+    {
+        var zip = ExportOf(d => Lab(d, "lab2", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            // Saved by another editor in UTF-16: the lab loads it, so the preview reads it too, and sees what it holds.
+            Directory.CreateDirectory(Path.Combine(b.Dir, "lab2"));
+            File.WriteAllText(Path.Combine(b.Dir, "lab2", "notebook.json"), "{\"Predictions\": {\"ttft\": \"here\"}}", System.Text.Encoding.Unicode);
+            Assert.Equal("here", Notebook.Load("lab2").Predictions["ttft"]);
+            var r = ProgressArchive.Import(zip, b.Dir);
+            Assert.Equal("here", ProgressArchive.Inspect(r.Backup!, b.Dir).Notebooks["lab2"].Predictions["ttft"]);
+        }
+        finally { File.Delete(zip); }
+    }
+
     [Fact]
     public void A_message_never_shows_a_key_whole()
     {

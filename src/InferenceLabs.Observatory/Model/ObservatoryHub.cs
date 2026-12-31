@@ -221,6 +221,12 @@ public sealed class ObservatoryHub
     /// </summary>
     public double? SimWaitReason { get; set; }
     public bool? SimPrefilling { get; set; }
+    /// <summary>The simulator at this moment (the metrics trail it by a poll): its last step's length (the slower busy
+    /// replica's), requests running and waiting (both replicas), and the fuller KV cache as a fraction. Null elsewhere.</summary>
+    public double? SimStepSeconds { get; set; }
+    public double? SimRunning { get; set; }
+    public double? SimWaiting { get; set; }
+    public double? SimKv { get; set; }
 
     public string GpuStatus
     {

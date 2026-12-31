@@ -1306,3 +1306,44 @@ Checks after the fixes:
   - the lab names on the undo card;
   - Assist reading a failed poll as 0;
   - a restart before narration came on.
+
+## Round 47: Assist as a whole, and the import's window lock
+
+Two fresh reviewers: one read Assist's whole line, not only recent changes; one read the import design with round 46's
+window lock. They found **one high issue and three medium**, all fixed. Each fix has a test, and each of those tests
+fails when its fix is taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R47-1 | high | In Simulated with 16 agents, the decode line said every sequence gets a token "every 92.1 ms", explained as weights plus KV reads. The simulator's step was then 13.1 ms: the 92 ms was the last poll's mean, whose steps were prefill chunks. The line then held that number for about 2 s. | In Simulated the pace is the engine's last step, a decode step (a step with prefill picks the Prefill line). Elsewhere, when the last reading's steps also computed prompts, the line says so, and doesn't blame the KV cache. A line whose main number moves by more than a quarter is refreshed after 1 s, not 2.5. Tests, including the 92/13 case. |
+| R47-2 | medium | "Idle: nothing in flight" showed while requests were out. In the sample replay it showed beside the cards about the first request for about 3.7 s at ¼×, because the server's metrics showed them only at t 0.92 s. A failed poll read as idle too, and in replays the line said "Run agents, or pick a scenario". | Requests sent but not yet in the server's reading are named as such. No reading is "no reading". A replay's idle line says it is the recording's. Tests, including Assist over the sample and story 3 replays. |
+| R47-3 | medium | With the cache 90% full, the line stated "a new request can only start when a running one finishes": story 3's own card says otherwise (R42-6), and the server's metrics don't say why a request waits. | It says "most likely for free blocks", with R42-6's rule. Test: no line over story 3 says the old claim. |
+| R47-4 | medium | On Windows, a progress file could name a file here by another spelling. One case was the short name `lab1/NOTEBO~1.JSO`; the preview showed "runs only, the notebook here stays", gave no warning about edited commands, and the import replaced the notebook. Undo then put the content back under the short name, so Lab 1 opened empty. The other was `lab1/Notebook.json`, which also passed the preview. | Short names are refused, and so is any spelling of `notebook.json` but that one. On Windows, a file whose name here is spelled otherwise is refused before anything changes. Tests. |
+
+Lows fixed:
+- The preemption line holds 2.5 s with that moment's numbers, so it can no longer read "0 waiting, 12% full" under
+  "ran out of blocks". A queue whose head was preempted is a state, worded as such.
+- A new line waits 1 s before replacing the one shown, so nothing flickers past unread. A preemption, or a line
+  saying nothing is happening, gives way at once.
+- In Simulated, a wait line's counts are this moment's, like its reason. "0.0 ms" never shows when no pace has been
+  read.
+- The slow-time test compared simulated time with a fixed bound, which a busy machine could break. It now uses the
+  ratio to the wall time measured. It may be round 45's unidentified failure.
+- The docs-shot tool's copy of `runs/` no longer trips on an open window's lock.
+- Two Tokenpath starts recovering the same cut-off import: each now holds the stage while it recovers it, and the
+  window lock is taken before. Test, which takes the stage right after recovery lists it.
+- Backups are never written over: two in the same second get different names, even from two windows. Not tested.
+- Recovering a cut-off undo: its backup records what was cut off, and the labels after it follow. Test.
+- A backup's notebook is read as the lab reads it (its byte-order mark sets the encoding), so a UTF-16 notebook
+  can't hide its edited commands from the preview. Test.
+- The guide said an import "waits" while another window is open; it refuses. The message no longer says "import"
+  when the learner was restoring.
+
+Checks after the fixes:
+- Tests: InferenceLabs 292 (4 skipped without WSL), Observatory 284 (3 skipped without a server), InferenceSizer 73.
+- The content checks and the docs-picture tests pass.
+- Taking out each fix fails its test. Checked for:
+  - Assist: the pace, the mixed note, the "sent" line, the minimum time, an idle line giving way, the preemption
+    hold, this moment's counts, the refresh on a big move, the old full-cache claim;
+  - the import: short names, `notebook.json`'s spelling, a file spelled otherwise here, the recovery's stage lock,
+    a cut-off undo's label, the notebook's encoding.

@@ -94,10 +94,11 @@ public sealed class MainWindow : Window
         // An import cut off last time (the app closed, the machine stopped) is put back before any notebook is read.
         if (!Notebook.ReadOnly)
         {
+            // While this window holds it, an import from another window refuses. Taken before the recovery, so none
+            // starts during it.
+            _instance = ProgressArchive.HoldInstance(Paths.Runs);
             try { _app.ImportRecovery = ProgressArchive.Recover(Paths.Runs); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
-            // Held while this window is open: an import from another window waits until it closes.
-            _instance = ProgressArchive.HoldInstance(Paths.Runs);
         }
         _app.AutoRecheck = o.SnapshotPath == null; // a snapshot runs nothing it wasn't asked to
         // The open lab's notebook is the live one; a lab that isn't open is read from disk.

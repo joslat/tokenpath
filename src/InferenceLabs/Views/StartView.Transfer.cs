@@ -226,7 +226,9 @@ public sealed partial class StartView
         // A backup made before a restore redoes the import that restore undid; one a recovery made holds an import cut off.
         bool redo = p.Preview.Undo?.Before == "restore";
         bool cut = p.Preview.Undo?.Before == "recovery";
-        string then = redo ? "after that import" : cut ? "when that import was cut off" : "before that import";
+        // What was cut off: an import (or redo), or an undo, which a recovery's backup records.
+        string op = p.Preview.Undo?.Cut == "restore" ? "undo" : "import";
+        string then = redo ? "after that import" : cut ? $"when that {op} was cut off" : "before that import";
         var edited = new List<string>();
         foreach (var id in p.Preview.Labs.OrderBy(id => Lab(id)?.Number ?? int.MaxValue).ThenBy(id => id, StringComparer.Ordinal))
         {
@@ -273,7 +275,7 @@ public sealed partial class StartView
             Wide(Ui.T(redo
                 ? "It puts back what the import brought and removes what the restore added: what you did in those labs since is replaced too. What's here now is saved first, in runs/backups/."
                 : cut
-                ? "It puts back the files as that import had left them when it was cut off, and removes what the recovery added: what you did in those labs since is replaced too. What's here now is saved first, in runs/backups/."
+                ? $"It puts back the files as that {op} had left them when it was cut off, and removes what the recovery added: what you did in those labs since is replaced too. What's here now is saved first, in runs/backups/."
                 : undo
                 ? "It puts back what that import replaced and removes what it added: what you did in those labs since is replaced too. What's here now is saved first, in runs/backups/."
                 : "Labs the file doesn't hold stay as they are. What this replaces is saved first, in runs/backups/, and Undo puts it back.", 13, Skin.Dim), 900),

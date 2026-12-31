@@ -245,6 +245,44 @@ public class StoryTests
         }
     }
 
+    /// <summary>Assist over real recordings: never "Idle" while the agents' requests are out, never a claim the
+    /// story's own cards contradict, and a preemption explained when one happens.</summary>
+    [Theory]
+    [InlineData("sample-session.jsonl", 3.0)]
+    [InlineData("story-3-kv-pressure.jsonl", double.PositiveInfinity)]
+    public async Task Assist_over_a_recording_says_what_was_true_at_each_moment(string file, double until)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var c = new ObservatoryController(ReplayTests.Sim(ReplayTests.TempFolder(), content: NarrationTests.ContentFolder()));
+        var path = c.ListSessions().Single(s => Path.GetFileName(s.Path) == file).Path;
+        await c.StartReplayAsync(path, speed: 1, ct);
+        c.Assist = true;
+        var player = c.Player!;
+        var lines = new List<string>();
+        var wall = System.Diagnostics.Stopwatch.StartNew();
+        double idleWhileOut = 0, last = 0;
+        var deadline = DateTime.UtcNow.AddSeconds(90);
+        while (!player.Completion.IsCompleted && !(c.Hub.Replay is { } r && r.RecordedTime(c.Hub.Now) >= until))
+        {
+            Assert.True(DateTime.UtcNow < deadline);
+            if (c.CurrentCue is { Pause: true }) c.ContinueAfterCue();
+            double now = wall.Elapsed.TotalSeconds;
+            if (c.AssistText is { } text)
+            {
+                if (lines.Count == 0 || lines[^1] != text) lines.Add(text);
+                if (text.StartsWith("Idle", StringComparison.Ordinal) && c.Hub.InFlight > 0) idleWhileOut += now - last;
+            }
+            last = now;
+            await Task.Delay(20, ct);
+        }
+        string all = string.Join("\n", lines);
+        Assert.True(idleWhileOut < 0.3, $"Idle for {idleWhileOut:0.00} s with requests in flight:\n{all}");
+        Assert.DoesNotContain(lines, l => l.Contains("can only start when a running one finishes", StringComparison.Ordinal));
+        Assert.Contains(lines, l => !l.StartsWith("Idle", StringComparison.Ordinal));
+        if (file.StartsWith("story-3", StringComparison.Ordinal))
+            Assert.Contains(lines, l => l.StartsWith("Preemption: the KV cache ran out of blocks", StringComparison.Ordinal));
+    }
+
     /// <summary>What a recording shows, for checking the numbers a story's cards quote.</summary>
     sealed record Recorded(double[] PlanTtftMs, double[] AnswerTtftMs, double[] PlanMsPerToken, double[] PlanEndsAfterStart,
         double RunSeconds, (double Hits, double Lookups) PlanPrefix, double Start, double FirstPlanToken)

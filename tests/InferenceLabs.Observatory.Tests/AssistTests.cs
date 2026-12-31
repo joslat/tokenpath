@@ -15,9 +15,14 @@ public class AssistTests
     public void The_line_names_the_situation_and_its_reason()
     {
         var a = new AssistNarrator();
-        Assert.StartsWith("Idle", a.Describe(V(), 0, 0));
+        Assert.StartsWith("Idle", a.Describe(V(("running", 0), ("waiting", 0)), 0, 0));
         a.Reset();
-        Assert.Contains("waiting for room in the KV cache (96% full)", a.Describe(V(("waiting", 3), ("kv", 96), ("running", 8)), 1, 10));
+        Assert.StartsWith("No reading from the server", a.Describe(V(), 0, 0));    // no number isn't zero
+        a.Reset();
+        // The server's metrics don't say why: with the cache this full, blocks are the likely reason, and it says so.
+        string full = a.Describe(V(("waiting", 3), ("kv", 96), ("running", 8)), 1, 10);
+        Assert.Contains("3 requests waiting, the KV cache 96% full: most likely for free blocks", full);
+        Assert.Contains("free blocks can hold the prompt tokens it computes in that step", full);
         // The simulator says why the next request waits; a real server doesn't, so the line names both causes.
         a.Reset();
         Assert.Contains("token budget is spent", a.Describe(V(("waiting", 5), ("kv", 40), ("running", 4), ("wait_reason", 1)), 1, 20));
@@ -75,7 +80,11 @@ public class AssistTests
         string kv = a.Describe(V([.. two, ("running", 8), ("waiting", 5), ("kv", 96), ("wait_reason", 2)]), 1, 0);
         Assert.StartsWith("5 requests waiting on the two replicas. The longer queue's next request waits for room in its replica's KV cache", kv);
         a.Reset();
-        Assert.StartsWith("Preemption: a replica's KV cache ran out of blocks", a.Describe(V([.. two, ("running", 8), ("waiting", 2), ("wait_reason", 4)]), 1, 0));
+        // The head of the queue is a preempted request: a state, not the instant of a preemption.
+        Assert.StartsWith("2 requests waiting on the two replicas. The longer queue's next request is one vLLM preempted", a.Describe(V([.. two, ("running", 8), ("waiting", 2), ("wait_reason", 4)]), 1, 0));
+        a.Reset();
+        a.Describe(V([.. two, ("running", 8), ("waiting", 2), ("preemptions", 0)]), 1, 0);
+        Assert.StartsWith("Preemption: a replica's KV cache ran out of blocks", a.Describe(V([.. two, ("running", 8), ("waiting", 2), ("preemptions", 1)]), 1.1, 0.2));
         a.Reset();
         // One replica (the default when nothing says otherwise): the one-engine line.
         Assert.Contains("4 sequences share each step", a.Describe(V(("running", 4), ("tokps", 900), ("itl_ms", 4.4)), 1, 0));
@@ -86,9 +95,12 @@ public class AssistTests
     {
         var a = new AssistNarrator();
         a.Describe(V(("preemptions", 0), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 10, wall: 0);
-        Assert.StartsWith("Preemption", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 10.1, wall: 0.5));
-        Assert.StartsWith("Preemption", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 10.5, wall: 1.5));   // held to be read
-        Assert.Contains("waiting for room", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 11, wall: 4));
+        string pre = a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 10.1, wall: 0.5);   // at once
+        Assert.StartsWith("Preemption", pre);
+        Assert.Contains("2 requests waiting, KV cache 100% full", pre);
+        // Past its instant, and the cache freed: the line holds as it was, to be read, with that moment's numbers.
+        Assert.Equal(pre, a.Describe(V(("preemptions", 1), ("running", 3), ("waiting", 0), ("kv", 12)), hubNow: 11, wall: 0.5 + AssistNarrator.HoldSeconds - 0.1));
+        Assert.Contains("most likely for free blocks", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), hubNow: 12, wall: 0.5 + AssistNarrator.HoldSeconds + 0.1));
     }
 
     [Fact]
@@ -97,8 +109,64 @@ public class AssistTests
         var a = new AssistNarrator();
         string first = a.Describe(V(("running", 4), ("itl_ms", 4.4), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1, 0);
         Assert.Equal(first, a.Describe(V(("running", 5), ("itl_ms", 4.9), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1.1, 1));
-        Assert.NotEqual(first, a.Describe(V(("running", 5), ("itl_ms", 4.9), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1.2, AssistNarrator.HoldSeconds + 0.1));
-        Assert.StartsWith("Idle", a.Describe(V(), 1.3, AssistNarrator.HoldSeconds + 0.2));    // a new situation shows at once
+        string second = a.Describe(V(("running", 5), ("itl_ms", 4.9), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1.2, AssistNarrator.HoldSeconds + 0.1);
+        Assert.NotEqual(first, second);
+        // Another situation waits until the line has been up long enough to read, so nothing flickers past.
+        Assert.Equal(second, a.Describe(V(("running", 5), ("prefill_now", 1)), 1.3, AssistNarrator.HoldSeconds + 0.3));
+        Assert.StartsWith("Prefill", a.Describe(V(("running", 5), ("prefill_now", 1)), 1.4, AssistNarrator.HoldSeconds + 0.1 + AssistNarrator.MinSeconds));
+        // A line saying nothing is happening gives way at once.
+        a.Reset();
+        a.Describe(V(("running", 0), ("waiting", 0)), 2, 10);
+        Assert.StartsWith("Prefill", a.Describe(V(("running", 1), ("prefill_now", 1)), 2.1, 10.1));
+    }
+
+    [Fact]
+    public void The_pace_is_a_decode_step_s_and_a_number_that_moves_a_lot_shows_before_the_hold_ends()
+    {
+        var a = new AssistNarrator();
+        (string, double)[] model = [("floor_ms", 2.68), ("bandwidth_gbs", 448), ("fixed_ms", 1.05)];
+        // Simulated: the engine's last step (decode only, or the line would be Prefill's), not a window that held prefill.
+        string sim = a.Describe(V([.. model, ("running", 16), ("itl_ms", 92.1), ("step_ms", 13.1), ("prefill_now", 0), ("prefill_tokps", 9000), ("tokps", 900)]), 1, 0);
+        Assert.Contains("every one of them gets a token every 13.1 ms", sim);
+        Assert.DoesNotContain("92.1", sim);
+        a.Reset();
+        // A real server: the last reading's mean. If its steps also computed prompts, it says so rather than blame KV reads.
+        string mixed = a.Describe(V([.. model, ("running", 16), ("itl_ms", 92.1), ("prefill_tokps", 900), ("tokps", 1000)]), 1, 0);
+        Assert.Contains("also computed about 900 prompt tokens/s of new requests", mixed);
+        Assert.Contains("a token came every 92.1 ms, more than decode alone takes", mixed);
+        Assert.DoesNotContain("gets a token every", mixed);
+        a.Reset();
+        Assert.Contains("gets a token every 4.4 ms", a.Describe(V([.. model, ("running", 16), ("itl_ms", 4.4), ("prefill_tokps", 0), ("tokps", 3600)]), 1, 0));
+        a.Reset();
+        // No pace read yet: no "0.0 ms".
+        string none = a.Describe(V([.. model, ("running", 4)]), 1, 0);
+        Assert.DoesNotContain("0.0 ms", none);
+        Assert.EndsWith("KV cache.", none);
+        a.Reset();
+        string slow = a.Describe(V([.. model, ("running", 16), ("step_ms", 26.9), ("prefill_now", 0)]), 1, 0);
+        Assert.Equal(slow, a.Describe(V([.. model, ("running", 16), ("step_ms", 13.1), ("prefill_now", 0)]), 1.05, 0.5));     // up too briefly
+        Assert.Contains("every 13.1 ms", a.Describe(V([.. model, ("running", 16), ("step_ms", 13.1), ("prefill_now", 0)]), 1.1, AssistNarrator.MinSeconds + 0.1));
+    }
+
+    [Fact]
+    public void The_simulator_s_counts_are_this_moment_s_like_its_reason()
+    {
+        var a = new AssistNarrator();
+        string line = a.Describe(V(("running", 4), ("waiting", 6), ("kv", 66), ("now_running", 4), ("now_waiting", 1), ("now_kv", 97), ("wait_reason", 2)), 1, 0);
+        Assert.StartsWith("1 request waiting for room in the KV cache (97% full)", line);
+    }
+
+    [Fact]
+    public void Requests_sent_but_not_yet_read_on_the_server_are_never_called_idle()
+    {
+        var a = new AssistNarrator();
+        Assert.StartsWith("16 requests sent by the agents, not yet in the server's last reading", a.Describe(V(("running", 0), ("waiting", 0), ("inflight", 16)), 1, 0));
+        a.Reset();
+        Assert.StartsWith("16 requests in flight, but the server's metrics couldn't be read", a.Describe(V(("inflight", 16)), 1, 0));
+        a.Reset();
+        string replay = a.Describe(V(("running", 0), ("waiting", 0), ("replaying", 1)), 1, 0);
+        Assert.StartsWith("Idle: nothing in flight at this point of the recording", replay);
+        Assert.DoesNotContain("Run agents", replay);
     }
 
     [Fact]
@@ -114,8 +182,11 @@ public class AssistTests
         await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
         Assert.Equal(0.1, c.Hub.Clock.Speed, 6);
         double hub0 = c.Hub.Now;
+        var wall = System.Diagnostics.Stopwatch.StartNew();
         await Task.Delay(500, ct);
-        Assert.InRange(c.Hub.Now - hub0, 0.02, 0.1);              // half a second of wall time is about 0.05 s simulated
+        double hubSeconds = c.Hub.Now - hub0, wallSeconds = wall.Elapsed.TotalSeconds;
+        // About a tenth of the wall time passed, however late the delay ended under load.
+        Assert.InRange(hubSeconds / wallSeconds, 0.05, 0.2);
         c.SetSimulatedSpeed(1);
         Assert.Equal(1, c.Hub.Clock.Speed, 6);
         c.SetSimulatedSpeed(0.25);
