@@ -347,6 +347,8 @@ public class ProgressArchiveTests
         var hit = ProgressArchive.FindKey(ProgressArchive.Collect(a.Dir), []);
         Assert.NotNull(hit);
         Assert.Contains("NVIDIA", hit.Value.What);
+        Assert.DoesNotContain(new string('n', 40), ProgressArchive.KeyMessage(hit.Value));   // the name, cut before the key
+        Assert.Contains("nvapi-…", hit.Value.File);
         File.Delete(Path.Combine(a.Dir, "lab1", "floor", Ts, $"nvapi-{new string('n', 40)}.txt"));
 
         // Right after a letter, as in a URL's query.
@@ -363,6 +365,112 @@ public class ProgressArchiveTests
         Assert.DoesNotContain(hf, e.Message);
         Assert.False(File.Exists(zip));
         Assert.False(File.Exists(zip + ".tmp"));
+
+        // Written to a stream, the archive the refusal leaves behind holds nothing of the file with the key.
+        var output = new MemoryStream();
+        Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Write(items, output, secrets: []));
+        using var left = new ZipArchive(new MemoryStream(output.ToArray()), ZipArchiveMode.Read);
+        foreach (var entry in left.Entries)
+        {
+            using var r = new StreamReader(entry.Open());
+            Assert.DoesNotContain(hf, r.ReadToEnd());
+        }
+    }
+
+    /// <summary>runs/ as text, leaving out backups and import stages: what an import or an undo promises to keep.</summary>
+    static string Snapshot(string dir) =>
+        string.Join("\n", Directory.GetFiles(dir, "*", SearchOption.AllDirectories)
+            .Select(f => Path.GetRelativePath(dir, f).Replace('\\', '/'))
+            .Where(f => !f.StartsWith("backups/", StringComparison.Ordinal) && !f.StartsWith(".import-", StringComparison.Ordinal))
+            .Select(f => f + "=" + File.ReadAllText(Path.Combine(dir, f))).Order(StringComparer.Ordinal));
+
+    static string ExportOf(Action<string> fill)
+    {
+        var zip = TempFile("export.zip");
+        using var a = new TempRuns();
+        fill(a.Dir);
+        ProgressArchive.Export(a.Dir, zip, secrets: []);
+        return zip;
+    }
+
+    [Fact]
+    public void A_backup_is_restored_only_from_this_machine_s_backups_folder()
+    {
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        var outside = TempFile("friend.zip");
+        using var b = new TempRuns();
+        try
+        {
+            Lab(b.Dir, "lab1", "here");
+            var r = ProgressArchive.Import(zip, b.Dir);
+            Assert.NotNull(ProgressArchive.Inspect(r.Backup!, b.Dir).Undo);       // from its own folder: a backup
+            // The same file anywhere else (a friend's "backup" with a list of files to remove): refused, changing nothing.
+            File.Copy(r.Backup!, outside);
+            var after = Snapshot(b.Dir);
+            Assert.Contains("runs/backups/", Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Inspect(outside, b.Dir)).Message);
+            Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Import(outside, b.Dir));
+            Assert.Equal(after, Snapshot(b.Dir));
+        }
+        finally { File.Delete(zip); File.Delete(outside); }
+    }
+
+    [Fact]
+    public void Importing_the_same_file_twice_changes_nothing_and_the_first_backup_still_undoes_it()
+    {
+        var zip = ExportOf(d => { Lab(d, "lab1", "from the file"); Put(d, "observe/sessions/s1.jsonl", "{}"); });
+        using var b = new TempRuns();
+        try
+        {
+            Lab(b.Dir, "lab1", "here");
+            var before = Snapshot(b.Dir);
+            var first = ProgressArchive.Import(zip, b.Dir, nowUtc: new DateTime(2026, 12, 31, 10, 0, 0, DateTimeKind.Utc));
+            var after = Snapshot(b.Dir);
+            var second = ProgressArchive.Import(zip, b.Dir, nowUtc: new DateTime(2026, 12, 31, 10, 1, 0, DateTimeKind.Utc));
+            Assert.Equal((0, 0), (second.Files, second.Removed));
+            Assert.Null(second.Backup);
+            Assert.Equal(after, Snapshot(b.Dir));
+            Assert.Equal(first.Backup!, Assert.Single(Directory.GetFiles(Path.Combine(b.Dir, "backups"))));
+            ProgressArchive.Import(first.Backup!, b.Dir, nowUtc: new DateTime(2026, 12, 31, 10, 2, 0, DateTimeKind.Utc));
+            Assert.Equal(before, Snapshot(b.Dir));
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void An_import_cut_off_half_way_is_put_back_at_the_next_start()
+    {
+        var zip = ExportOf(d => { Lab(d, "lab1", "from the file"); Put(d, "lab1/new/" + Ts + "/added.txt", "from the file"); });
+        using var b = new TempRuns();
+        try
+        {
+            Lab(b.Dir, "lab1", "here");
+            Put(b.Dir, "lab1/other/" + Ts + "/mine.txt", "mine");
+            var before = Snapshot(b.Dir);
+            var r = ProgressArchive.Import(zip, b.Dir);
+            Assert.NotEqual(before, Snapshot(b.Dir));
+
+            // As the app being closed half-way leaves it: this notebook set aside, the file's run already in place.
+            var nb = Path.Combine(b.Dir, "lab1", "notebook.json");
+            var stage = Path.Combine(b.Dir, ".import-cut00001");
+            Put(stage, "old/lab1/notebook.json", File.ReadAllText(nb));
+            File.Delete(nb);
+            File.WriteAllText(Path.Combine(stage, "import.json"),
+                JsonSerializer.Serialize(new { backup = Path.GetRelativePath(b.Dir, r.Backup!).Replace('\\', '/') }));
+
+            var said = ProgressArchive.Recover(b.Dir);
+            Assert.NotNull(said);
+            Assert.False(said.Value.Failed, said.Value.Text);
+            Assert.Contains("What was there before it is back", said.Value.Text);
+            Assert.Equal(before, Snapshot(b.Dir));
+            Assert.False(Directory.Exists(stage));
+
+            // A stage with no mark had moved nothing yet: it is only removed.
+            Put(b.Dir, ".import-early001/new/lab1/notebook.json", "{}");
+            Assert.Null(ProgressArchive.Recover(b.Dir));
+            Assert.Equal(before, Snapshot(b.Dir));
+            Assert.Empty(Directory.GetDirectories(b.Dir, ".import-*"));
+        }
+        finally { File.Delete(zip); }
     }
 
     [Fact]
@@ -524,6 +632,17 @@ public class ProgressArchiveTests
             Assert.True(PumpUntil(() => Texts(start).Any(t => t.StartsWith("Restored ", StringComparison.Ordinal)), 5000), "no 'Restored' note");
             Assert.Equal("here", Notebook.Load("lab1").Predictions["ttft"]);
             Assert.False(File.Exists(Path.Combine(b.Dir, "observe", "sessions", "s1.json")), "the recording the import added is gone");
+
+            // Undo… now opens the backup the restore made: it redoes the import, and says so.
+            Click(start, "Undo…");
+            Assert.True(PumpUntil(() => Texts(start).Any(t => t.StartsWith("Redo the import that the backup before-undo-", StringComparison.Ordinal)), 5000), "no redo card");
+            Assert.Contains(Texts(start), t => t.StartsWith("• Lab 1: ", StringComparison.Ordinal) && t.Contains("as it was after that import"));
+            Assert.DoesNotContain(Texts(start), t => t.Contains("before that import"));
+            Assert.Contains("Redo", start.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Select(x => x.Content as string));
+            // Cancel keeps Undo… on offer.
+            Click(start, "Cancel");
+            Pump(200);
+            Assert.Contains("Undo…", start.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Select(x => x.Content as string));
 
             // A file that isn't a progress file says so where the card was, and changes nothing.
             var bad = TempFile("bad.zip");

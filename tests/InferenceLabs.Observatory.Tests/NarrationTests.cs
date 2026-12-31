@@ -210,6 +210,60 @@ public class NarrationTests
     }
 
     [Fact]
+    public void Narration_turned_on_mid_run_counts_the_run_s_preemptions_and_a_new_source_s_counter_starts_over()
+    {
+        var hub = new ObservatoryHub();
+        void Pre(double total) => hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 1, Waiting = 0, KvUsage = 0.5, Preemptions = total });
+        static Narrator New() => new(Rules("""
+            { "id": "pre", "when": "preemptions >= 1", "target": "TourKvMeter", "title": "t", "text": "{preemptions:0}" }
+            """));
+
+        // On mid-run: the 3 since the run started are the run's.
+        Pre(10);
+        hub.BeginBatch(16);
+        Pre(13);
+        var narrator = New();
+        narrator.Reset(hub);
+        Pre(16);
+        narrator.Evaluate(hub);
+        Assert.Equal(6, narrator.Values["preemptions"]);
+
+        // Another source: its counter's 120 from before aren't preemptions now.
+        hub.ResetServerSeries();
+        Pre(120);
+        narrator.Evaluate(hub);
+        Assert.Equal(0, narrator.Values["preemptions"]);
+        Pre(122);
+        narrator.Evaluate(hub);
+        Assert.Equal(2, narrator.Values["preemptions"]);
+
+        // A counter that went down started over (a restarted server): all of it is new.
+        Pre(3);
+        narrator.Evaluate(hub);
+        Assert.Equal(3, narrator.Values["preemptions"]);
+    }
+
+    [Fact]
+    public async Task Assist_turned_on_after_a_run_doesn_t_narrate_the_run_that_is_over()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var c = new ObservatoryController(ReplayTests.Sim(ReplayTests.TempFolder(), content: ContentFolder()));
+        var cues = new List<ObserveCue>();
+        c.CueChanged += cue => { if (cue is not null) lock (cues) cues.Add(cue); };
+        await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
+        Assert.NotNull(c.Narration);                 // read, as Observe's page does when it opens: its narrator exists
+        Assert.False(c.Narrate);
+        await c.RunAgentsAsync(4).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        c.Assist = true;
+        await Task.Delay(1500, ct);
+        lock (cues) Assert.DoesNotContain(cues, x => x.Id is "start" or "done");
+        // The next run is narrated.
+        await c.RunAgentsAsync(4).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        for (int i = 0; i < 30; i++) { lock (cues) if (cues.Any(x => x.Id == "start")) break; await Task.Delay(100, ct); }
+        lock (cues) Assert.Contains(cues, x => x.Id == "start");
+    }
+
+    [Fact]
     public void ARuleFiresOnceWhenItBecomesTrue()
     {
         var narrator = new Narrator(Rules("""

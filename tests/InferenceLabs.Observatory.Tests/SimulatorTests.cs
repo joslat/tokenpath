@@ -83,7 +83,7 @@ public class SimulatorTests
         e.AdvanceTo(0.05);
         var r = e.Submit(4000, Unique(4000, 6), 1, Forever, sink, 0.1, chat: true);
         double api = e.Spec.ApiSeconds(4000, chat: true);
-        Assert.Equal(0.008 + 0.0029 + 4000 * 1.58e-6, api, 9);
+        Assert.Equal(0.008 + 0.00295 + 4000 * 1.55e-6, api, 9);
         e.AdvanceTo(0.1 + api - 0.0005);
         Assert.Equal(0, e.WaitingCount);
         e.AdvanceTo(0.1 + api + 0.0005);

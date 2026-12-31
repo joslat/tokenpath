@@ -176,6 +176,14 @@ public sealed class LabGuideCard : Border
         Paint();
     }
 
+    /// <summary>Its lab page is gone: the app's events no longer reach it.</summary>
+    public void Detach()
+    {
+        _ctx.App.ReadyChanged -= Paint;
+        _ctx.App.ProgressChanged -= Paint;
+        _ctx.App.KeysChanged -= Paint;
+    }
+
     readonly TextBlock _needsTitle = Ui.T("", 14, Skin.Ink, FontWeight.SemiBold);
 
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)

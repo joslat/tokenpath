@@ -25,7 +25,7 @@
       "target": "TourKvMeter",
       "pause": true,
       "title": "A preemption",
-      "text": "Running requests keep needing blocks: a long answer one more every 16 tokens, and a prompt prefilled in chunks one for each chunk. With the cache full there was none, so vLLM preempted the request it started last: it freed that request's blocks and put it back at the head of the queue, to be computed again from its prompt and the tokens it had already written."
+      "text": "Running requests keep needing blocks: a long answer one more every 16 tokens, and a prompt prefilled in chunks enough for each chunk's tokens (32 blocks for 512). With the cache full there was none, so vLLM preempted the request it started last: it freed that request's blocks and put it back at the head of the queue, to be computed again from its prompt and the tokens it had already written."
     },
     {
       "id": "kv-ttft",

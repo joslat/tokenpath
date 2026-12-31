@@ -91,6 +91,10 @@ public sealed class MainWindow : Window
         _app.KeysChanged += PaintStatus;
         _app.ReadyChanged += PaintStatus;
         _app.Labs = _labs;
+        // An import cut off last time (the app closed, the machine stopped) is put back before any notebook is read.
+        if (!Notebook.ReadOnly)
+            try { _app.ImportRecovery = ProgressArchive.Recover(Paths.Runs); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         _app.AutoRecheck = o.SnapshotPath == null; // a snapshot runs nothing it wasn't asked to
         // The open lab's notebook is the live one; a lab that isn't open is read from disk.
         _app.NotebookFor = id => _views.GetValueOrDefault(id) is LabView v ? v.Ctx.Notebook : Notebook.Load(id);
@@ -647,6 +651,7 @@ public sealed class MainWindow : Window
         {
             e.Cancel = true;
             _closeAfterImport = true;
+            (_views.GetValueOrDefault("start") as StartView)?.ClosingAfterImport();
             return;
         }
         foreach (var c in _views.Values.OfType<CalculatorView>()) c.Save();

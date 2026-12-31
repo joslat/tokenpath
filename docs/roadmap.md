@@ -244,10 +244,15 @@ holds that order.
     preempted none.
   - With the other client's four long answers running first, it preempted 6 times and queued up to 14. The first
     tokens came after 2.8 s at the median and 3.6 s at most, and the run took 7.5 s.
-  - The simulator's run of the scenario preempts 3 to 5 times, queues up to 16–19, and takes 6.9–7.1 s.
-  - Two differences remain. The simulator gives a request blocks for its whole prompt when it starts it, where vLLM
-    gives blocks for each chunk as it prefills. And its stand-in tokenizer counts about 4% more tokens than Qwen3's for
-    these prompts, so in a cache this small it also preempts a little without the long answers.
+  - Over 12 runs, the simulator's run of the scenario preempted 2 to 6 times (4 at the median), queued up to 16–19,
+    and took 6.8–7.1 s.
+  - Three differences remain:
+    - The simulator gives a request blocks for its whole prompt when it starts it, where vLLM gives blocks for each
+      chunk as it prefills.
+    - Its stand-in tokenizer counts about 4% more tokens than Qwen3's for these prompts, so in a cache this small it
+      also preempts a little without the long answers.
+    - It starts the other client and the agents together. In the recording, the long answers had run about 0.4 s
+      (some 40 tokens each) before the agents started.
   - Tests check that every card of every bundled story shows, in order, when its recording plays, and recompute from
     the recordings the numbers the long-prompt cards quote.
   - `tools/observe/story_timeline.py` prints a recording's timeline in the time a card's `clock_s` reads (polls with
@@ -257,8 +262,8 @@ holds that order.
 - **The chat path (built):** the stories showed a 2,200-token chat call spending about 45 ms outside vLLM's engine,
   where the simulator allowed 8 ms, Lab 11's figure for prompts sent as token ids. The guess was the chat template and
   tokenizing. Measured on the 3070 (vLLM 0.19.1, Qwen3-0.6B, the same cached prompt sent as chat and as token ids,
-  back to back, twelve pairs per length), they add only 2.9 ms + 1.58 µs a token (the fit to the median gaps, within
-  5% of each): 3.4 ms at 206 tokens, 11.7 ms at 5,426, about 6 ms at 2,200. The simulator now adds that to chat requests: the agents', and the other client's,
+  back to back, twelve pairs per length), they add only 2.95 ms + 1.55 µs a token (the fit to the median gaps, within
+  4% of each): 3.4 ms at 206 tokens, 11.7 ms at 5,426, about 6 ms at 2,200. The simulator now adds that to chat requests: the agents', and the other client's,
   which AIPerf sends as chat as the labs run it. The rest of the 45 ms comes with load: with four agent streams
   running alongside, the chat path's extra grew to about 12 ms (median, with a wide spread) and the whole first token
   took 45 ms as chat and 34 ms as token ids. The simulator models the waiting for the engine, not the API server's

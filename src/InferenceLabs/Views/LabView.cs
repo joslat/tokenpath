@@ -44,6 +44,7 @@ public sealed class LabView : Grid
         {
             _runStack.Children.Add(_readyCard);
             app.ReadyChanged += PaintReady;
+            _detach += () => app.ReadyChanged -= PaintReady;
             PaintReady();
         }
         _runStack.Children.Add(Ui.Tour(IntroCard(lab), "TourIntro"));
@@ -129,6 +130,8 @@ public sealed class LabView : Grid
     {
         _detach?.Invoke();
         _detach = null;
+        GuideCard?.Detach();
+        foreach (var s in Ctx.Steps) s.Detach();
         Ctx.Detach();
     }
     readonly TabItem _reportTab = new() { Header = "Report", Name = "TourTabReport" };

@@ -31,6 +31,13 @@ public sealed partial class StartView : ScrollViewer
         app.ReadyChanged += Changed;
         app.ProgressChanged += Changed;
         app.KeysChanged += Changed;
+        if (app.ImportRecovery is { } r)
+        {
+            // Said once: an import cut off last time, and what start-up did about it.
+            _transferNote = r.Text;
+            _transferBad = r.Failed;
+            app.ImportRecovery = null;
+        }
         Build();
     }
 

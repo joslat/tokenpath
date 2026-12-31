@@ -13,7 +13,7 @@ public sealed class Narrator
     readonly bool[] _was, _fired;
     readonly Dictionary<string, double> _values = new(StringComparer.Ordinal);
     readonly HashSet<string> _events = new(StringComparer.Ordinal);
-    int _batch = -1, _sent, _firstTokens, _tools, _finished;
+    int _batch = -1, _sent, _firstTokens, _tools, _finished, _series = -1;
     bool _running;
     double _preemptBase = double.NaN;
 
@@ -36,7 +36,9 @@ public sealed class Narrator
         var p = hub.Progress();
         _batch = p.BatchId; _running = p.Running;
         _sent = p.Sent; _firstTokens = p.FirstTokens; _tools = p.ToolsStarted; _finished = p.AgentsFinished;
-        _preemptBase = hub.Metrics?.Preemptions ?? double.NaN;
+        _series = hub.SeriesGeneration;
+        // Turned on during a run: its preemptions count from its start. Otherwise from now.
+        _preemptBase = (p.Running ? hub.PreemptionsAtBatchStart : null) ?? hub.Metrics?.Preemptions ?? double.NaN;
         Array.Clear(_was);
         Array.Clear(_fired);
     }
@@ -91,7 +93,11 @@ public sealed class Narrator
         _values["tokps"] = w?.GenerationTokensPerSecond ?? double.NaN;
         _values["prefill_tokps"] = w?.PromptTokensPerSecond ?? double.NaN;
         _values["inflight"] = hub.InFlight;
+        // Another source's counter isn't this one's: counted from its first poll. A counter that went down started over
+        // (a restarted server): all of it is new.
+        if (hub.SeriesGeneration != _series) { _series = hub.SeriesGeneration; _preemptBase = double.NaN; }
         if (double.IsNaN(_preemptBase) && m?.Preemptions is double first) _preemptBase = first;
+        else if (m?.Preemptions is double now2 && now2 < _preemptBase) _preemptBase = 0;
         _values["preemptions"] = m?.Preemptions is double pre && !double.IsNaN(_preemptBase) ? Math.Max(0, pre - _preemptBase) : double.NaN;
         _values["itl_ms"] = (w?.ItlMean ?? hub.LastItlMean) is double itl ? itl * 1000 : double.NaN;
         _values["ttft_ms"] = hub.LastClientTtft is double ttft ? ttft * 1000 : double.NaN;

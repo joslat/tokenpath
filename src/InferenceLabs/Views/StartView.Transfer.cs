@@ -44,14 +44,16 @@ public sealed partial class StartView
         row.Children.Add(export);
         row.Children.Add(import);
         var box = Ui.V(6, row);
-        if (_transferNote is { } note)
+        bool canUndo = _undo is { } b && !_transferBad && File.Exists(b);
+        if (_transferNote != null || canUndo)
         {
             var line = new WrapPanel { Orientation = Orientation.Horizontal };
-            line.Children.Add(Wide(Ui.T(note, 13, _transferBad ? Skin.CriticalText : Skin.GoodText), 900).Also(t => t.VerticalAlignment = VerticalAlignment.Center));
-            if (_undo is { } backup && !_transferBad && File.Exists(backup))
+            if (_transferNote is { } note)
+                line.Children.Add(Wide(Ui.T(note, 13, _transferBad ? Skin.CriticalText : Skin.GoodText), 900).Also(t => t.VerticalAlignment = VerticalAlignment.Center));
+            if (canUndo && _undo is { } backup)
             {
                 var undo = Small(Ui.Btn("Undo…", () => _ = PreviewImport(backup, "the backup " + Path.GetFileName(backup))));
-                undo.Margin = new Thickness(10, 0, 0, 0);
+                undo.Margin = new Thickness(_transferNote == null ? 0 : 10, 0, 0, 0);
                 undo.IsEnabled = !_transferBusy;
                 ToolTip.SetTip(undo, "Shows what it would put back and remove, before anything changes.");
                 line.Children.Add(undo);
@@ -201,7 +203,8 @@ public sealed partial class StartView
         Busy(true);
         try
         {
-            var preview = await Task.Run(() => ProgressArchive.Inspect(path));
+            // A backup is taken for one only in runs/backups/: restoring one removes files.
+            var preview = await Task.Run(() => ProgressArchive.Inspect(path, Paths.Runs));
             if (_pending is { } old && old.File != path) Forget(old);
             _pending = new PendingImport(path, shown, preview, temp);
             temp = false; // kept until the import is done or cancelled
@@ -221,6 +224,9 @@ public sealed partial class StartView
         var list = Ui.V(3);
         void Line(string s, IBrush? ink = null) => list.Children.Add(Ui.T("• " + s, 13.5, ink ?? Skin.Soft));
         bool undo = p.Preview.Undo != null;
+        // A backup made before a restore redoes the import that restore undid.
+        bool redo = p.Preview.Undo?.Before == "restore";
+        string then = redo ? "after that import" : "before that import";
         var edited = new List<string>();
         foreach (var id in p.Preview.Labs.OrderBy(id => Lab(id)?.Number ?? int.MaxValue).ThenBy(id => id, StringComparer.Ordinal))
         {
@@ -228,7 +234,7 @@ public sealed partial class StartView
             if (lab == null) { Line($"{id}: not a lab in this copy of Tokenpath; its files go to runs/{id}"); continue; }
             var name = $"Lab {lab.Number}: {lab.Title}";
             p.Preview.Notebooks.TryGetValue(id, out var nb);
-            if (undo) Line(nb != null ? $"{name}: its notebook as it was before that import." : $"{name}: files as they were before that import.");
+            if (undo) Line(nb != null ? $"{name}: its notebook as it was {then}." : $"{name}: files as they were {then}.");
             else if (nb != null && lab.IsReady)
             {
                 var (fd, ft) = nb.Progress(lab);
@@ -239,27 +245,39 @@ public sealed partial class StartView
             }
             else if (nb != null) Line($"{name}: the file's notebook replaces this one.");
             else Line($"{name}: runs only, added. The notebook here stays.");
-            if (!undo && nb != null && nb.Commands.Count + nb.Params.Count > 0) edited.Add($"Lab {lab.Number}: {nb.Commands.Count + nb.Params.Count}");
+            if (nb != null && nb.Commands.Count + nb.Params.Count > 0) edited.Add($"Lab {lab.Number}: {nb.Commands.Count + nb.Params.Count}");
         }
         if (p.Preview.Calculator) Line(undo ? "The Calculator's last workload and recall: back as they were." : "The Calculator's last workload and recall: the file's replace these.");
         if (p.Preview.Recordings > 0) Line($"{Count(p.Preview.Recordings, "Observe recording")}: {(undo ? "back as they were" : "added")}.");
-        if (p.Preview.Undo is { Remove.Count: > 0 } u) Line($"{Count(u.Remove.Count, "file")} that import added: removed.");
+        if (p.Preview.Undo is { Remove.Count: > 0 } u) Line($"{Count(u.Remove.Count, "file")} that {(redo ? "restore" : "import")} added: removed.");
         if (edited.Count > 0)
             Line($"Commands and values edited by hand come too ({string.Join(", ", edited)}). They go into what runs in Ubuntu when you press Run, so import only a file you trust.", Skin.Dim);
 
         var made = p.Preview.Created is { } c ? $", made {c.ToLocalTime().ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture)}" : "";
-        var go = Small(Ui.Btn(_transferBusy ? (undo ? "Restoring…" : "Importing…") : undo ? "Restore" : "Import", () => DoImport(p), "nv"));
+        string verb = redo ? "Redo" : undo ? "Restore" : "Import";
+        var go = Small(Ui.Btn(_transferBusy ? (redo ? "Redoing…" : undo ? "Restoring…" : "Importing…") : verb, () => DoImport(p), "nv"));
+        // Cancel keeps Undo… on offer: the backup it opened is still there.
         var cancel = Small(Ui.Btn("Cancel", () => { Forget(p); _pending = null; Note(null, false); }));
         go.IsEnabled = cancel.IsEnabled = !_transferBusy;
         var body = Ui.V(10,
-            Ui.T(undo ? $"Restore {p.Shown}{made}?" : $"Import {p.Shown}{made}?", 15, Skin.Ink, FontWeight.SemiBold),
+            Ui.T(redo ? $"Redo the import that {p.Shown} undid{made}?" : undo ? $"Restore {p.Shown}{made}?" : $"Import {p.Shown}{made}?", 15, Skin.Ink, FontWeight.SemiBold),
             list,
-            Wide(Ui.T(undo
+            Wide(Ui.T(redo
+                ? "It puts back what the import brought and removes what the restore added: what you did in those labs since is replaced too. What's here now is saved first, in runs/backups/."
+                : undo
                 ? "It puts back what that import replaced and removes what it added: what you did in those labs since is replaced too. What's here now is saved first, in runs/backups/."
                 : "Labs the file doesn't hold stay as they are. What this replaces is saved first, in runs/backups/, and Undo puts it back.", 13, Skin.Dim), 900),
             new WrapPanel { Orientation = Orientation.Horizontal, Children = { go, cancel } });
         if (_transferNote is { } note) body.Children.Add(Wide(Ui.T(note, 13, _transferBad ? Skin.CriticalText : Skin.GoodText), 900));
         return Ui.Tour(Ui.Card(body, 14, Skin.CardHi), "TourStartTransfer");
+    }
+
+    /// <summary>The window was asked to close while an import runs: it closes when the import ends.</summary>
+    public void ClosingAfterImport()
+    {
+        _transferNote = "Tokenpath closes when the import ends.";
+        _transferBad = false;
+        Changed();
     }
 
     static void Forget(PendingImport p)
@@ -282,11 +300,14 @@ public sealed partial class StartView
             Forget(p);
             _app.ProgressImported?.Invoke();
             var labs = r.Labs.Count > 0 ? Count(r.Labs.Count, "lab") + ", " : "";
-            _transferNote = r.Restored
+            _transferNote = r.Files + r.Removed == 0
+                ? "Nothing changed: " + (r.Restored ? "what that backup holds is what's here now." : "every file in it is already here, as it is in the file.")
+                : r.Restored
                 ? $"Restored {Count(r.Files, "file")}" + (r.Removed > 0 ? $" and removed {Count(r.Removed, "file")} the import had added." : ".")
                 : $"Imported {labs}{Count(r.Files, "file")}.";
             _transferBad = false;
-            _undo = r.Backup;
+            // Nothing changed: the backup that undoes the last change is still the one to offer.
+            if (r.Backup != null) _undo = r.Backup;
         }
         catch (ProgressArchive.ArchiveException ex)
         {

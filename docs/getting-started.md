@@ -127,10 +127,17 @@ On the other machine, **Import progress…** shows what the file would change, l
 - Labs the file doesn't hold stay as they are.
 - Commands you edited by hand come with the file and run when you press **Run**, so import only files you trust.
 
-What the import replaces is saved first in `runs/backups/`, with a list of what it adds. If anything fails part-way,
-everything is put back as it was. Afterwards, **Undo…** shows what the backup would put back and remove, and
-**Restore** does it. **Import progress…** with a backup from `runs/backups/` does the same later. Stop running steps
-before importing. Until the import ends, the other pages wait, and so does closing the window.
+What the import replaces is saved first in `runs/backups/`, with a list of what it adds. Files already here, byte for
+byte, are left alone, so importing the same file twice changes nothing.
+
+- **Failures:** if anything fails part-way, everything is put back as it was. If Tokenpath is cut off mid-import (it
+  crashes, or the machine stops), it puts things back the next time it starts, and Start here says so.
+- **Undo:** **Undo…** shows what the backup would put back and remove, and **Restore** does it. After a restore,
+  **Undo…** offers to redo the import.
+- **Backups:** **Import progress…** with a backup does the same later, but only from this machine's `runs/backups/`.
+  Restoring removes files, so a backup sent from anywhere else is refused.
+- **Timing:** stop running steps before importing. Until the import ends, the other pages wait, and so does closing
+  the window.
 
 ## 10. When something goes wrong
 

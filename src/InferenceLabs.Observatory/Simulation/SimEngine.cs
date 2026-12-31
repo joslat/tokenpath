@@ -50,12 +50,12 @@ public sealed record SimSpec
     /// What a chat request adds to <see cref="RequestOverheadSeconds"/>: the chat template and tokenizing the text in the
     /// API server, which a prompt sent as token ids skips. Measured with vLLM 0.19.1 and Qwen3-0.6B on the RTX 3070, the
     /// same cached prompt sent both ways, back to back, twelve pairs at each of five lengths. The median gaps (3.4, 4.2,
-    /// 5.5, 7.5 and 11.7 ms at 206, 776, 1,676, 3,126 and 5,426 tokens) fit 2.9 ms + 1.58 µs per prompt token within 5%.
+    /// 5.5, 7.5 and 11.7 ms at 206, 776, 1,676, 3,126 and 5,426 tokens) fit 2.95 ms + 1.55 µs per prompt token within 4%.
     /// The agents and the other client's traffic are chat; Lab 11's prompts and the long prompt are token ids.
     /// </summary>
-    public double ChatSeconds { get; init; } = 0.0029;
+    public double ChatSeconds { get; init; } = 0.00295;
     /// <inheritdoc cref="ChatSeconds"/>
-    public double ChatSecondsPerPromptToken { get; init; } = 1.58e-6;
+    public double ChatSecondsPerPromptToken { get; init; } = 1.55e-6;
 
     /// <summary>From a request's arrival until the scheduler sees it.</summary>
     public double ApiSeconds(int promptTokens, bool chat) =>

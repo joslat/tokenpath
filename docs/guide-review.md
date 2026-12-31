@@ -1127,3 +1127,46 @@ Checks after the fixes:
 - The content checks pass.
 - Each new test fails when its fix is taken out: put-back, the page lock, the write-time key check and undo's removals.
 - The story was re-recorded on the 3070 with the server's cache at 375 blocks. Its replay shows the five cards in order, ending with "preempted 6 times".
+
+## Round 43: the round 42 fixes
+
+Two fresh reviewers read 776c277, one on import and undo and one on Observe. **No high issue. Eight medium**, all
+fixed. Each fix has a test, and each of those tests fails when its fix is taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R43-1 | medium | Any zip whose manifest said `"kind": "backup"` was taken for one of your own backups. A shared file could look like a restore, skip the edited-commands warning, and delete the files its list named (inside the lab, Calculator and Observe folders only). | A backup is restored only from this machine's `runs/backups/`; from anywhere else the preview and the import refuse it, and nothing changes. The edited-commands line shows for backups too. |
+| R43-2 | medium | A key in a file's name was shown whole in the export's refusal. | The name is shown with the key cut to its first characters (`nvapi-…`). |
+| R43-3 | medium | An import cut off mid-way (the app killed, the machine stopped) went unnoticed. The next import deleted what the first had set aside, and its Undo… restored the half-imported state. | Before moving any file, the import writes a mark naming its backup. At the next start, a stage with a mark is undone from that backup, and Start here says so. A stage without one had moved nothing and is removed. |
+| R43-4 | medium | Importing the same file twice wrote a backup of the file's own contents, so Undo… restored them and changed nothing. The real backup was no longer offered. | Files already here, byte for byte, are left out. A file that changes nothing says "Nothing changed", writes no backup, and keeps the previous Undo…. Backups get smaller too. |
+| R43-5 | medium | After a restore, Undo… opened a card saying "as it was before that import", though restoring that backup redoes the import. | A backup records what it was made before. The card reads "Redo the import…", "as it was after that import", with a **Redo** button. |
+| R43-6 | medium | Cancel on the Undo… card removed the Undo… button, because the button lived in the note line Cancel clears. | The button shows on its own when there's no note. |
+| R43-7 | medium | Turning on Assist didn't reset the narrator, as the Narrate switch does. With Observe's page open, Assist turned on after a run fired that run's start and end cards together, and the end card said "preempted 0 times". | Assist resets the narrators when it turns narration on. |
+| R43-8 | medium | Narration turned on mid-run counted the run's preemptions from that moment (3 of 6 in the reviewer's test). | The hub keeps the counter at each run's start, and narration turned on mid-run counts from it. |
+
+Lows fixed:
+- The export checks each piece of a file before writing it, so a refused export leaves no readable copy of the key.
+- Backups are compressed fast, not small: an import waits for its backup.
+- Dropped lab pages also detach their guide card, Lab 1's readiness card and the keys step.
+- The duplicate-name check uses the same comparison as the rest of the import, so it is case-sensitive on Linux.
+- Putting files back after a failure catches every error, not only I/O errors.
+- Closing the window during an import shows "Tokenpath closes when the import ends."
+- Narration counts preemptions from a new source's first poll, not against the old source's counter. A counter that
+  goes down (a restarted server) counts from zero.
+- The preemption card said a chunked prefill needs one block per chunk; it is a block per 16 tokens, 32 for 512.
+- The chat-path fit was 5.1% off at 206 tokens. 2.95 ms + 1.55 µs per token is within 4% at all five lengths.
+- The simulator numbers in the roadmap were measured again: over 12 runs, 2 to 6 preemptions (4 at the median),
+  queues of 16–19 and 6.8–7.1 s. The roadmap also notes a third difference from the recording: the simulator starts
+  the other client and the agents together.
+- The `preemptions` variable's description says what it counts before any run.
+
+Low left as it is:
+- If the app is killed in the moment after its last file moves and before it deletes its mark, the next start undoes a
+  complete import. Start here says so, and importing the file again brings it back.
+
+Checks after the fixes:
+- Tests: InferenceLabs 270 (4 skipped without WSL), Observatory 273 (3 skipped without a server), InferenceSizer 73.
+- The content checks pass.
+- Taking out each fix fails its test: the backup-place check, skipping identical files, the recovery, the masked name,
+  checking before writing, the redo wording, the Undo… button after Cancel, Assist's reset, the run-start count and
+  both counter re-bases.

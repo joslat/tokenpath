@@ -39,6 +39,9 @@ public sealed class AppState
     }
     public event Action? ImportingChanged;
 
+    /// <summary>What the start-up found of an import cut off (and put back), for Start here to say once.</summary>
+    public (string Text, bool Failed)? ImportRecovery { get; set; }
+
     /// <summary>The steps running now, in every open lab: an import waits until they've stopped.</summary>
     public IEnumerable<(LabContext Lab, StepView Step)> RunningSteps() =>
         OpenLabs.SelectMany(l => l.Steps.Where(s => s.IsRunning).Select(s => (l, s)));

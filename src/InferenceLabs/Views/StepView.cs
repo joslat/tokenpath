@@ -475,6 +475,9 @@ public sealed class StepView : Border
 
     // ---------------------------------------------------------------- keys step
 
+    /// <summary>Its lab page is gone: the app's events no longer reach it.</summary>
+    public void Detach() => _ctx.App.KeysChanged -= RefreshKeys;
+
     void RefreshKeys()
     {
         if (_keysPanel == null) return;

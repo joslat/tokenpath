@@ -844,7 +844,14 @@ public sealed class ObservatoryController : IDisposable
                 _assist = value;
                 _assistText = null;
                 _assistNarrator.Reset();
-                if (value) { _narrateLive = true; _narrateReplay = true; EnsureScriptLocked(); }
+                if (value)
+                {
+                    bool was = _player is not null ? _narrateReplay : _narrateLive;
+                    _narrateLive = true; _narrateReplay = true;
+                    EnsureScriptLocked();
+                    // As the Narrate switch does: what happened while narration was off doesn't fire now.
+                    if (!was) { _narrator?.Reset(Hub); _storyNarrator?.Reset(Hub); }
+                }
             }
             if (value) EnsureNarrationTimer();
         }
