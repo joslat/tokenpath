@@ -1466,3 +1466,36 @@ Checks after the fixes:
 - Taking out each fix fails its test. Checked for:
   - Assist and the hub: the preemption due until shown, the gate from the line's first showing, the give-way after the hold, the 85% cutoff, the stopped request, the unknown-prefill note, the KV figure's moment. Three of the first tests passed with their fix taken out; they were rewritten until they failed.
   - the import: the newest backup only, mask before cut, lab-folder spelling, the size message, the zip sentence, the per-stage catch.
+
+## Round 51: a preemption is one event, shown once with its own reading
+
+Two fresh reviewers. One replayed all 10 recordings (4 bundled, the learner's 6) through the real hub and narrators on
+a virtual clock, at 1×, ¼× and 4×. It also drove 7 Simulated scenarios at 1×, ¼× and 0.1×, and replayed what they
+recorded. The other checked round 50's change to the import's recovery loop. **Assist had one high issue and one
+medium; the import had none, for the fourth round running.** Round 50's preemption timing was the cause of both, so it
+was replaced rather than patched again:
+- Each preemption is now one event.
+- It is due until its line shows, and is told with the numbers of the reading that counted it.
+- Once shown, it never comes back.
+- It expires if it can't show within 1.75 s of hub time.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R51-1 | high | The same preemption came back as if new, whenever the hub clock ran slow or stood still. A narration card that pauses (the preemption cards do, and Assist turns narration on) gave 7 "Preemption" lines in 20 s for one preemption. Simulated kv-pressure at 0.1× showed preemption 1 three times. Story 3 at ¼× showed "The run is over", then the old preemption, then "The run is over" again. The give-way after the hold applied only while the preemption line was up; once the next line showed, the 0.75 s window made the same preemption "now" again. | The redesign above: whether a preemption is shown no longer depends on a time window. Test: one preemption shows exactly once at 1×, ¼×, 0.2×, 0.1× and with the clock paused. Round 50's code fails at 0.2×, 0.1× and paused. |
+| R51-2 | medium | A preemption shown late took the reading current when it showed. At the end of story 3 it said "Nothing waiting by then: it is already running again, KV cache 0% full", with nothing running. | The line uses its preemption's own reading: what waited, what ran, and the cache. With nothing running or waiting there, it says the request has finished since. Test. |
+
+Lows fixed:
+- Assist:
+  - The note when a prefill can't be seen gave reasons ("after a queue, a preemption or a nearly full cache") that were wrong in other cases: a stopped request, the first readings after connecting, no prefix cache. It now gives no reason. Test.
+  - With no prefix cache (Lab 3's `--no-enable-prefix-caching`, or the no-prefix-cache scenario), the query counter stays at 0. The hub then reported 0 prompts pending during a 12,000-token prefill. It now reports none known. Test.
+  - The flag for a request stopped before its first token is read and cleared in one step, so one that lands between the two is never lost.
+- Import:
+  - A recovery that failed with an error outside the four expected kinds left its stage marked, so the next start would apply it again over newer work. Any failure now retires the mark and keeps the stage. Test, through a hook that throws what no input can.
+  - The window's fallback text promises a check at the next start again. That is true there: only a failure to list `runs/` reaches it, and nothing was retired. Its pointer to `runs/backups/` is gone, because it didn't apply in that case.
+  - The test for a mark naming an impossible path is renamed for what it checks: the failure branch, not the per-stage catch. A new test covers a stage that can't be moved aside because a file in it is held open: it stays where it is, the message names it there, and nothing is applied at the next start. The per-stage catch is still not tested; no input that reaches it has been found.
+
+Checks after the fixes:
+- Tests: InferenceLabs 308 (4 skipped without WSL), Observatory 305 (3 skipped without a server), InferenceSizer 73.
+- The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
+- Every earlier Assist test passes unchanged on the new design.
+- Round 50's Assist fails the new preemption tests (0.2×, 0.1×, paused, late numbers) and the note test. Taking out the no-prefix-cache rule, or the clearing of a shown preemption, fails a test. Narrowing the recovery's catch again fails its test.

@@ -565,6 +565,8 @@ public static class ProgressArchive
 
     /// <summary>Tests only: runs once start-up recovery has listed the stages, as another start could take one then.</summary>
     internal static Action? AfterRecoverListed;
+    /// <summary>Tests only: runs as a stage's recovery opens its backup, to throw what no input here can.</summary>
+    internal static Action? BeforeRecoverApply;
 
     /// <summary>Tests only: runs after each file is moved aside, as another program could open it then.</summary>
     internal static Action<string>? AfterMoveAside;
@@ -825,6 +827,7 @@ public static class ProgressArchive
                     {
                         if (path == null) throw new ArchiveException("its mark can't be read");
                         if (!File.Exists(path)) throw new ArchiveException("its backup is missing");
+                        BeforeRecoverApply?.Invoke();
                         Imported done;
                         using (var zip = Open(path))
                         {
@@ -841,7 +844,8 @@ public static class ProgressArchive
                         held.Dispose();
                         ClearRecovered(stage, mark);
                     }
-                    catch (Exception ex) when (ex is ArchiveException or IOException or UnauthorizedAccessException or InvalidDataException)
+                    // Any failure retires the mark and keeps the stage: tried once, never applied by itself later.
+                    catch (Exception ex)
                     {
                         failed = true;
                         try { File.Move(mark, Path.Combine(stage, StoppedMark)); } catch { }

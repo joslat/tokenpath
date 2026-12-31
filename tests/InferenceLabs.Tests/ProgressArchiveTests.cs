@@ -1138,7 +1138,7 @@ public class ProgressArchiveTests
     }
 
     [Fact]
-    public void Whatever_a_stage_throws_the_recovery_says_so_and_goes_on()
+    public void A_mark_naming_an_impossible_backup_path_fails_its_recovery_cleanly()
     {
         var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
         using var b = new TempRuns();
@@ -1149,6 +1149,54 @@ public class ProgressArchiveTests
             var said = ProgressArchive.Recover(b.Dir)!.Value;
             Assert.True(said.Failed);
             Assert.Contains("runs/backups/", said.Text);
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_stage_that_can_t_be_set_aside_after_its_recovery_failed_is_named_where_it_is_and_never_applied()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Linux moves a folder with a file open in it");
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            var (_, backup) = CutOff(b.Dir, zip, ".import-cut00016");
+            File.Delete(backup);                                                     // the recovery fails
+            var stage = Path.Combine(b.Dir, ".import-cut00016");
+            (string Text, bool Failed) said;
+            using (new FileStream(Path.Combine(stage, "old", "lab1", "notebook.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                said = ProgressArchive.Recover(b.Dir)!.Value;                        // and so does setting it aside
+            Assert.True(said.Failed);
+            Assert.Contains("What the import had moved aside is in runs/.import-cut00016/old.", said.Text);
+            Assert.False(File.Exists(Path.Combine(stage, "import.json")));            // retired before the move
+            Lab(b.Dir, "lab1", "my work since");
+            ProgressArchive.Recover(b.Dir);                                           // sets it aside now, applies nothing
+            Assert.Equal("my work since", Notebook.Load("lab1").Predictions["ttft"]);
+            Assert.False(Directory.Exists(stage));
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_recovery_that_fails_in_any_way_is_retired_and_never_applied_again()
+    {
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            CutOff(b.Dir, zip, ".import-cut00015");
+            ProgressArchive.BeforeRecoverApply = () => throw new InvalidOperationException("something no input here throws");
+            (string Text, bool Failed) said;
+            try { said = ProgressArchive.Recover(b.Dir)!.Value; }
+            finally { ProgressArchive.BeforeRecoverApply = null; }
+            Assert.True(said.Failed);
+            Assert.Contains("something no input here throws", said.Text);
+            Assert.Empty(Directory.GetDirectories(b.Dir, ".import-*"));
+            Assert.Single(Directory.GetDirectories(Path.Combine(b.Dir, "backups"), "stopped-import-*"));
+            Lab(b.Dir, "lab1", "my work since");
+            Assert.Null(ProgressArchive.Recover(b.Dir));
+            Assert.Equal("my work since", Notebook.Load("lab1").Predictions["ttft"]);
         }
         finally { File.Delete(zip); }
     }

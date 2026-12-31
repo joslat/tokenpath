@@ -228,6 +228,12 @@ public class AssistTests
         Assert.Null(hub.PrefillPendingTokens);
         Read(8.85, 0, 0, 230000, 242000, pre: 1);
         Assert.Equal(0, hub.PrefillPendingTokens);
+        // No prefix cache: nothing is queried, so a 12,000-token prefill can't be counted, not even as 0.
+        var off = new ObservatoryHub();
+        off.OnMetrics(new MetricsSnapshot { At = 0, Running = 0, Waiting = 0, PromptTokens = 5000, PrefixQueries = 0, PrefixHits = 0, KvUsage = 0 });
+        Assert.Null(off.PrefillPendingTokens);
+        off.OnMetrics(new MetricsSnapshot { At = 0.5, Running = 1, Waiting = 0, PromptTokens = 5000, PrefixQueries = 0, PrefixHits = 0, KvUsage = 0.3 });
+        Assert.Null(off.PrefillPendingTokens);
     }
 
     [Fact]
@@ -246,7 +252,7 @@ public class AssistTests
     [Fact]
     public void With_the_server_s_prefill_count_unknown_the_decode_line_says_a_prompt_may_share_its_steps()
     {
-        const string note = "The server's counters can't show a prompt in prefill just now";
+        const string note = "The server's counters can't show a prompt in prefill just now, so one may share these steps.";
         Assert.Contains(note, new AssistNarrator().Describe(V(("running", 4), ("tokps", 900), ("itl_ms", 6)), 1, 0));
         Assert.Contains(note, new AssistNarrator().Describe(V(("running", 1), ("tokps", 120), ("itl_ms", 7.6)), 1, 0));
         Assert.DoesNotContain(note, new AssistNarrator().Describe(V(("running", 4), ("tokps", 900), ("itl_ms", 6), ("prefill_pending", 0)), 1, 0));
@@ -275,6 +281,48 @@ public class AssistTests
         var b = After();
         Assert.StartsWith("12 requests waiting", b.Describe(V(Q(1, 12)), 4.8, 4.8));
         Assert.StartsWith("Preemption", b.Describe(V(Q(2, 12)), 4.9, 4.9));
+    }
+
+    [Theory]
+    [InlineData(1.0)]      // 1×
+    [InlineData(0.25)]     // Assist's slow time: the hub moves a quarter as fast as the wall
+    [InlineData(0.2)]      // the hold and the line after it both inside a preemption's first 0.75 hub s
+    [InlineData(0.1)]
+    [InlineData(0.0)]      // the clock paused, as a narration card that pauses does
+    public void One_preemption_shows_once_at_any_speed(double hubPerWall)
+    {
+        var a = new AssistNarrator();
+        int shown = 0;
+        string? last = null;
+        for (int i = 0; i <= 200; i++)     // 20 wall seconds, ticks every 0.1 s
+        {
+            double wall = i / 10.0, hub = 1 + wall * hubPerWall;
+            // One preemption, counted at the reading after the first tick; the queue stays.
+            string line = a.Describe(V(("preemptions", i == 0 ? 0 : 1), ("running", 6), ("waiting", 9), ("kv", 97)), hub, wall);
+            if (line.StartsWith("Preemption", StringComparison.Ordinal) && last?.StartsWith("Preemption", StringComparison.Ordinal) != true) shown++;
+            last = line;
+        }
+        Assert.Equal(1, shown);
+        Assert.StartsWith("9 requests waiting", last);
+    }
+
+    [Fact]
+    public void A_preemption_shown_late_tells_its_own_reading_s_numbers()
+    {
+        (string, double)[] Q(double pre, double running, double waiting, double kv) => [("preemptions", pre), ("running", running), ("waiting", waiting), ("kv", kv)];
+        var a = new AssistNarrator();
+        a.Describe(V(Q(0, 6, 6, 97)), 1.0, 1.0);
+        Assert.StartsWith("Preemption", a.Describe(V(Q(1, 6, 6, 97)), 1.1, 1.1));
+        Assert.StartsWith("6 requests waiting", a.Describe(V(Q(1, 6, 6, 97)), 3.7, 3.7));      // the line after
+        // Counted at a reading with 5 running and none waiting; shown a second later, when the run has ended.
+        a.Describe(V(Q(2, 5, 0, 60)), 3.8, 3.8);
+        string late = a.Describe(V(Q(2, 0, 0, 0)), 4.75, 4.75);
+        Assert.StartsWith("Preemption", late);
+        Assert.Contains("Nothing waiting by then: it is already running again, KV cache 60% full at that reading", late);
+        // Counted at a reading with nothing running or waiting: the request finished since.
+        var b = new AssistNarrator();
+        b.Describe(V(Q(0, 2, 0, 20)), 1.0, 1.0);
+        Assert.Contains("Nothing running or waiting by then: it has finished since", b.Describe(V(Q(1, 0, 0, 0)), 1.5, 1.5));
     }
 
     [Fact]

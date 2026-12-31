@@ -244,7 +244,7 @@ public sealed class ObservatoryHub
     // (a waiting request queried again at each try, a preempted one re-admitted) added before it. NaN: no such reading.
     double _pendingBase = double.NaN;
     bool _pendingTrusted;
-    volatile bool _endedInPrefill;
+    int _endedInPrefill;
 
     public string GpuStatus
     {
@@ -665,7 +665,8 @@ public sealed class ObservatoryHub
     /// known to have none pending (nothing running or waiting, or queries equal to credits since that reading), and
     /// only while none of those can have happened: no request waiting, no preemption, the cache under 85% full at each
     /// reading, and none of the agents' requests ended before its first token. Otherwise it is unknown until the next
-    /// such reading. A request another client stops mid-prefill isn't seen: the count then holds it until idle.
+    /// such reading. A request another client stops mid-prefill isn't seen: the count then holds it until idle. With
+    /// no prefix cache nothing is queried, so the count is never known.
     /// </summary>
     void UpdatePrefillPending(MetricsSnapshot? prev, MetricsSnapshot now)
     {
@@ -677,16 +678,19 @@ public sealed class ObservatoryHub
         }
         // A server restarted: its counters start over.
         if (prev is { PrefixQueries: double q0, PromptTokens: double p0 } && (q < q0 || p < p0)) { _pendingBase = double.NaN; _pendingTrusted = false; }
+        // Read and cleared at once: a request that ends meanwhile counts for the next reading.
+        bool endedInPrefill = Interlocked.Exchange(ref _endedInPrefill, 0) == 1;
+        // No prefix cache (vLLM's --no-enable-prefix-caching): nothing is queried, so nothing can be counted.
+        if (q == 0 && p > 0) { _prefillPending = _pendingBase = double.NaN; _pendingTrusted = false; return; }
         double d = q - p;
-        if (running == 0 && waiting == 0) { _pendingBase = d; _pendingTrusted = true; _prefillPending = 0; _endedInPrefill = false; return; }
+        if (running == 0 && waiting == 0) { _pendingBase = d; _pendingTrusted = true; _prefillPending = 0; return; }
         // Back to the base: nothing pending, and no retry since (a retry's query is never credited).
-        if (d == (double.IsNaN(_pendingBase) ? 0 : _pendingBase)) { _pendingBase = d; _pendingTrusted = true; _prefillPending = 0; _endedInPrefill = false; return; }
+        if (d == (double.IsNaN(_pendingBase) ? 0 : _pendingBase)) { _pendingBase = d; _pendingTrusted = true; _prefillPending = 0; return; }
         // A try fails when the free blocks can't hold the chunk it computes: with the 3070's cache of about 20,000
         // tokens and 2,048-token chunks, above about 90% full. 85% leaves room for a bigger chunk or a smaller cache.
         // One of the agents' requests stopped or failed before its first token: its query is never credited.
-        bool clean = prev is { Waiting: 0, KvUsage: < 0.85 } && waiting == 0 && now.KvUsage is < 0.85 && !_endedInPrefill
+        bool clean = prev is { Waiting: 0, KvUsage: < 0.85 } && waiting == 0 && now.KvUsage is < 0.85 && !endedInPrefill
                      && !(now.Preemptions is double pre && prev.Preemptions is double pre0 && pre > pre0);
-        _endedInPrefill = false;
         if (_pendingTrusted && clean && d > _pendingBase) { _prefillPending = d - _pendingBase; return; }
         _pendingTrusted = false;
         _prefillPending = double.NaN;
@@ -907,7 +911,7 @@ public sealed class ObservatoryHub
                 // What the call measured before it ended still counts: its spans are kept, marked as cut.
                 double first = l.FirstTokenAt ?? now;
                 // Ended before its first token: its prompt may have been queried and never credited.
-                if (l.FirstTokenAt is null) _endedInPrefill = true;
+                if (l.FirstTokenAt is null) Interlocked.Exchange(ref _endedInPrefill, 1);
                 l.Spans.Add(new AgentSpan(agent, step, SpanKind.QueuePrefill, l.CallStartedAt, first, 0, l.EstimatedPromptTokens) { Cut = true });
                 if (l.FirstTokenAt is double f)
                     l.Spans.Add(new AgentSpan(agent, step, SpanKind.Decode, f, l.LastTokenAt ?? now, l.CallTokens) { Cut = true });
