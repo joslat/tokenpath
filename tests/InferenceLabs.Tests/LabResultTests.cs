@@ -184,13 +184,19 @@ public class LabResultTests
         var r3 = LabResult.Parse(view3.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text?.Contains("\"lab\": \"lab5\"") == true).Text!);
         Assert.Equal((300.0, 4.0), (r3.Settings["ttftTargetMs"], r3.Results["kneeUsers"]));
 
-        // Observe's Start vLLM runs step 11 again later, with a slightly different KV cache: the result keeps the sweep's server.
+        // Observe's Start vLLM runs step 11 again later, with another KV cache: the result, the KV tile and the KV
+        // prediction row all keep the start that answered the sweep, and the header says so.
         Add("vllm", RunDir(tmp.Dir, "lab5", "vllm-observe", kv: 30_000), 9);
         var view4 = new ReportView(ctx);
         w.Content = view4;
         Dispatcher.UIThread.RunJobs();
         var r4 = LabResult.Parse(view4.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text?.Contains("\"lab\": \"lab5\"") == true).Text!);
         Assert.Equal(24_928, r4.Results["kvTokens"]);
+        var all = Texts(view4);
+        Assert.Contains("24,928", all);
+        Assert.DoesNotContain("30,000", all);
+        Assert.Contains("the start that answered them, even if it was started again since", all);
+        Assert.Null(ctx.Pinned);
         w.Close();
     }
 
@@ -214,6 +220,7 @@ public class LabResultTests
         Assert.Equal(5, r.Results["prefixesFit"]);                                         // 20,000 ÷ 4,000, not 19,000's
         Assert.Contains("competing for room for about 5.0,", Texts(view));                  // the summary above the JSON agrees
         Assert.DoesNotContain("about 4.8", Texts(view));
+        Assert.DoesNotContain("4.75", Texts(view));                                          // nor the fit prediction row
         Assert.Null(ctx.Pinned);                                                           // nothing stays pinned after the build
         w.Close();
     }

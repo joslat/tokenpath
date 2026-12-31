@@ -47,12 +47,18 @@ def is_num(v) -> bool:
 
 
 def huge_numbers(o, where: str = "") -> list[str]:
-    """Every number anywhere in a result that no double can hold (JSON allows a 400-digit integer)."""
-    if isinstance(o, dict):
-        return [w for k, v in o.items() for w in huge_numbers(v, f"{where}.{k}" if where else f"'{k}'")]
-    if isinstance(o, list):
-        return [w for i, v in enumerate(o) for w in huge_numbers(v, f"{where}[{i}]")]
-    return [where] if isinstance(o, (int, float)) and not isinstance(o, bool) and not is_num(o) else []
+    """Every number anywhere in a result that no double can hold (JSON allows a 400-digit integer, NaN and Infinity).
+    Walked with a stack, so a deeply nested file can't overflow Python's recursion limit."""
+    out, todo = [], [(o, where)]
+    while todo:
+        v, w = todo.pop()
+        if isinstance(v, dict):
+            todo.extend((x, f"{w}.{k}" if w else f"'{k}'") for k, x in reversed(list(v.items())))
+        elif isinstance(v, list):
+            todo.extend((x, f"{w}[{i}]") for i, x in reversed(list(enumerate(v))))
+        elif isinstance(v, (int, float)) and not isinstance(v, bool) and not is_num(v):
+            out.append(w)
+    return out
 
 
 def problems(name: str, r: dict) -> list[str]:
@@ -260,7 +266,7 @@ def main() -> int:
     for f in sorted(RESULTS.glob("*.json")):
         try:
             r = json.loads(f.read_text(encoding="utf-8"))
-        except (ValueError, RecursionError) as e:                  # JSONDecodeError, or an integer of more than 4,300 digits
+        except (ValueError, RecursionError) as e:                  # JSONDecodeError, an integer of more than 4,300 digits, or nesting too deep
             errors.append(f"{f.name}: not valid JSON ({e})")
             continue
         if not isinstance(r, dict):
@@ -286,7 +292,7 @@ def main() -> int:
             name = f"{lab}/{f.name}"
             try:
                 r = json.loads(f.read_text(encoding="utf-8"))
-            except (ValueError, RecursionError) as e:                  # JSONDecodeError, or an integer of more than 4,300 digits
+            except (ValueError, RecursionError) as e:                  # JSONDecodeError, an integer of more than 4,300 digits, or nesting too deep
                 errors.append(f"{name}: not valid JSON ({e})")
                 continue
             if not isinstance(r, dict):

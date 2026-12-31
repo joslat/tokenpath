@@ -29,9 +29,9 @@ public sealed partial class ReportView : ScrollViewer
     /// <summary>Numbers the report's sections in order: "3 · Title".</summary>
     string H(string title) => $"{++_sec} · {title}";
 
-    /// <summary>In a lab that shares a result: its servers are read at the start that answered the measurements.</summary>
-    string ServerNote => _ctx.Lab.Report.Any(b => b.Type == "share")
-        ? " (a server the measurements used: the start that answered them, even if it was started again since)" : "";
+    /// <summary>While a server is pinned (a lab that shares a result): it's read at the start that answered the measurements.</summary>
+    string ServerNote => _ctx.Pinned is { Count: > 0 }
+        ? " (for a server the measurements ran against: the start that answered them, even if it was started again since)" : "";
     static string MdH(string numbered) => numbered.Replace(" · ", ". ");
 
     public ReportView(LabContext ctx)
@@ -76,6 +76,13 @@ public sealed partial class ReportView : ScrollViewer
     }
 
     void RefreshCore()
+    {
+        PinAnsweringStarts();
+        try { BuildReport(); }
+        finally { Unpin(); }
+    }
+
+    void BuildReport()
     {
         // Keep the lead in place: detaching it would take the focus from an answer you're typing.
         for (int i = _root.Children.Count - 1; i >= 0; i--)

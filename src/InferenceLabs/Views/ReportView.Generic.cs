@@ -14,34 +14,38 @@ public sealed partial class ReportView
 {
     readonly Dictionary<string, (double? n, string? s)> _vals = new();
 
-    /// <summary>Set while the sections are built: steps a shared result reads that different starts of one server
+    /// <summary>Set while the report is built: steps a shared result reads that different starts of one server
     /// answered, as the reason it isn't offered.</summary>
     string? _split;
 
+    /// <summary>Set while the report is built: for each pinned server, the measured steps its pinned start answered.</summary>
+    readonly Dictionary<string, List<string>> _answered = new();
+
     /// <summary>
-    /// Builds every declared section; returns the filled "say it" paragraph. When the lab shares a result, each server
-    /// it maps is read at the start that answered its measurements for the whole build, so the tiles, the sentences and
-    /// the shared JSON quote the same KV cache even after a later start (each start sizes it from the memory free then).
+    /// Pins, for the whole report build (RefreshCore), each server a lab's share block maps to the start that answered
+    /// its measurements, so every section, the predictions and the shared JSON quote the same KV cache even after a
+    /// later start (each start sizes it from the memory free then). Returns false when nothing is pinned.
     /// </summary>
-    string GenericSections()
+    bool PinAnsweringStarts()
     {
-        var share = _ctx.Lab.Report.FirstOrDefault(b => b.Type == "share")?.Share;
-        _vals.Clear();
         _split = null;
+        _answered.Clear();
+        var share = _ctx.Lab.Report.FirstOrDefault(b => b.Type == "share")?.Share;
         _ctx.Pinned = share is null ? null : AnsweringStarts(share, out _split);
-        try
-        {
-            return BuildSections();
-        }
-        finally
-        {
-            _ctx.Pinned = null;
-            _vals.Clear();
-        }
+        return _ctx.Pinned is { Count: > 0 };
     }
 
-    string BuildSections()
+    void Unpin()
     {
+        _ctx.Pinned = null;
+        _answered.Clear();
+        _vals.Clear();
+    }
+
+    /// <summary>Builds every declared section; returns the filled "say it" paragraph.</summary>
+    string GenericSections()
+    {
+        _vals.Clear();
         foreach (var b in _ctx.Lab.Report)
         {
             var title = H(Fill(b.Title));
@@ -78,7 +82,7 @@ public sealed partial class ReportView
         var reading = InferenceSizer.Core.GpuReading.Parse(_ctx.App.Ready.Gpu);
         var card = reading is null ? null : _ctx.App.Gpus.Match(reading);
         var steps = sh.Results.SelectMany(f => StepsOf(f.Value)).Distinct().ToList();
-        // Built inside GenericSections, with each server pinned to the start that answered (AnsweringStarts).
+        // Built inside RefreshCore, with each server pinned to the start that answered (PinAnsweringStarts).
         var runs = steps.Select(_ctx.RunOf).OfType<RunRecord>().ToList();
         string modelStep = sh.Server ?? steps.FirstOrDefault() ?? "";
         string model = _ctx.ParamAtRun(sh.Model, modelStep).Trim();
@@ -122,7 +126,7 @@ public sealed partial class ReportView
                 .Select(kv => (Step: kv.Key, By: _ctx.Notebook.Latest(kv.Key) is { } run ? AnsweredBy(sh, run) : null))
                 .Where(x => x.By?.StepId == server).ToList();
             var starts = answered.Select(x => x.By!).Distinct().ToList();
-            if (starts.Count == 1) pins[server] = starts[0];
+            if (starts.Count == 1) { pins[server] = starts[0]; _answered[server] = answered.Select(x => x.Step).ToList(); }
             else if (starts.Count > 1)
                 split ??= $"{StepList(answered.Select(x => x.Step).ToList())} ran against different starts of {Titled(server)}, each with its own model, settings and KV cache (sized from the memory free at that start): run them again after one start";
         }
@@ -178,7 +182,7 @@ public sealed partial class ReportView
             if (step is not { Length: > 0 } s || _ctx.RunOf(s)?.Params is null) return "the current value";
             // A pinned server: the start that answered these steps, which may not be its latest.
             if (_ctx.Pinned?.ContainsKey(s) == true)
-                return $"as step {_ctx.StepNumber(s)} ran for {Numbers(sh.Served.Where(kv => kv.Value == s).Select(kv => kv.Key).OrderBy(_ctx.StepNumber).ToList())}";
+                return $"as step {_ctx.StepNumber(s)} ran for {Numbers(_answered.GetValueOrDefault(s) ?? [])}";
             return $"as step {_ctx.StepNumber(s)} ran";
         }
         var expected = new List<(string Param, string Label, string Value, string From)> { (sh.Model, "the model", model, From(sh.Server ?? steps.FirstOrDefault())) };

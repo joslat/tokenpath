@@ -885,7 +885,7 @@ the first step's reason and then the others by number ("step 5 … ; step 6 diff
 NaN and infinity "not a finite number".
 
 Left as low: the lows of rounds 30 to 33. (Round 34 left the report's tiles and sentences on the latest server start;
-round 35 fixed that.)
+round 35 fixed those, and round 36 the predictions table.)
 
 Checks after the fixes: the content checks pass, the community table check passes, and the tests pass: InferenceLabs
 227 (3 skipped without WSL); Observe's code didn't change.
@@ -896,7 +896,7 @@ One fresh reviewer checked round 34's fixes. No high; one medium (borderline), f
 
 | # | Severity | Found | Fixed |
 |---|---|---|---|
-| R35-1 | medium | Lab 3's summary above the shared JSON and its "say it" paragraph were filled after the pin was released, so after a later start of step 2 they quoted that start's "about 5.3 prefixes fit" beside the JSON's 5.0. | The answering starts are pinned for the whole report build, so the tiles, the sentences and the JSON all read the same start; the report's header says so. Every server a share block maps is pinned to the start that answered its steps, not only the one that names the model. Tested for Lab 3's summary and for Lab 5 after a later start of its vLLM step (as Observe's Start vLLM makes). |
+| R35-1 | medium | Lab 3's summary above the shared JSON and its "say it" paragraph were filled after the pin was released, so after a later start of step 2 they quoted that start's "about 5.3 prefixes fit" beside the JSON's 5.0. | The answering starts are pinned while the lab's sections are built, so the tiles, the sentences and the JSON read the same start (the predictions table, built after them, still didn't: round 36). Every server a share block maps is pinned to the start that answered its steps, not only the one that names the model. Tested for Lab 3's summary; the Lab 5 assertion added then checked only the JSON, which round 34 already covered. |
 
 Lows fixed as well: "(as step 2 ran for steps 3 and 4)" names the steps a pinned server's value comes from; the
 different-starts message no longer blames free memory alone (each start has its own model, settings and KV cache);
@@ -908,3 +908,21 @@ Left as low: the lows of rounds 30 to 33.
 
 Checks after the fixes: the content checks pass, and the tests pass: InferenceLabs 227 (3 skipped without WSL);
 Observe's code didn't change.
+
+## Round 36: the round 35 fixes
+
+One fresh reviewer checked round 35's fixes. No high; one medium (borderline), fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R36-1 | medium | The predictions table is built after the lab's sections, once the pin was released, so after a later server start it showed that start's KV cache: Lab 5's "KV cache (tokens)" row said 30,000 beside the tile's and the JSON's 24,928, and Lab 3's fit row 4.75 beside 5.0, under a header saying the report reads the answering start. | The pin now covers the whole report build, the predictions table included. Tested: after a later vLLM start, Lab 5's report shows 24,928 and nowhere 30,000, and Lab 3's shows neither 4.8 nor 4.75; with the pin turned off, four result tests fail. |
+
+Lows fixed as well: the header's note is shown only while a server is pinned, and reads "for a server the measurements
+ran against: the start that answered them, even if it was started again since"; "(as step 2 ran for …)" names only
+the steps that start answered; the table script walks a result without recursion, so a deeply nested file is reported
+instead of crashing; round 35's entry no longer overstates what it fixed and tested.
+
+Left as low: the lows of rounds 30 to 33.
+
+Checks after the fixes: the content checks pass, the community table check passes, and the tests pass: InferenceLabs
+227 (3 skipped without WSL); Observe's code didn't change.
