@@ -186,16 +186,23 @@ public class LabResultTests
         w.Close();
     }
 
-    /// <summary>The model and the KV cache come from the server's latest run: a restart after the measurement could
-    /// have served another model, so the measurement must be run again.</summary>
+    /// <summary>The model and the KV cache come from the server's latest run. A restart with the same settings (as
+    /// Observe's Start vLLM does) changes neither; one with other settings asks for the measurements again.</summary>
     [AvaloniaFact]
-    public void A_server_started_again_after_the_measurement_asks_for_the_measurement_again()
+    public void A_server_started_again_with_other_settings_asks_for_the_measurement_again()
     {
         using var tmp = new TempRuns();
         var ctx = Lab3Measured(tmp);
-        ctx.Notebook.Runs.Add(new RunRecord { StepId = "serve-cache", StartedUtc = DateTime.UtcNow, RunDir = RunDir(tmp.Dir, "lab3", "serve-cache2", kv: 30_000), Params = ctx.ParamSnapshot() });
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "serve-cache", StartedUtc = DateTime.UtcNow, RunDir = RunDir(tmp.Dir, "lab3", "serve-cache2", kv: 20_000), Params = ctx.ParamSnapshot() });
         var (view, w) = Show(ctx);
-        Assert.Contains("Not yet: step 2 (Start vLLM (prefix caching on, the default)) was started again after steps 3 and 4 ran, so its model and KV cache may not be the ones measured: run them again.", Texts(view));
+        Assert.Contains(view.GetVisualDescendants().OfType<SelectableTextBlock>(), t => t.Text?.Contains("\"lab\": \"lab3\"") == true);
+
+        ctx.Notebook.Params["max_len"] = "4096";
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "serve-cache", StartedUtc = DateTime.UtcNow.AddSeconds(1), RunDir = RunDir(tmp.Dir, "lab3", "serve-cache3", kv: 19_000), Params = ctx.ParamSnapshot() });
+        var view2 = new ReportView(ctx);
+        w.Content = view2;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains("Not yet: step 2 (Start vLLM (prefix caching on, the default)) was started again with other settings after steps 3 and 4 ran, so its model and KV cache may not be the ones measured: run steps 3 and 4 again.", Texts(view2));
         w.Close();
     }
 
@@ -213,7 +220,7 @@ public class LabResultTests
         Again("shared-cache", RunDir(tmp.Dir, "lab3", "shared-cache-b", ttft: 70, tokS: 800, hits: "prefix cache: 140,000 of 168,000 prompt tokens (83.3%)"), 2);
         Again("many", RunDir(tmp.Dir, "lab3", "many-b", ttft: 250, tokS: 550, hits: "prefix cache: 40,000 of 192,000 prompt tokens (20.8%)"), 3);
         var (view, w) = Show(ctx);
-        Assert.Contains("Not yet: steps 5 and 6 ran with the model Qwen/Qwen3-0.6B, not Qwen/Qwen3-1.7B (or another setting that differs): run them again.", Texts(view));
+        Assert.Contains("Not yet: steps 5 and 6 ran with the model Qwen/Qwen3-0.6B, not Qwen/Qwen3-1.7B (as step 2 ran); the others differ in it or another setting: run them again with the same values.", Texts(view));
 
         // A shared setting changed for one step only (step 6 run again with 8 users): that step is named.
         ctx.Notebook.Params["model"] = "Qwen/Qwen3-0.6B";
@@ -224,7 +231,7 @@ public class LabResultTests
         var view2 = new ReportView(ctx);
         w.Content = view2;
         Dispatcher.UIThread.RunJobs();
-        Assert.Contains("Not yet: step 6 (The same agents, no cache) ran with \"Users at once\" 8, not 4: run it again.", Texts(view2));
+        Assert.Contains("Not yet: step 6 (The same agents, no cache) ran with \"Users at once\" 8, not 4 (as step 3 ran): run it again with the same values.", Texts(view2));
         w.Close();
     }
 

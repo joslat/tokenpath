@@ -851,3 +851,23 @@ Left as low: the lows of rounds 30 and 31.
 Checks after the fixes: the content checks pass, the generators reproduce every lab, chipcheck and guidecheck are
 clean, and the tests pass: InferenceLabs 226 (3 skipped without WSL), Observatory 263 (2 skipped without python or a
 live server).
+
+## Round 33: the round 32 fixes
+
+One fresh reviewer checked round 32's fixes. No high; one medium, fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R33-1 | medium | Pressing Observe's **Start vLLM** after Lab 5 runs Lab 5's own vLLM step, which blocked the shared result ("was started again after step 15 ran … run it again"), and "it" read as the server, so restarting it again didn't help. | A restart with the same values for every parameter the server's command uses is accepted (the model and KV cache are the same); one with other settings names the steps to run: "run steps 3 and 4 again". Tested both ways. |
+
+Lows fixed as well: the mixed-runs message says where each expected value comes from ("not 4 (as step 3 ran)"), so
+following it doesn't loop; it reads a step's edited command, not the lab's original; a hosted run's recorded model
+comes from the parameters it started with; the community table rejects an out-of-range number anywhere in a result
+file (round 32 covered only the lab fields); the packager's note says untracked files outside src/ stay out of the zip.
+
+Left as low: Lab 3's fit prediction on the Run tab refreshes when step 2 runs, not when step 3 runs again (the report
+is right); the vLLM version is read from the check step's latest run, not tied to the server's; and the lows of rounds
+30 and 31.
+
+Checks after the fixes: the content checks pass, the community table check passes, and the tests pass: InferenceLabs
+226 (3 skipped without WSL); Observe's code didn't change.

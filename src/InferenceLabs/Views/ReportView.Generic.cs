@@ -109,12 +109,25 @@ public sealed partial class ReportView
             int n = _ctx.StepNumber(step), v = _ctx.StepNumber(server);
             if (by is null) return $"step {n} ran with no server of this lab ready before it: start {Titled(server)}, then run step {n} again";
             if (by.StepId != server) return $"step {n} ran against {Titled(by.StepId)}, not {Titled(server)}: start step {v}, then run step {n} again";
-            // The model and the server's KV cache are read from the share block's server's latest run: it must be the
-            // one that answered, or a restart with another model would pair its numbers with these.
-            if (server == sh.Server && _ctx.Notebook.Latest(server) is { } last && last.StartedUtc > run.StartedUtc) again.Add(step);
+            // The model and the server's KV cache are read from the share block's server's latest run. A restart since
+            // (Observe's Start vLLM runs this same step) with the same settings changes neither; one with other
+            // settings would pair its numbers with these.
+            if (server == sh.Server && _ctx.Notebook.Latest(server) is { } last && last.StartedUtc > run.StartedUtc && !SameSettings(server, by, last))
+                again.Add(step);
         }
         return again.Count == 0 ? null
-            : $"{Titled(sh.Server!)} was started again after {StepList(again)} ran, so its model and KV cache may not be the ones measured: run {(again.Count > 1 ? "them" : "it")} again";
+            : $"{Titled(sh.Server!)} was started again with other settings after {StepList(again)} ran, so its model and KV cache may not be the ones measured: run {StepList(again)} again";
+    }
+
+    /// <summary>Two runs of a step with the same values for every parameter its command uses (runs recorded before
+    /// parameters were kept count as the same: there's nothing to tell them apart).</summary>
+    bool SameSettings(string stepId, RunRecord a, RunRecord b)
+    {
+        if (a.Params is not { } pa || b.Params is not { } pb) return true;
+        string cmd = _ctx.Lab.Step(stepId) is { } sd ? _ctx.CommandFor(sd) : "";
+        foreach (var name in Regex.Matches(cmd, @"\{\{(\w+)(?:\.\w+)?\}\}").Select(m => m.Groups[1].Value).Distinct())
+            if (pa.TryGetValue(name, out var x) && pb.TryGetValue(name, out var y) && x.Trim() != y.Trim()) return false;
+        return true;
     }
 
     /// <summary>
@@ -124,26 +137,28 @@ public sealed partial class ReportView
     /// </summary>
     string? MixedRuns(ReportShare sh, string model, IEnumerable<string> steps)
     {
-        var expected = new List<(string Param, string Label, string Value)> { (sh.Model, "the model", model) };
+        // Each expected value with where it comes from, so the message can say which run sets the standard.
+        string From(string? step) => step is { Length: > 0 } s && _ctx.Notebook.Latest(s)?.Params is not null ? $"as step {_ctx.StepNumber(s)} ran" : "the current value";
+        var expected = new List<(string Param, string Label, string Value, string From)> { (sh.Model, "the model", model, From(sh.Server ?? steps.FirstOrDefault())) };
         foreach (var f in sh.Settings)
             if (_ctx.Lab.Values.TryGetValue(f.Value, out var d) && d.Param is { Length: > 0 } p && d.Op is not { Length: > 0 })
-                expected.Add((p, $"\"{f.Label}\"", _ctx.ParamAtRun(p, d.Step).Trim()));
+                expected.Add((p, $"\"{f.Label}\"", _ctx.ParamAtRun(p, d.Step).Trim(), From(d.Step)));
         var stale = new List<string>();
         string? why = null;
         foreach (var step in steps.Concat(sh.Served.Values).Distinct().OrderBy(_ctx.StepNumber))
         {
             if (_ctx.Notebook.Latest(step)?.Params is not { } ps) continue;
-            string cmd = _ctx.Lab.Step(step)?.Command ?? "";
-            foreach (var (p, label, value) in expected)
+            string cmd = _ctx.Lab.Step(step) is { } sd ? _ctx.CommandFor(sd) : "";
+            foreach (var (p, label, value, from) in expected)
                 if (Regex.IsMatch(cmd, @"\{\{" + Regex.Escape(p) + @"(\.\w+)?\}\}") && ps.TryGetValue(p, out var at) && at.Trim() != value)
                 {
                     stale.Add(step);
-                    why ??= $"{label} {at.Trim()}, not {value}";
+                    why ??= $"{label} {at.Trim()}, not {value} ({from})";
                     break;
                 }
         }
         if (stale.Count == 0) return null;
-        return $"{StepList(stale)} ran with {why}{(stale.Count > 1 ? " (or another setting that differs)" : "")}: run {(stale.Count > 1 ? "them" : "it")} again";
+        return $"{StepList(stale)} ran with {why}{(stale.Count > 1 ? "; the others differ in it or another setting" : "")}: run {(stale.Count > 1 ? "them" : "it")} again with the same values";
     }
 
     /// <summary>"step 3 (Agents sharing one prefix)", or "steps 3 and 6", for a message.</summary>

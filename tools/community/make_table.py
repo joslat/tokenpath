@@ -46,8 +46,19 @@ def is_num(v) -> bool:
         return False
 
 
+def huge_numbers(o, where: str = "") -> list[str]:
+    """Every number anywhere in a result that no double can hold (JSON allows a 400-digit integer)."""
+    if isinstance(o, dict):
+        return [w for k, v in o.items() for w in huge_numbers(v, f"{where}.{k}" if where else f"'{k}'")]
+    if isinstance(o, list):
+        return [w for i, v in enumerate(o) for w in huge_numbers(v, f"{where}[{i}]")]
+    return [where] if isinstance(o, (int, float)) and not isinstance(o, bool) and not is_num(o) else []
+
+
 def problems(name: str, r: dict) -> list[str]:
-    out = []
+    out = [f"{name}: {where} is past a double's range" for where in huge_numbers(r)]
+    if out:
+        return out
     for k, t in REQUIRED.items():
         if k not in r or not isinstance(r[k], t) or isinstance(r[k], bool):
             out.append(f"{name}: '{k}' is missing or has the wrong type")
@@ -141,7 +152,9 @@ def shares() -> dict[str, dict]:
 
 
 def lab_problems(name: str, lab: str, share: dict, r: dict) -> list[str]:
-    out = []
+    out = [f"{name}: {where} is past a double's range" for where in huge_numbers(r)]
+    if out:
+        return out
     for k, t in LAB_REQUIRED.items():
         if k not in r or not isinstance(r[k], t) or isinstance(r[k], bool):
             out.append(f"{name}: '{k}' is missing or has the wrong type")

@@ -91,8 +91,8 @@ def main() -> int:
     dirty = st.stdout.strip()
     if dirty:
         # Untracked files under src/ are compiled into the app; elsewhere they're left out of the zip.
-        print("Note: these files have uncommitted changes; changes under src/ are built into the app and tracked files ship"
-              " as they are now:\n  " + dirty.replace("\n", "\n  "))
+        print("Note: uncommitted changes. Under src/ they're built into the app; other tracked files ship as they are now;"
+              " untracked files (??) outside src/ stay out of the zip:\n  " + dirty.replace("\n", "\n  "))
 
     out = Path(a.out).resolve()
     name = f"tokenpath-{a.version}-{RID}"

@@ -617,7 +617,7 @@ public sealed class StepView : Border
                 Stopped = stopped,
                 Requests = _s.Requests,
                 Kind = _s.Kind,
-                Model = _s.IsHosted ? (ModelIn(command) ?? _ctx.Param("model")) : "",
+                Model = _s.IsHosted ? (ModelIn(command) ?? _startParams?.GetValueOrDefault("model") ?? _ctx.Param("model")) : "",
                 Params = _startParams ?? _ctx.ParamSnapshot(),
             };
             _ctx.Notebook.Runs.Add(rec);
