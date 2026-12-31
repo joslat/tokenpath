@@ -48,6 +48,9 @@ public sealed class AssistNarrator
         double running = v("running"), waiting = v("waiting"), kv = v("kv"), itl = v("itl_ms"), floor = v("floor_ms"),
                bandwidth = v("bandwidth_gbs"), tokps = v("tokps"), tool = v("lanes_tool"), fixedMs = v("fixed_ms"),
                agents = v("agents"), done = v("lanes_done");
+        // Two replicas: running and waiting are both replicas' sums, the KV figure is the fuller cache, and the wait
+        // reason is the longer queue's. Each replica steps on its own GPU, so the lines say so instead of "one step".
+        bool two = v("replicas") >= 2;
         // Prompt tokens counted per second include the ones found in the prefix cache: only the rest are computed.
         // The counter credits a prompt when its prefill ends, so it lags; the simulator says what the step is doing.
         double prefill = v("prefill_tokps") * (1 - Math.Clamp(v("hit"), 0, 100) / 100);
@@ -59,6 +62,29 @@ public sealed class AssistNarrator
         string cost = fixedMs > 0 ? $"{weights} plus about {N(fixedMs, "0.0")} ms of fixed cost per step" : weights;
         string N(double x, string f = "0") => x.ToString(f, Inv);
         string Req(double n) => n == 1 ? "1 request" : N(n) + " requests";
+        if (two)
+        {
+            if (preemptedJustNow || (waiting > 0 && known && (int)why == 4))
+                return ("preempt", $"Preemption: a replica's KV cache ran out of blocks, so vLLM paused a running request there, freed its cache and will recompute it when there's room. {Req(waiting)} waiting on the two replicas.");
+            if (waiting > 0 && known)
+                return (int)why switch
+                {
+                    1 => ("wait-budget", $"{Req(waiting)} waiting on the two replicas. The longer queue's next request waits for token budget: that replica's step is spent on prompts already admitted (prefill) and one token per running sequence."),
+                    2 => ("wait-kv", $"{Req(waiting)} waiting on the two replicas. The longer queue's next request waits for room in its replica's KV cache: its prompt doesn't fit in the free blocks there, so it starts when a running request on that replica finishes."),
+                    3 => ("wait-seqs", $"{Req(waiting)} waiting on the two replicas. The longer queue's replica already runs its maximum number of sequences, so its next request takes the slot of one that finishes there."),
+                    5 => ("wait-arrived", $"{Req(waiting)} just arrived, during a step already under way: each replica's scheduler looks at its queue when its own step ends, and admits a request then if there's room."),
+                    _ => ("wait", $"{Req(waiting)} waiting on the two replicas."),
+                };
+            if (waiting > 0)
+                return ("wait-either", $"{Req(waiting)} waiting on the two replicas, the fuller replica's KV cache {N(kv)}% full at the last reading: either a replica's step budget is taken by prompts being prefilled, or its cache lacks free blocks for the next request. "
+                    + (values("simulated") == 1 ? "This recording didn't keep which." : "The server's metrics don't say which."));
+            if (running >= 2 && !prefilling)
+            {
+                double r1 = values("replica_one_running"), r2 = values("replica_two_running");
+                string split = double.IsFinite(r1) && double.IsFinite(r2) ? $", {N(r1)} and {N(r2)} sequences" : $", {N(running)} sequences in all";
+                return ("decode", $"Decode on two replicas{split}: each replica's step reads {cost} on its own GPU, plus each of its sequences' KV cache, so every sequence gets a token every {N(itl, "0.0")} ms.");
+            }
+        }
         if (preemptedJustNow)
             return ("preempt", $"Preemption: the KV cache ran out of blocks, so vLLM paused a running request, freed its cache and will recompute it when there's room. {Req(waiting)} waiting, KV cache {N(kv)}% full.");
         if (waiting > 0 && known)

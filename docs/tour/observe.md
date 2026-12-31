@@ -18,8 +18,9 @@ An agent on the left, the server it calls on the right: requests go down, tokens
    adding an entry.
    **1 replica ▾** (Simulated only) puts two engines behind a router, as in Lab 7: each with its own batch, KV cache
    and prefix-cache hit rate, shown under its KV meter. Round-robin sends requests in turn; KV-aware sends each to the
-   replica that already caches the longest start of its prompt. With 12,000-token caches and 16 agents run three
-   times, the simulator gives about 68% hits with round-robin and 89% with KV-aware routing.
+   replica that already caches the longest start of its prompt. In the two router scenarios (12,000-token caches,
+   16 agents run three times), round-robin gets 62–67% prefix hits and splits 8 to 10 agents per run over both
+   replicas; KV-aware routing gets 81–88% and splits 0 to 2.
    **Assist** slows the simulator (0.1×, ¼× or ½×; a replay keeps its speed), turns narration on, and adds a
    **Now:** line that explains every moment, not only first occurrences: why requests wait, what a step reads, when
    a preemption happens.

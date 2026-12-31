@@ -1,8 +1,9 @@
 # Builds the ready-to-run Windows download (tools/release/package.py) and attaches it to a GitHub release.
 #
 # It runs when a version tag such as v0.3.0 is pushed: that creates the release, with the zip and notes generated from
-# the pull requests since the last one. Run by hand from the Actions tab, it builds the zip as a run artifact only, with
-# no release, to try a build first. Nothing else starts it, to keep Actions minutes.
+# the pull requests since the last one (a tag with a suffix, such as v0.3.0-rc.1, makes a pre-release). Run by hand
+# from the Actions tab, on any branch or tag, it builds the zip as a run artifact only, with no release, to try a build
+# first. Nothing else starts it, to keep Actions minutes.
 name: Release
 
 on:
@@ -40,7 +41,7 @@ jobs:
         id: version
         shell: bash
         run: |
-          if [ "$GITHUB_REF_TYPE" = "tag" ]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev.$GITHUB_RUN_NUMBER"; fi
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_TYPE" = "tag" ]; then v="${GITHUB_REF_NAME#v}"; else v="0.0.0-dev.$GITHUB_RUN_NUMBER"; fi
           echo "version=$v" >> "$GITHUB_OUTPUT"
 
       - name: Content checks
@@ -56,8 +57,10 @@ jobs:
           retention-days: 14
 
       - name: Release
-        if: github.ref_type == 'tag'
+        if: github.event_name == 'push' && github.ref_type == 'tag'
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/*.zip --title "Tokenpath $GITHUB_REF_NAME" --generate-notes
+        run: |
+          pre=""; case "$GITHUB_REF_NAME" in *-*) pre="--prerelease" ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/*.zip --title "Tokenpath $GITHUB_REF_NAME" --generate-notes $pre

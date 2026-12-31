@@ -45,7 +45,7 @@ whose first token still arrives inside the target.
    - Lab 5: station 6's check and vLLM server, then station 8's sweep. Station 1 adds the bandwidth floor. A sweep
      against NIM doesn't count: NIM's profiles differ by GPU.
 2. Open the lab's **Report** tab. Under **Share your card's result**, press **Save for a pull request**. That writes
-   `community/results/<card>-<date>.json` for Lab 2, or `community/results/<lab>/<card>-<date>.json` for the others,
+   `community/results/<card>-<date>.json` for Lab 2, or `community/results/<lab>/<card>-<model>-<date>.json` for the others,
    in your clone.
 3. Run `python tools/community/make_table.py` to add it to its table above.
 4. Commit both files on a branch and open a pull request.

@@ -191,12 +191,12 @@ lab = {
             ],
         },
         {
-            "title": "Optional: a smaller model, the same KV cache",
+            "title": "Optional: a smaller model, the same KV cache?",
             "intro": "The {{model_small.name}} has {{model_small.weights_gb}} GB of weights to the {{model.name}}'s {{model.weights_gb}}, and {{model_small.layers}} layers × {{model_small.kv_heads}} KV heads × {{model_small.head_dim}} numbers to its {{model.layers}} × {{model.kv_heads}} × {{model.head_dim}}. With the defaults that's a third of the weights and exactly the same layers, KV heads and head size.",
             "steps": [
                 long_step("small", "The smaller model: the same KV cache per token?",
                           "Repeats step 2 with the smaller model.",
-                          "{{model_small.kv_kib}} KiB of KV cache per token against the {{model.name}}'s {{model.kv_kib}}, a bigger KV cache in tokens, and ITL that grows faster with the context.",
+                          "{{model_small.kv_kib}} KiB of KV cache per token against the {{model.name}}'s {{model.kv_kib}}. With the defaults: the same per token, so the smaller weights leave a bigger KV cache in tokens, and ITL grows faster with the context, because the KV cache is a bigger share of what each step reads.",
                           parts="kv,ttft,decode,stall", model="{{model_small}}", optional=True),
             ],
         },

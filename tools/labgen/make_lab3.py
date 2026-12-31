@@ -202,8 +202,8 @@ lab = {
         "hit1": {"step": "shared-cache", "metric": "file:hits.txt:\\(([\\d.]+)%\\)"},
         "hitN": {"step": "many", "metric": "file:hits.txt:\\(([\\d.]+)%\\)"},
         "kv": {"step": "serve-cache", "metric": "log:kv_tokens"},
-        "prefix": {"param": "prefix"},
-        "new": {"param": "new"},
+        "prefix": {"param": "prefix", "step": "shared-cache"},
+        "new": {"param": "new", "step": "shared-cache"},
         "pool": {"param": "pool", "step": "many"},
         "users": {"param": "users", "step": "shared-cache"},
         "osl": {"param": "osl", "step": "shared-cache"},
@@ -234,7 +234,9 @@ lab = {
         {"type": "share", "title": "Share your card's result",
          "sub": "The card and driver Setup read, the vLLM version, the model, the settings and the numbers above. No names, paths or keys.",
          "share": {
-             "model": "model", "engineStep": "check",
+             "model": "model", "engineStep": "check", "server": "serve-cache",
+             # Each measurement against the server it's about: the cached numbers with the cache on, the rest off.
+             "served": {"shared-cache": "serve-cache", "many": "serve-cache", "shared-nocache": "serve-nocache"},
              "settings": [
                  {"key": "prefixTokens", "value": "prefix", "label": "Shared prefix", "unit": "tokens"},
                  {"key": "newTokens", "value": "new", "label": "New tokens per request", "unit": "tokens"},

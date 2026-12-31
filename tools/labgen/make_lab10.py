@@ -201,15 +201,15 @@ lab = {
     ],
     "predictions": [
         {"id": "json_free", "step": "xgr", "label": "Free answers that parse as JSON (of 20)", "metric": "file:structured.txt:result free c1: json (\\d+)/", "unit": "",
-         "hint": "A {{model.params}} model, a clear instruction, temperature 0"},
+         "hint": "The {{model.name}} ({{model.params}} parameters), a clear instruction, temperature 0"},
         {"id": "itl_change", "step": "xgr", "label": "ITL change with the schema, one user (%)", "metric": "file:structured.txt:result change: itl1 ([-+][\\d.]+)%", "unit": "%",
-         "hint": "A CPU mask per step against a GPU step of about 9 ms"},
+         "hint": "A CPU mask per step against the GPU step (about 9 ms for the default model on an RTX 3070)"},
         {"id": "compile_ms", "step": "xgr", "label": "What a new schema adds to TTFT (ms)", "metric": "file:structured.txt:result change: .*compile ([-+][\\d.]+) ms", "unit": "ms",
          "hint": "Compiling a small schema, once"},
         {"id": "hot_free", "step": "xgr", "label": "Sampled free answers that match the schema (of 20)", "metric": "file:structured.txt:result free hot c1: .*schema (\\d+)/", "unit": "",
          "hint": "Temperature 1, no top-k or top-p: every token in the vocabulary can be picked"},
         {"id": "first_ms", "step": "xgr", "label": "The first structured request after start-up (ms)", "metric": "file:structured.txt:result change: .*first ([\\d.]+) ms", "unit": "ms",
-         "hint": "The engine prepares itself for a 151,000-token vocabulary, once"},
+         "hint": "The engine prepares itself for the model's vocabulary (about 151,000 tokens for Qwen3), once"},
     ],
     "values": {
         "jf": {"step": "xgr", "metric": "file:structured.txt:result free c1: json (\\d+)/"},

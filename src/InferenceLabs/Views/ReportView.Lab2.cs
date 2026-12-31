@@ -349,7 +349,10 @@ public sealed partial class ReportView
                     bool replaced = File.Exists(file);
                     File.WriteAllText(file, json);
                     status.Text = (replaced ? $"Replaced the earlier result from the same day: {shownFolder}/{fileName}." : $"Saved {shownFolder}/{fileName}.")
-                        + " Commit it on a branch and open a pull request: community/README.md says how.";
+                        + (Path.Exists(Path.Combine(Paths.Root, ".git"))   // a folder, or a file in a worktree
+                            ? " Commit it on a branch and open a pull request: community/README.md says how."
+                            // A release's zip isn't a git clone: the file goes to the repository on GitHub instead.
+                            : $" To share it, add it under {shownFolder}/ in a pull request to github.com/joslat/tokenpath: community/README.md says how.");
                 }
                 catch (Exception e) when (e is IOException or UnauthorizedAccessException) { status.Text = "Couldn't save it: " + e.Message; }
             }, "primary");

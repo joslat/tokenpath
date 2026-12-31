@@ -36,7 +36,8 @@ public sealed record ObserveScenario
     public bool? PrefixCaching { get; init; }
     public int? MaxBatchedTokens { get; init; }
     public int? MaxNumSeqs { get; init; }
-    /// <summary>1, or 2 engines behind a router (null: the page's choice).</summary>
+    /// <summary>1, or 2 engines behind a router. Null runs one engine, whatever the page's choice: a scenario's texts
+    /// describe the engines it names, so one that names none is written for one.</summary>
     public int? Replicas { get; init; }
     /// <summary>The router's policy, with two replicas (null: the page's choice).</summary>
     public SimRouting? Routing { get; init; }

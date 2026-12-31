@@ -66,9 +66,12 @@ request**); Labs 3 and 5 save theirs to `community/results/lab3/` and `lab5/`. R
 `python tools/community/make_table.py` to add it to its table in `community/README.md`, and send both in a pull
 request. The content checks validate every result file and that the tables are up to date.
 
-Another lab can offer a result without new code: add a `share` block to its report in its generator. It names the
-lab's values to save as settings and results, with a key, a label and a format each, and the table's columns follow
-from it. See Labs 3 and 5 (`tools/labgen/make_lab3.py`, `make_lab5.py`).
+Another lab can offer a result without new app code: add a `share` block to its report in its generator. It names
+the lab's values to save as settings and results, with a key, a label and a format each, and the table's columns
+follow from it. When the lab starts more than one server, `served` maps each measured step to the server it must
+have run against. Then give the lab a section in `community/README.md` with its `<!-- labN:start -->` and
+`<!-- labN:end -->` markers, where `make_table.py` writes its table. See Labs 3 and 5 (`tools/labgen/make_lab3.py`,
+`make_lab5.py`).
 
 ## Writing a story
 

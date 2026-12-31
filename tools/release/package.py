@@ -10,7 +10,8 @@ The release workflow (.github/workflows/release.yml) runs this same script, so a
 The zip holds one folder:
     Tokenpath.cmd      the launcher (Tokenpath calculator, Tokenpath observe, Tokenpath lab5 open a page)
     app/               the published app; it finds content/ by walking up from its own folder
-    content/ tools/ community/ README.md LICENSE NOTICE
+    content/ tools/ community/ docs/ README.md CONTRIBUTING.md LICENSE NOTICE
+Only files git tracks are copied, so nothing local (your saved results, notes, caches) ends up in the download.
 Your runs and notebooks go to runs/ in that folder, as in a clone.
 """
 import argparse
@@ -48,13 +49,19 @@ def version_ok(v: str) -> bool:
     return re.fullmatch(r"\d+\.\d+\.\d+(-[0-9A-Za-z.]+)?", v) is not None
 
 
-def copy_tree(src: Path, dst: Path, skip_top: set[str] = frozenset()) -> None:
-    def ignore(folder, names):
-        out = {n for n in names if n == "__pycache__" or n.endswith(".pyc")}
-        if Path(folder) == src:
-            out |= {n for n in names if n in skip_top}
-        return out
-    shutil.copytree(src, dst, ignore=ignore)
+def copy_tracked(folder: str, stage: Path, skip_top: set[str] = frozenset()) -> None:
+    """The files git tracks under folder (minus its top-level entries in skip_top), copied into stage."""
+    r = subprocess.run(["git", "-C", str(ROOT), "ls-files", "-z", "--", folder], capture_output=True, check=True)
+    for rel in filter(None, r.stdout.decode("utf-8").split("\0")):
+        parts = Path(rel).parts
+        if len(parts) > 1 and parts[1] in skip_top:
+            continue
+        src = ROOT / rel
+        if not src.is_file():
+            continue                             # deleted in the working tree but not yet committed
+        dst = stage / rel
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(src, dst)
 
 
 def main() -> int:
@@ -81,10 +88,10 @@ def main() -> int:
         print("dotnet publish failed: its errors are above.")
         return r.returncode
 
-    copy_tree(ROOT / "content", stage / "content")
-    copy_tree(ROOT / "community", stage / "community")
-    copy_tree(ROOT / "tools", stage / "tools", skip_top=DEV_TOOLS)
-    for f in ("README.md", "LICENSE", "NOTICE"):
+    for folder in ("content", "community", "docs"):
+        copy_tracked(folder, stage)
+    copy_tracked("tools", stage, skip_top=DEV_TOOLS)
+    for f in ("README.md", "CONTRIBUTING.md", "LICENSE", "NOTICE"):
         shutil.copy2(ROOT / f, stage / f)
     (stage / "Tokenpath.cmd").write_bytes(LAUNCHER.replace("\n", "\r\n").encode("ascii"))
 
@@ -97,6 +104,11 @@ def main() -> int:
     for must in ("app/InferenceLabs.exe", "content/labs/catalog.json", "Tokenpath.cmd"):
         if not (stage / must).exists():
             missing.append(must)
+    # And everything the README links to, so its links work in the unzipped folder.
+    for link in re.findall(r"\]\(([^)\s]+)\)", (ROOT / "README.md").read_text(encoding="utf-8")):
+        target = link.split("#")[0]
+        if target and not re.match(r"[a-z]+:", target) and not (stage / target).exists():
+            missing.append(f"README.md links to {target}")
     if missing:
         print("Missing from the package:\n  " + "\n  ".join(missing))
         return 1

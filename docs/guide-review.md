@@ -770,3 +770,38 @@ and the lows of rounds 26 to 28.
 Checks after the fixes: the content checks pass, the generators reproduce every lab, chipcheck and guidecheck are clean,
 the scrub tests pass (11), and the tests pass: InferenceSizer 73, InferenceLabs 212 (3 skipped without WSL), Observatory
 233 (2 skipped without a live server).
+
+## Round 30: labs that follow the model, shared lab results, the router, releases
+
+Two fresh reviewers read the four new pieces: one Observe's two replicas behind a router, the other everything else
+(Labs 3, 5, 10 and 11 following the model, Labs 3 and 5's shared results, the release zip and workflow). Two highs and
+three mediums, all fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R30-1 | high | Lab 5 refused to share as soon as station 1 had run, the normal order: every measured step was checked against a server, and station 1's GPU reading comes before any. | A share block's `served` names the server each measured step must have run against; only those are checked. Lab 5 maps the sweep to vLLM. A test runs station 1 first and now gets the floor in the result. |
+| R30-2 | high | With two replicas, the batching card and Assist's decode line said one step serves all the sequences; each replica steps on its own GPU. | The batching card shows with one replica only. Assist has two-replica lines: each replica's running count, its own step, and the longer queue's reason for waiting. Queue, batch and KV cards frame the whole engine with two replicas. |
+| R30-3 | medium | The four older scenarios ran on two replicas when the page had two, and their texts then described what didn't happen. | A scenario that names no replicas runs one engine; the page's choice comes back after it. |
+| R30-4 | medium | The docs quoted hit rates from a deterministic test harness (60 ms tool pause, fixed order, splits counted over three runs), not the app. | Measured in the app, five runs each: round-robin 62–67% prefix hits with 8 to 10 agents split per run, KV-aware 81–88% with 0 to 2. The docs quote these. |
+| R30-5 | medium | The engine message said "run the Ready check (step 1)", a step neither lab has. | It names the lab's own check step by number and title. Tested. |
+
+Lows fixed as well: Lab 3's cached numbers must come from the server with the cache on (a step re-run after the
+cache-off server is refused, tested); Lab 3's prefix and new-token settings and Lab 5's goodput targets are read as
+they were at the run; a second model's result the same day gets its own file (the model is in the name); the community
+table rounds halves away from zero like the app and rejects impossible dates; Lab 10 and 11 texts that were true only
+for the default model say so; the zip ships docs/ and CONTRIBUTING.md so the README's links work, copies only files git
+tracks, and checks every README link; a suffixed tag makes a pre-release and a hand-started run never releases; the
+README and setup guide mention SmartScreen; in an unzipped release the save message points at a pull request on GitHub;
+CONTRIBUTING says a new shared lab needs its markers in community/README.md; the GPU memory bar fills from its own
+replica's cache; the hover names a router only for the simulator's replicas; the prefix-off routing test now routes;
+a fixture no longer depends on the machine's culture.
+
+Left as low: KV-aware routing reads each replica's block table at once (Dynamo learns it from KV events); its load
+guard isn't Dynamo's cost function; one frame can read the metrics twice; the router cards show again each round of
+a scenario; an older app plays a two-replica file as one engine without saying so; an unknown routing name shows as
+round-robin; branch wires graze the "replica N" headers; Lab 10 and 11's report texts name today's model, not the one
+the runs used; Lab 5's floor uses the card picked by hand; a personal Hugging Face namespace is a valid model id.
+
+Checks after the fixes: the content checks pass, the generators reproduce every lab, chipcheck and guidecheck are
+clean, the community table check passes, the zip builds (79 MB) with every lab tool and README link inside, and the
+tests pass: InferenceLabs 224 (3 skipped without WSL), Observatory 262 (2 skipped without python or a live server).

@@ -710,9 +710,12 @@ public sealed class ObservatoryView : UserControl, IDisposable
         Add("TourTranscript", L.TextBox);           // empty (so absent) when the window is too small for it
         Add("TourSpans", L.Waterfall);
         Add("TourSplit", L.Split);
-        Add("TourQueue", L.QueueBox);
-        Add("TourBatch", L.SlotGrid);
-        Add("TourKvMeter", new SKRect(L.KvMeter.Left, L.KvMeter.Top - 3, L.KvMeter.Right, MathF.Min(L.KvMeter.Bottom + 16, L.Slabs[3].Bottom)));
+        // With two replicas a card about "the queue" or "the KV cache" speaks of both (its numbers are sums, or the
+        // fuller cache), so it frames the engine, not replica 1's part alone.
+        bool two = L.Replicas > 1;
+        Add("TourQueue", two ? L.EngineArea : L.QueueBox);
+        Add("TourBatch", two ? L.EngineArea : L.SlotGrid);
+        Add("TourKvMeter", two ? L.EngineArea : new SKRect(L.KvMeter.Left, L.KvMeter.Top - 3, L.KvMeter.Right, MathF.Min(L.KvMeter.Bottom + 16, L.Slabs[3].Bottom)));
         Add("TourEngineNumbers", L.LabelZones[3]);
         Add("TourGpu", L.Slabs[7]);
         Add("TourCardTokens", L.Cards[0]);

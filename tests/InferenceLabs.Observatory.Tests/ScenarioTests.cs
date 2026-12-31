@@ -56,7 +56,7 @@ public class ScenarioTests
     }
 
     [Fact]
-    public void Replicas_routing_and_rounds_are_read_and_default_to_one_engine_and_one_run()
+    public void Replicas_routing_and_rounds_are_read_and_unset_ones_stay_null_and_one_run()
     {
         var all = ScenarioFile.Parse("""
             { "scenarios": [
@@ -67,7 +67,7 @@ public class ScenarioTests
             """);
         Assert.Equal((2, SimRouting.KvAware, 3), (all[0].Replicas, all[0].Routing, all[0].Rounds));
         Assert.Equal((2, (SimRouting?)null, 1), (all[1].Replicas, all[1].Routing, all[1].Rounds));   // the page's routing then
-        Assert.Equal((null, (SimRouting?)null, 1), (all[2].Replicas, all[2].Routing, all[2].Rounds));
+        Assert.Equal((null, (SimRouting?)null, 1), (all[2].Replicas, all[2].Routing, all[2].Rounds));   // one engine when run
         // Replicas aren't a card setting: the spec is the card's either way.
         Assert.Equal(new SimSpec(), all[0].Apply(new SimSpec()));
     }
@@ -253,9 +253,12 @@ public class ScenarioTests
         Assert.Equal((2, SimRouting.KvAware), (c.Simulator!.Replicas, c.Simulator.Routing));
         Assert.Equal((2, "kv-aware"), (c.Hub.Server.Replicas, c.Hub.Server.Routing));
         Assert.Contains("2 RTX 3070 replicas behind a KV-aware router", c.Hub.Server.Message);
-        // A scenario that names no replicas runs on the page's choice.
+        // A scenario that names no replicas runs one engine: its texts are written for one. The page's choice comes back after it.
         Assert.True(await c.PrepareScenarioAsync(c.Scenarios.Single(s => s.Id == "kv-pressure"), ct));
-        Assert.Equal(2, c.Simulator!.Replicas);
+        Assert.Equal(1, c.Simulator!.Replicas);
+        Assert.Equal(1, c.Hub.Server.Replicas);
+        await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
+        Assert.Equal((2, SimRouting.KvAware), (c.Simulator!.Replicas, c.Simulator.Routing));
         c.SelectSimulatedReplicas(1, SimRouting.RoundRobin);
         await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
         Assert.Equal(1, c.Simulator!.Replicas);

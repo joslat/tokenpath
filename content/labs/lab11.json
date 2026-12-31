@@ -694,7 +694,7 @@
       ]
     },
     {
-      "title": "Optional: a smaller model, the same KV cache",
+      "title": "Optional: a smaller model, the same KV cache?",
       "intro": "The {{model_small.name}} has {{model_small.weights_gb}} GB of weights to the {{model.name}}'s {{model.weights_gb}}, and {{model_small.layers}} layers × {{model_small.kv_heads}} KV heads × {{model_small.head_dim}} numbers to its {{model.layers}} × {{model.kv_heads}} × {{model.head_dim}}. With the defaults that's a third of the weights and exactly the same layers, KV heads and head size.",
       "steps": [
         {
@@ -703,7 +703,7 @@
           "kind": "local",
           "group": "gpu",
           "explain": "Repeats step 2 with the smaller model.",
-          "watch": "{{model_small.kv_kib}} KiB of KV cache per token against the {{model.name}}'s {{model.kv_kib}}, a bigger KV cache in tokens, and ITL that grows faster with the context.",
+          "watch": "{{model_small.kv_kib}} KiB of KV cache per token against the {{model.name}}'s {{model.kv_kib}}. With the defaults: the same per token, so the smaller weights leave a bigger KV cache in tokens, and ITL grows faster with the context, because the KV cache is a bigger share of what each step reads.",
           "after": "Qwen3-0.6B needed exactly the same 112 KiB per token: the KV cache depends on layers, KV heads and head size, not on parameters, and those are the same. With 2.1 GiB less weights, its KV cache held 43,648 tokens: 2.66 requests of 16,384 against 1.46. Its ITL more than doubled with a long context, 3.9 to 8.3 ms: +4.3 ms of KV reads, about the 1.7B's +4.1, on a step less than half as long. And attention was 59% of its 15,000-token TTFT: the squared term was about the same as the 1.7B's (3.1 ms per (1,000 tokens)² against 3.1 to 3.6), because attention's work depends on the same layers and heads. Only the weights' part shrank.",
           "command": "FREE=$(nvidia-smi --query-gpu=memory.free --format=csv,noheader,nounits)\nTOTAL=$(nvidia-smi --query-gpu=memory.total --format=csv,noheader,nounits)\nCUDA=$(~/.venvs/vllm/bin/python -c 'import torch; print(torch.cuda.mem_get_info()[0] >> 20)' 2>/dev/null || true)\necho \"free memory: $FREE MiB says nvidia-smi, ${CUDA:-unknown} MiB says CUDA\"\nFREE=$(awk -v s=$FREE -v c=\"${CUDA:-0}\" 'BEGIN { print (c ~ /^[0-9]+$/ && c + 0 > 0 && c + 0 < s + 0) ? c : s }')\nUTIL=$(awk -v f=$FREE -v t=$TOTAL -v h={{headroom}} 'BEGIN { printf \"%.2f\", (f - h) / t }')\necho \"free at start: $FREE MiB of $TOTAL MiB -> --gpu-memory-utilization $UTIL\" | tee {{run_dir}}/server.log\nexport HF_HUB_OFFLINE=1 VLLM_NO_USAGE_STATS=1 DO_NOT_TRACK=1 HF_HUB_DISABLE_TELEMETRY=1\n~/.venvs/vllm/bin/vllm serve {{model_small}} --port {{port}} --max-model-len {{max_len}} --gpu-memory-utilization $UTIL --disable-uvicorn-access-log >> {{run_dir}}/server.log 2>&1 & SRV=$!\ntrap 'kill $SRV 2>/dev/null; wait $SRV 2>/dev/null || true' EXIT\necho \"starting vLLM in the background (its log: {{run_dir}}/server.log)\"\nuntil curl -sf http://127.0.0.1:{{port}}/health > /dev/null; do\n  kill -0 $SRV 2>/dev/null || { tail -25 {{run_dir}}/server.log; exit 1; }\n  sleep 2\ndone\ngrep -E 'Model loading took|Available KV cache memory|GPU KV cache size|Maximum concurrency' {{run_dir}}/server.log | cut -c1-160 || true\npython3 tools/lab11/longctx.py --port {{port}} --model {{model_small}} --long {{long}} --bandwidth {{bandwidth}} --parts kv,ttft,decode,stall --out {{run_dir}} | tee -a {{run_dir}}/longctx.txt",
           "annotations": {

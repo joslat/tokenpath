@@ -625,10 +625,12 @@
       "metric": "log:kv_tokens"
     },
     "prefix": {
-      "param": "prefix"
+      "param": "prefix",
+      "step": "shared-cache"
     },
     "new": {
-      "param": "new"
+      "param": "new",
+      "step": "shared-cache"
     },
     "pool": {
       "param": "pool",
@@ -747,6 +749,12 @@
       "share": {
         "model": "model",
         "engineStep": "check",
+        "server": "serve-cache",
+        "served": {
+          "shared-cache": "serve-cache",
+          "many": "serve-cache",
+          "shared-nocache": "serve-nocache"
+        },
         "settings": [
           {
             "key": "prefixTokens",

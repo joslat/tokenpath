@@ -464,8 +464,8 @@ lab = {
                     "else": "TTFT stayed inside its {=ttft_slo:0} ms target all the way to {=toplevel:0} users, the top of my sweep, so the knee is further out; I'd extend the sweep before quoting a capacity."},
         "top": {"step": "sweep", "metric": "sweep:max:output_token_throughput.avg"},
         "good": {"step": "sweep", "metric": "sweep:max:goodput.avg"},
-        "itl_slo": {"param": "itl_slo"},
-        "ttft_slo": {"param": "ttft_slo"},
+        "itl_slo": {"param": "itl_slo", "step": "sweep"},
+        "ttft_slo": {"param": "ttft_slo", "step": "sweep"},
     },
     "report": [
         {"type": "tiles", "title": "Your own curve",
@@ -495,6 +495,8 @@ lab = {
          "sub": "The card and driver Setup read, the vLLM version, the model, the settings and the numbers above. No names, paths or keys. Only a sweep against vLLM (station 6) counts: NIM's profiles differ by GPU.",
          "share": {
              "model": "model", "engineStep": "check", "server": "vllm", "rivals": ["nim"],
+             # Only the sweep is answered by a server; station 1's GPU reading comes before any.
+             "served": {"sweep": "vllm"},
              "settings": [
                  {"key": "ttftTargetMs", "value": "ttft_slo", "label": "TTFT target", "unit": "ms"},
                  {"key": "itlTargetMs", "value": "itl_slo", "label": "ITL target", "unit": "ms"},

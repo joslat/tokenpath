@@ -149,9 +149,14 @@ public class RouterTests
         fresh[1].Submit(16, [999UL], 50, Forever, new NoSink(), fresh[1].Now);
         Assert.Equal(0, router.Pick(fresh, a));
 
-        // With prefix caching off nothing is cached, so KV-aware routing is load balancing.
-        var off = new SimEngine(new SimSpec() with { PrefixCaching = false });
-        Assert.Equal(0, off.CachedPrefixBlocks(a));
+        // With prefix caching off nothing is cached, so KV-aware routing is load balancing: a replica that has just
+        // served agent 1's prompt holds nothing to match, and the less busy replica wins.
+        var spec = new SimSpec() with { PrefixCaching = false };
+        var off = new[] { new SimEngine(spec), new SimEngine(spec) };
+        Cache(off[0], a);
+        Assert.Equal(0, off[0].CachedPrefixBlocks(a));
+        off[0].Submit(16, [777UL], 50, Forever, new NoSink(), off[0].Now);
+        Assert.Equal(1, router.Pick(off, a));
     }
 
     static ObserveScenario Scenario(string id) =>

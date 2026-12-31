@@ -1291,10 +1291,12 @@
       "metric": "sweep:max:goodput.avg"
     },
     "itl_slo": {
-      "param": "itl_slo"
+      "param": "itl_slo",
+      "step": "sweep"
     },
     "ttft_slo": {
-      "param": "ttft_slo"
+      "param": "ttft_slo",
+      "step": "sweep"
     }
   },
   "report": [
@@ -1405,6 +1407,9 @@
         "rivals": [
           "nim"
         ],
+        "served": {
+          "sweep": "vllm"
+        },
         "settings": [
           {
             "key": "ttftTargetMs",

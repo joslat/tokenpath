@@ -386,10 +386,10 @@ The order follows demand and testers: whoever has the card and runs the labs mak
   engines behind a router, each a full simulated engine with its own batch, KV cache and prefix cache, drawn side by
   side with each request's route. Round-robin sends requests in turn; KV-aware, like Dynamo's router, sends each to
   the replica whose cache holds the longest start of its prompt (the less loaded one on a tie), unless that replica
-  holds more than 4 requests beyond the other. Two scenarios differ only in the routing: with 12,000-token caches and
-  16 agents run three times, round-robin gives about 68% prefix hits and splits 14 agents over both replicas;
-  KV-aware gives about 89% and splits none. With the default 20,000-token caches the gap shrinks to 85% against 89%:
-  routing matters when caches are tight. Two narration cards explain the router and the hit rates. Approximations:
+  holds more than 4 requests beyond the other. Two scenarios differ only in the routing (12,000-token caches, 16 agents
+  run three times). Measured in the app over five runs each: round-robin 62–67% prefix hits, with 8 to 10 agents
+  per run split over both replicas; KV-aware 81–88%, with 0 to 2. With the default 20,000-token caches the gap
+  shrinks (85% against 89% in a deterministic test): routing matters when caches are tight. Two narration cards explain the router and the hit rates. Approximations:
   the router reads each replica's block table instantly (Dynamo learns it from KV events, with a delay), and its
   load guard isn't Dynamo's cost function.
 

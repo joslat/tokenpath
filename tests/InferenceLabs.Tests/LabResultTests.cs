@@ -33,7 +33,7 @@ public class LabResultTests
             File.WriteAllText(Path.Combine(dir, "profile_export_aiperf.json"), json.ToJsonString());
         }
         if (hits is not null) File.WriteAllText(Path.Combine(dir, "hits.txt"), hits);
-        if (kv is int k) File.WriteAllText(Path.Combine(dir, "server.log"), $"INFO GPU KV cache size: {k:N0} tokens\nINFO Application startup complete.\n");
+        if (kv is int k) File.WriteAllText(Path.Combine(dir, "server.log"), string.Create(System.Globalization.CultureInfo.InvariantCulture, $"INFO GPU KV cache size: {k:N0} tokens\nINFO Application startup complete.\n"));
         if (console is not null) File.WriteAllText(Path.Combine(dir, "console.log"), console);
         return dir;
     }
@@ -137,6 +137,8 @@ public class LabResultTests
         ctx.Notebook.ReportOpened = true;
         var t0 = DateTime.UtcNow.AddMinutes(-30);
         void Add(string step, string dir, int minute) => ctx.Notebook.Runs.Add(new RunRecord { StepId = step, StartedUtc = t0.AddMinutes(minute), RunDir = dir, Params = ctx.ParamSnapshot() });
+        // Station 1 comes first, before any server: its reading is never checked against one.
+        Add("gpu5", RunDir(tmp.Dir, "lab5", "gpu5", console: "decode floor: 1.2 GB / 448 GB/s = 2.69 ms\n"), -1);
         Add("check", RunDir(tmp.Dir, "lab5", "check", console: "vLLM 0.19.1\n"), 0);
         Add("vllm", RunDir(tmp.Dir, "lab5", "vllm", kv: 24_928), 1);
         string sweep = Path.Combine(tmp.Dir, "lab5", "sweep");
@@ -171,7 +173,33 @@ public class LabResultTests
         Assert.Equal(2400, r.Results["peakThroughputTokS"]);
         Assert.Equal(16, r.Results["topLevelUsers"]);
         Assert.Equal(300, r.Settings["ttftTargetMs"]);
-        Assert.False(r.Results.ContainsKey("floorMs"));     // station 1 didn't run: optional
+        Assert.Equal(2.69, r.Results["floorMs"]);            // station 1 ran before any server, as the lab orders it
+        w.Close();
+    }
+
+    /// <summary>Lab 3's numbers each need their own server: the cached ones the server with the cache on.</summary>
+    [AvaloniaFact]
+    public void Lab_3s_cached_numbers_must_come_from_the_server_with_the_cache_on()
+    {
+        using var tmp = new TempRuns();
+        var ctx = Lab3Measured(tmp);
+        // Step 3 run again after step 5 started the server with the cache off: its numbers are the cache-off ones.
+        ctx.Notebook.Runs.RemoveAll(r => r.StepId == "shared-cache");
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "shared-cache", StartedUtc = DateTime.UtcNow, RunDir = RunDir(tmp.Dir, "lab3", "shared-cache"), Params = ctx.ParamSnapshot() });
+        var (view, w) = Show(ctx);
+        Assert.Contains("Not yet: step 3 ran against step 5 (Start vLLM with prefix caching off), not step 2 (Start vLLM (prefix caching on, the default)): start step 2, then run step 3 again.", Texts(view));
+        w.Close();
+    }
+
+    /// <summary>The engine's message names the lab's own vLLM check, by number and title.</summary>
+    [AvaloniaFact]
+    public void A_missing_engine_version_points_at_the_labs_own_check_step()
+    {
+        using var tmp = new TempRuns();
+        var ctx = Lab3Measured(tmp);
+        File.WriteAllText(Path.Combine(ctx.Notebook.Latest("check")!.RunDir, "console.log"), "Lab 2's venv is here.\n");
+        var (view, w) = Show(ctx);
+        Assert.Contains("such as vllm==0.19.1: run step 1 (Check vLLM and the model) again.", Texts(view));
         w.Close();
     }
 
@@ -203,7 +231,7 @@ public class LabResultTests
         var noSetting = new SortedDictionary<string, double>(Good.Settings, StringComparer.Ordinal);
         noSetting.Remove("users");
         Assert.Contains("the setting Users at once is missing", (Good with { Settings = noSetting }).Problem(share));
-        Assert.Equal("rtx-3070-2026-12-30.json", Good.FileName());
+        Assert.Equal("rtx-3070-qwen3-0.6b-2026-12-30.json", Good.FileName());
     }
 
     [Fact]

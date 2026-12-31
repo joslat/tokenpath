@@ -108,6 +108,8 @@ public sealed class Narrator
         _values["replicas"] = hub.Server.Replicas;
         _values["replica_one_hit"] = engines is { Count: >= 1 } && engines[0].PrefixHitRate is double h1 ? h1 * 100 : double.NaN;
         _values["replica_two_hit"] = engines is { Count: >= 2 } && engines[1].PrefixHitRate is double h2 ? h2 * 100 : double.NaN;
+        _values["replica_one_running"] = engines is { Count: >= 1 } && engines[0].Running is double r1 ? r1 : double.NaN;
+        _values["replica_two_running"] = engines is { Count: >= 2 } && engines[1].Running is double r2 ? r2 : double.NaN;
         // AIPerf beside the server: both over the same seconds, from when Observe found the run.
         var ap = hub.Aiperf;
         var cmp = hub.CompareAiperf();

@@ -31,6 +31,8 @@ public sealed record LabResult
     /// <summary>Why the runs don't make a result yet, found while reading them (a step not run, the wrong server).
     /// Never saved.</summary>
     [JsonIgnore] public string? Missing { get; init; }
+    /// <summary>How to get a pinned engine version: "run step 10 (Check Lab 2's vLLM and the model) again". Never saved.</summary>
+    [JsonIgnore] public string? EngineHint { get; init; }
 
     static readonly JsonSerializerOptions Json = new()
     {
@@ -61,7 +63,7 @@ public sealed record LabResult
         if (Driver.Length == 0) return "Setup hasn't read the driver yet: run its checks";
         if (!CardResult.PlainText.IsMatch(Driver)) return "the driver version has unexpected characters";
         if (Missing is { Length: > 0 } m) return m;
-        if (!CardResult.PinnedEngine.IsMatch(Engine)) return "the engine must be a pinned vLLM release, such as vllm==0.19.1: run the Ready check (step 1) again";
+        if (!CardResult.PinnedEngine.IsMatch(Engine)) return $"the engine must be a pinned vLLM release, such as vllm==0.19.1: {EngineHint ?? "run the lab's vLLM check again"}";
         if (!CardResult.Platforms.Contains(Platform)) return $"the platform must be one of {string.Join(", ", CardResult.Platforms)}";
         if (!DateOnly.TryParseExact(Date, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out _)) return "the date must be yyyy-MM-dd";
         if (!CardResult.ModelId.IsMatch(Model))
@@ -83,11 +85,13 @@ public sealed record LabResult
     /// <summary>Where "Save for a pull request" writes: community/results/&lt;lab&gt; in this clone (tests point it elsewhere).</summary>
     public static Func<string, string> Folder { get; set; } = lab => Path.Combine(Paths.Root, "community", "results", lab);
 
-    /// <summary>The card and the date, e.g. "rtx-3070-2026-12-30.json", as for Lab 2.</summary>
+    /// <summary>The card, the model and the date, e.g. "rtx-3070-qwen3-0.6b-2026-12-30.json": these labs follow the model
+    /// you pick, so a second model's result the same day gets its own file.</summary>
     public string FileName()
     {
-        string card = CardId is { Length: > 0 } id ? id
-            : Regex.Replace(InferenceSizer.Core.GpuProfile.ShortName(Card).ToLowerInvariant(), "[^a-z0-9]+", "-").Trim('-');
-        return $"{card}-{Date}.json";
+        static string Slug(string s) => Regex.Replace(s.ToLowerInvariant(), "[^a-z0-9.]+", "-").Trim('-', '.');
+        string card = CardId is { Length: > 0 } id ? id : Slug(InferenceSizer.Core.GpuProfile.ShortName(Card));
+        string model = Slug(Model[(Model.LastIndexOf('/') + 1)..]);
+        return model.Length > 0 ? $"{card}-{model}-{Date}.json" : $"{card}-{Date}.json";
     }
 }

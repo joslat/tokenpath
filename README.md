@@ -131,7 +131,8 @@ In PowerShell, type `.\start-labs.cmd`. `dotnet run --project src/InferenceLabs`
 **Without the .NET SDK:** each [release](https://github.com/joslat/tokenpath/releases) has a ready-to-run zip for
 Windows. Unzip it anywhere and double-click `Tokenpath.cmd`, which takes the same page names (`Tokenpath calculator`).
 Your runs and notebooks stay in that folder's `runs/`: to keep them when you update, copy `runs/` into the next
-release's folder.
+release's folder. The app isn't code-signed, so Windows SmartScreen may warn the first time: **More info → Run
+anyway**, or build it yourself from source.
 
 Start here shows the route and the lab to do next. Lab 1 needs only the hosted endpoint; Labs 2 to 5 and 10 to 12 need your GPU. Close games and video before a GPU lab, because vLLM gets only the GPU memory Windows leaves free.
 

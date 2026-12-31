@@ -279,9 +279,17 @@ public sealed class ReportShare
     public List<ShareField> Settings { get; set; } = new();
     /// <summary>The measured numbers.</summary>
     public List<ShareField> Results { get; set; } = new();
-    /// <summary>The server step the measured runs must have used, when the lab has others (Rivals) that could have
-    /// served them instead: Lab 5's sweep counts only against vLLM, not against NIM.</summary>
+    /// <summary>The server step whose run the model is read at (the Model parameter as it was then); null: the first
+    /// measured step's run.</summary>
     public string? Server { get; set; }
+    /// <summary>
+    /// Which server step each measured step must have run against, when the lab starts more than one: the last of
+    /// these servers (or Rivals) ready before the step's latest run must be this one. Lab 5's sweep counts only against
+    /// vLLM, not NIM; Lab 3's cached numbers only against the server with the cache on. Steps not named here (a GPU
+    /// reading before any server) aren't checked.
+    /// </summary>
+    public Dictionary<string, string> Served { get; set; } = new();
+    /// <summary>Other servers that could have answered a step instead (Lab 5's NIM).</summary>
     public List<string> Rivals { get; set; } = new();
     /// <summary>The line above the buttons, a report template ({=name}).</summary>
     public string Summary { get; set; } = "";

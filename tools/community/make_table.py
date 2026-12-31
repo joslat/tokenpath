@@ -10,9 +10,11 @@ Each file is one card result saved from a lab's report ("Share your card's resul
   report in content/labs/<lab>.json, the same block the app builds the result from.
 Everything else in the README is left alone.
 """
+import datetime
 import json
 import re
 import sys
+from decimal import ROUND_HALF_UP, Decimal
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -65,7 +67,7 @@ def problems(name: str, r: dict) -> list[str]:
         out.append(f"{name}: cardId must be a card file's id (lower case, digits and hyphens)")
     if r["memoryGb"] <= 0:
         out.append(f"{name}: memoryGb must be positive")
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["date"]):
+    if not good_date(r["date"]):
         out.append(f"{name}: date must be yyyy-MM-dd")
     if r["fixedCostMs"] <= 0 or r["effectiveBandwidthGbs"] <= 0 or r["specBandwidthGbs"] <= 0:
         out.append(f"{name}: the fit's numbers must be positive")
@@ -158,7 +160,7 @@ def lab_problems(name: str, lab: str, share: dict, r: dict) -> list[str]:
         out.append(f"{name}: the platform must be one of {', '.join(sorted(PLATFORMS))}")
     if r["memoryGb"] <= 0:
         out.append(f"{name}: memoryGb must be positive")
-    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", r["date"]):
+    if not good_date(r["date"]):
         out.append(f"{name}: date must be yyyy-MM-dd")
     if not MODEL_ID.fullmatch(r["model"]):
         out.append(f"{name}: the model must be a Hugging Face id (org/name), not a path")
@@ -176,6 +178,17 @@ def lab_problems(name: str, lab: str, share: dict, r: dict) -> list[str]:
     return out
 
 
+def good_date(s: str) -> bool:
+    """A real yyyy-MM-dd date in ASCII digits, as the app's DateOnly parse wants."""
+    if not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", s):
+        return False
+    try:
+        datetime.date.fromisoformat(s)
+        return True
+    except ValueError:
+        return False
+
+
 def fmt(v: float, f: str) -> str:
     """The app's number formats: "#,0", "0.00", "x0.0" (a × in front), "%0" (a % after), "+%0" (a sign on gains)."""
     pre, post, times, plus = "", "", False, False
@@ -185,7 +198,9 @@ def fmt(v: float, f: str) -> str:
     if not f:
         f = "#,0" if abs(v) >= 100 else "0.0" if abs(v) >= 10 else "0.00"
     d = len(f.split(".")[1]) if "." in f else 0
-    s = f"{v:,.{d}f}" if "," in f else f"{v:.{d}f}"
+    # Halves away from zero, as .NET's custom formats round (Python's own format rounds them to even).
+    q = Decimal(repr(v)).quantize(Decimal(1).scaleb(-d), rounding=ROUND_HALF_UP)
+    s = f"{q:,.{d}f}" if "," in f else f"{q:.{d}f}"
     if s.startswith("-") and not any(c in "123456789" for c in s):
         s = s[1:]
     return ("×" if times else "") + ("+" if plus and v > 0 else "") + s + post

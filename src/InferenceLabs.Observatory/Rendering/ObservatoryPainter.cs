@@ -1479,7 +1479,8 @@ public sealed class ObservatoryPainter : IDisposable
             var r = new SKRect(x, bar.Top, x + w, bar.Bottom);
             _fill.Color = drawOrder[i].Color;
             c.DrawRect(r, _fill);
-            if (drawOrder[i].Label.StartsWith("KV cache (", StringComparison.Ordinal) && m?.KvUsage is double kv)
+            // One card's bar: with several engines, its own engine's usage (KvUsage is the fullest engine's).
+            if (drawOrder[i].Label.StartsWith("KV cache (", StringComparison.Ordinal) && (m?.Engines is { Count: > 1 } pe ? pe[0].KvUsage : m?.KvUsage) is double kv)
             {
                 _fill.Color = Palette.S1;
                 c.DrawRect(new SKRect(r.Left, r.Top, r.Left + w * (float)Math.Clamp(kv, 0, 1), r.Bottom), _fill);
@@ -1885,7 +1886,8 @@ public sealed class ObservatoryPainter : IDisposable
                 // Two replicas: each engine's own numbers, its hit rate since it started.
                 if (m?.Engines is { Count: > 1 } engines)
                 {
-                    list.Add("router      " + RouterName(hub.Server.Routing));
+                    // Only the simulator's replicas have a router Observe knows; a live server's engines (data parallel) don't.
+                    if (hub.Server.Replicas > 1) list.Add("router      " + RouterName(hub.Server.Routing));
                     for (int k = 0; k < engines.Count; k++)
                         list.Add(string.Create(Inv, $"replica {k + 1}   {engines[k].Running ?? 0:0} run · {engines[k].Waiting ?? 0:0} wait · KV ") + Or(engines[k].KvUsage * 100, "0", "%")
                             + (engines[k].PrefixHitRate is double h ? string.Create(Inv, $" · hits {h * 100:0}%") : " · no lookups yet"));

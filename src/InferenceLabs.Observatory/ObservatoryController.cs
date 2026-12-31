@@ -445,7 +445,9 @@ public sealed class ObservatoryController : IDisposable
     void StartSimulated(string message)
     {
         var spec = _scenario?.Apply(SimulatedSpec) ?? SimulatedSpec;
-        int replicas = _scenario?.Replicas ?? _replicas;
+        // A scenario runs on the engines it names (one if it names none: its texts are written for one); the page's
+        // own choice is for running without a scenario. Routing with no policy named is the page's.
+        int replicas = _scenario is { } sc ? sc.Replicas ?? 1 : _replicas;
         var routing = _scenario?.Routing ?? _routing;
         _sim = new SimulatedBackend(spec, () => Hub.Now, replicas: replicas, routing: routing);
         _sim.Routed = Hub.RequestRouted;

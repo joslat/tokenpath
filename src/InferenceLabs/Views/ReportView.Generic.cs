@@ -76,7 +76,8 @@ public sealed partial class ReportView
             Model = _ctx.ParamAtRun(sh.Model, modelStep).Trim(),
             Settings = settings,
             Results = results,
-            Missing = WrongServer(sh, steps),
+            Missing = WrongServer(sh),
+            EngineHint = $"run {Titled(sh.EngineStep)} again",
         };
     }
 
@@ -92,24 +93,26 @@ public sealed partial class ReportView
         else if (d.Step is { Length: > 0 } st && d.Param is not { Length: > 0 }) yield return st;
     }
 
-    /// <summary>When the share block names a server: a measured run that a rival served instead (the last server ready
-    /// before it was the rival), or that no server served at all, as the reason the result isn't offered.</summary>
-    string? WrongServer(ReportShare sh, IEnumerable<string> steps)
+    /// <summary>A measured step whose latest run another server answered (the last server ready before it wasn't the
+    /// one the share block names for it), or that no server answered, as the reason the result isn't offered.</summary>
+    string? WrongServer(ReportShare sh)
     {
-        if (sh.Server is not { Length: > 0 } server) return null;
-        var servers = sh.Rivals.Append(server).ToHashSet();
-        foreach (var step in steps.Where(s => !servers.Contains(s)))
+        if (sh.Served.Count == 0) return null;
+        var servers = sh.Rivals.Concat(sh.Served.Values).ToHashSet();
+        foreach (var (step, server) in sh.Served.OrderBy(kv => _ctx.StepNumber(kv.Key)))
         {
             if (_ctx.Notebook.Latest(step) is not RunRecord run) continue;
             var by = _ctx.Notebook.Runs.Where(r => servers.Contains(r.StepId) && r.ExitCode == 0 && r.StartedUtc <= run.StartedUtc)
                 .MaxBy(r => r.StartedUtc);
             int n = _ctx.StepNumber(step), v = _ctx.StepNumber(server);
-            string Titled(string id) => $"step {_ctx.StepNumber(id)} ({_ctx.Lab.Step(id)?.Title})";
             if (by is null) return $"step {n} ran with no server of this lab ready before it: start {Titled(server)}, then run step {n} again";
             if (by.StepId != server) return $"step {n} ran against {Titled(by.StepId)}, not {Titled(server)}: start step {v}, then run step {n} again";
         }
         return null;
     }
+
+    /// <summary>"step 11 (Serve the model with vLLM)": a step as the share messages name it.</summary>
+    string Titled(string id) => $"step {_ctx.StepNumber(id)} ({_ctx.Lab.Step(id)?.Title})";
 
     // ---------------------------------------------------------- values
 

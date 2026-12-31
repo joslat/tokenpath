@@ -56,6 +56,8 @@
     "replicas": "engine replicas behind a router: 1, or 2 when the simulator models Lab 7's router",
     "replica_one_hit": "with two replicas: replica 1's prefix-cache hit rate since it started, 0-100 (%)",
     "replica_two_hit": "with two replicas: replica 2's prefix-cache hit rate since it started, 0-100 (%)",
+    "replica_one_running": "with two replicas: sequences running on replica 1",
+    "replica_two_running": "with two replicas: sequences running on replica 2",
     "split_agents": "with two replicas: agents in this run whose calls went to both replicas"
   },
   "_events": {
@@ -102,7 +104,7 @@
     },
     {
       "id": "batching",
-      "when": "running >= 4 && tokps >= 300",
+      "when": "replicas == 1 && running >= 4 && tokps >= 300",
       "target": "TourBatch",
       "title": "Continuous batching: {running:0} in one step",
       "text": "One step serves all {running:0} sequences and reads the weights once for them, so the server makes {tokps:#,0} tokens/s in total. Each agent slows, to {itl_ms:0.0} ms per token here, partly because new prompts' prefill shares the steps. Sequences leave and join at every step, not at the end of a batch.",
