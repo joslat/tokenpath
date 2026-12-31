@@ -1521,3 +1521,28 @@ Checks after the fixes:
 - The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
 - Each change fails a test when taken out: giving way without the refresh's second, no expiry, and the old 1.75 s expiry.
 - Import: after `Apply` returns, everything is either guarded or can't throw. So the wider catch never retires a recovery that worked, and the window's fallback text is true.
+
+## Round 53: a pace said as the batch's that set it
+
+One fresh reviewer read every sentence Assist can produce, in Live, Simulated and replays, at every speed and with
+the clock paused. It replayed the 4 bundled recordings, the learner's 6 and 9 Simulated recordings, and ran all 6
+scenarios live. **Assist had one high issue and one medium; the preemption timing redesigned in round 51 held up.**
+No preemption was shown twice or lost. The high issue wasn't from a recent change: the decode line has paired these
+numbers since it was written.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R53-1 | high | In Live and replays, the decode line paired the running count at the end of a reading with that reading's mean pace. When a batch drained during the reading, the pace was another batch's. At 1.93 s the bundled sample told 2 running requests that each got a token every 16.3 ms. Over that reading about 14 decoded on average (843 tok/s × 16.3 ms), and the two that remained got one every 5–6 ms. | Tokens per second × the mean time per token is how many decoded on average over the reading, idle time included. Idle time lowers that average but not the pace, so only an average clearly above the running count shows that a bigger batch set the pace. Then the line says it as the reading's: "about 14 sequences were decoding on average, more than now, and a token came every 16.3 ms: that reading's pace, not this batch's". A batch that grew comes with a prefill ending, and the mixed note already gives that pace as the reading's. Checked against the sample's own counters at all 8 readings. Tests, including an idle gap between two rounds, where the pace stays the batch's own. |
+| R53-2 | medium | With two replicas, Simulated's Prefill line gave both replicas' last steps as one step's prompt tokens: 3,955, past the 2,048-token budget of one step. | With two replicas it says "the two replicas' last steps computed N prompt tokens between them". Their decode line says the step time is the slower replica's, which is what the controller reports. Tests. |
+
+Lows fixed:
+- A reading that counted several preemptions was told as one. Story 3's reading at 6.98 s counted two, so the learner saw 5 Preemption lines beside a card saying 6. The line now says how many ("paused 2 running requests"). A preemption counted while another still waited to be shown is told with it, not dropped. Tests.
+- The older test labelled "the sample's reading at 1.43 s" used made-up numbers. It now uses the recording's, and two other tests' readings were made consistent (900 tok/s at 4.4 ms is about 4 sequences, not 7).
+- The recording replay test checks no numbers, as the reviewer found. The pace rule is tested on the sample's real readings instead.
+
+My first fix treated a lower average as another batch's pace too. Replaying the sample showed it was wrong: at 2.43 s the server was idle between two rounds of 2, and the line said "about 1 sequence shared each step". The idle-gap test now covers that, and the first fix fails it.
+
+Checks after the fixes:
+- Tests: InferenceLabs 308 (4 skipped without WSL), Observatory 307 (3 skipped without a server), InferenceSizer 73.
+- The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
+- Each change fails a test when taken out: the window pace, the two-replica prefill wording, the two-replica step wording, the preemption count, and keeping a waiting preemption in the count.

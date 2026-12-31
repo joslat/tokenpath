@@ -34,7 +34,7 @@ public sealed class AssistNarrator
     Moment? _due;
 
     /// <summary>The numbers of the reading (or, in Simulated, the moment) that counted a preemption.</summary>
-    internal sealed record Moment(double Running, double Waiting, double Kv);
+    internal sealed record Moment(double Running, double Waiting, double Kv, double Count = 1);
 
     /// <summary>Forget the last line and the preemption count (a new run, a replay, another mode).</summary>
     public void Reset()
@@ -64,7 +64,9 @@ public sealed class AssistNarrator
             if (!double.IsNaN(_preemptions) && pre > _preemptions)
             {
                 _preemptedAt = hubNow;
-                _due = new Moment(Now("now_running", "running"), Now("now_waiting", "waiting"), Now("now_kv", "kv"));
+                // A reading can count several; and one not yet shown is told with this one, not dropped.
+                _due = new Moment(Now("now_running", "running"), Now("now_waiting", "waiting"), Now("now_kv", "kv"),
+                                  pre - _preemptions + (_due?.Count ?? 0));
             }
             _preemptions = pre;
         }
@@ -146,13 +148,23 @@ public sealed class AssistNarrator
         double stepMs = values("step_ms");
         bool stepNow = double.IsFinite(stepMs) && stepMs > 0;
         double pace = stepNow ? stepMs : itl;
-        bool mixed = !stepNow && pace > 0 && credited;
+        // A server's pace is the last reading's mean. Tokens per second times seconds per token is how many decoded on
+        // average over that reading, idle time included: idle time lowers it but not the pace, so only a count clearly
+        // above this one shows a bigger batch set the pace (one that drained during the reading). Then the pace is said
+        // as that reading's. A batch that grew comes with a prefill ending, and the mixed note says it as the reading's.
+        double sharing = tokps * pace / 1000;
+        bool other = !stepNow && pace > 0 && tokps > 0 && sharing > running * 1.25 + 0.5;
+        bool mixed = !stepNow && pace > 0 && credited && !other;
+        string WindowPace() => $" Over the last reading about {N(sharing)} sequences were decoding on average, more than now, and a token came every {N(pace, "0.0")} ms: that reading's pace, not this batch's."
+            + (credited ? " A prompt's prefill also ended during it, so some of its steps computed prompt chunks too, which lengthens them." : "");
         string Every(string subject, bool about = false) =>
             pace <= 0 ? "."
+            : stepNow && two ? $", so {subject} gets a token per step of its replica; the slower replica's last step took {N(pace, "0.0")} ms."
             : stepNow ? $", so {subject} gets a token per step, and the last step took {N(pace, "0.0")} ms."
             : $", so {subject} gets a token {(about ? "about " : "")}every {N(pace, "0.0")} ms.";
         string MixedNote() => $" A prompt's prefill also ended during the last reading, so some of its steps computed prompt chunks too, which lengthens them: a token came every {N(pace, "0.0")} ms over that reading.";
-        string Decode(string lead, string subject, bool about = false) => mixed ? lead + "." + MixedNote() : lead + Every(subject, about);
+        string Decode(string lead, string subject, bool about = false) =>
+            other ? lead + "." + WindowPace() : mixed ? lead + "." + MixedNote() : lead + Every(subject, about);
         // A server's first reading has nothing to compare with: running requests may be prefilling or decoding.
         bool unsure = running > 0 && !sim && !stepsKnown && !(pending > 0);
         (string, string, double) Unsure() => ("running", $"{Req(running)} running on the server. Its next reading will show whether {(running == 1 ? "it is" : "they are")} prefilling or decoding.", running);
@@ -160,8 +172,11 @@ public sealed class AssistNarrator
         // with nothing running either it has finished since.
         string AfterPreempt(Moment m, string where) =>
             m.Waiting > 0 ? $"{Req(m.Waiting)} waiting{where}"
-            : m.Running > 0 ? $"Nothing waiting{where} by then: it is already running again"
-            : $"Nothing running or waiting{where} by then: it has finished since";
+            : m.Running > 0 ? $"Nothing waiting{where} by then: {(m.Count > 1 ? "they are" : "it is")} already running again"
+            : $"Nothing running or waiting{where} by then: {(m.Count > 1 ? "they have" : "it has")} finished since";
+        string Paused(Moment m, string there) => m.Count > 1
+            ? $"paused {N(m.Count)} running requests{there}, freed their cache and recomputes them"
+            : $"paused a running request{there}, freed its cache and recomputes it";
 
         if (!reading)
         {
@@ -176,7 +191,7 @@ public sealed class AssistNarrator
         if (two)
         {
             if (preempted is { } p2)
-                return ("preempt", $"Preemption: a replica's KV cache ran out of blocks, so vLLM paused a running request there, freed its cache and recomputes it when there's room. {AfterPreempt(p2, " on the two replicas")}.", double.NaN);
+                return ("preempt", $"Preemption: a replica's KV cache ran out of blocks, so vLLM {Paused(p2, " there")} when there's room. {AfterPreempt(p2, " on the two replicas")}.", double.NaN);
             if (waiting > 0 && known)
                 return (int)why switch
                 {
@@ -203,7 +218,7 @@ public sealed class AssistNarrator
             }
         }
         if (preempted is { } p)
-            return ("preempt", $"Preemption: the KV cache ran out of blocks, so vLLM paused a running request, freed its cache and recomputes it when there's room. {AfterPreempt(p, "")}, KV cache {N(p.Kv)}% full {(sim ? "at that moment" : "at that reading")}.", double.NaN);
+            return ("preempt", $"Preemption: the KV cache ran out of blocks, so vLLM {Paused(p, "")} when there's room. {AfterPreempt(p, "")}, KV cache {N(p.Kv)}% full {(sim ? "at that moment" : "at that reading")}.", double.NaN);
         if (waiting > 0 && known)
             return (int)why switch
             {
@@ -226,7 +241,7 @@ public sealed class AssistNarrator
         {
             double stepTokens = values("prefill_step_tokens");
             if (sim && double.IsFinite(stepTokens) && stepTokens > 0)
-                return ("prefill", $"Prefill: the last step computed {N(stepTokens, "#,0")} prompt tokens, a chunk of each prompt being prefilled (tokens found in the prefix cache are skipped). A request gets its first token once its whole prompt is in.", stepTokens);
+                return ("prefill", $"Prefill: {(two ? "the two replicas' last steps computed " + N(stepTokens, "#,0") + " prompt tokens between them" : "the last step computed " + N(stepTokens, "#,0") + " prompt tokens")}, a chunk of each prompt being prefilled (tokens found in the prefix cache are skipped). A request gets its first token once its whole prompt is in.", stepTokens);
             // Others decoding in the same steps: tokens came during the reading.
             string shared = !sim && stepsKnown && gen >= 0.5 ? " Requests already decoding share those steps, so their tokens come slower." : "";
             return ("prefill", pending > 0
@@ -241,7 +256,9 @@ public sealed class AssistNarrator
         if (running >= 2)
             return ("decode", Decode($"Decode: {N(running)} sequences share each step. A step reads {cost}, plus each sequence's KV cache", "every one of them") + maybe, pace);
         if (running == 1)
-            return ("alone", mixed
+            return ("alone", other
+                ? $"One sequence decoding: each step reads {cost} for a single token.{WindowPace()} More users would share that cost."
+                : mixed
                 ? $"One sequence decoding: each step reads {cost} for a single token.{MixedNote()} More users would share that cost."
                 : $"One sequence decoding: each step reads {cost} for a single token{(pace > 0 ? $": {N(pace, "0.0")} ms per token" : "")}. More users would share that cost.{maybe}", pace);
         // Sent but not yet counted: a server's metrics are read a poll behind what the agents send; the simulator's

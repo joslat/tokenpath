@@ -68,7 +68,7 @@ public class AssistTests
     public void With_two_replicas_the_line_speaks_of_each_replicas_own_step_and_queue()
     {
         var a = new AssistNarrator();
-        (string, double)[] two = [("replicas", 2), ("tokps", 900), ("itl_ms", 4.4), ("floor_ms", 2.68), ("bandwidth_gbs", 448), ("fixed_ms", 1.05)];
+        (string, double)[] two = [("replicas", 2), ("tokps", 1590), ("itl_ms", 4.4), ("floor_ms", 2.68), ("bandwidth_gbs", 448), ("fixed_ms", 1.05)];
         string decode = a.Describe(V([.. two, ("running", 7), ("replica_one_running", 4), ("replica_two_running", 3)]), 1, 0);
         Assert.StartsWith("Decode on two replicas, 4 and 3 sequences: each replica's step reads", decode);
         Assert.EndsWith("so a sequence gets a token about every 4.4 ms.", decode);
@@ -135,7 +135,7 @@ public class AssistTests
         Assert.DoesNotContain("92.1", sim);
         a.Reset();
         // A real server: the last reading's mean. If its steps also computed prompts, it says so rather than blame KV reads.
-        string mixed = a.Describe(V([.. model, ("running", 16), ("itl_ms", 92.1), ("prefill_tokps", 900), ("tokps", 1000)]), 1, 0);
+        string mixed = a.Describe(V([.. model, ("running", 16), ("itl_ms", 92.1), ("prefill_tokps", 900), ("tokps", 174)]), 1, 0);
         Assert.Contains("A prompt's prefill also ended during the last reading", mixed);
         Assert.Contains("a token came every 92.1 ms over that reading", mixed);
         Assert.DoesNotContain("tokens/s", mixed);
@@ -240,10 +240,13 @@ public class AssistTests
     public void A_prompt_credited_while_tokens_decoded_is_decode_with_the_mixed_note_not_a_prefill()
     {
         var a = new AssistNarrator();
-        // The sample's reading at 1.43 s: the queue drained, its prompts credited, nothing pending.
-        string line = a.Describe(V(("running", 16), ("tokps", 900), ("itl_ms", 12.4), ("prefill_tokps", 25000), ("hit", 60), ("prefill_pending", 0)), 1, 0);
+        // The sample's reading at 1.43 s: the queue drained, its prompts credited, nothing pending. The batch grew during
+        // the reading (about 12 decoded on average, 16 now): the mixed note says the pace as the reading's.
+        string line = a.Describe(V(("running", 16), ("tokps", 348), ("itl_ms", 35.1), ("prefill_tokps", 41000), ("hit", 60), ("prefill_pending", 0)), 1, 0);
         Assert.StartsWith("Decode: 16 sequences share each step", line);
         Assert.Contains("A prompt's prefill also ended during the last reading", line);
+        Assert.Contains("a token came every 35.1 ms over that reading", line);
+        Assert.DoesNotContain("on average", line);
         a.Reset();
         // Unknown (a queue before it) and tokens decoded: still decode.
         Assert.StartsWith("Decode: 16 sequences", a.Describe(V(("running", 16), ("tokps", 900), ("itl_ms", 12.4), ("prefill_tokps", 25000), ("hit", 0)), 1, 0));
@@ -281,6 +284,67 @@ public class AssistTests
         var b = After();
         Assert.StartsWith("12 requests waiting", b.Describe(V(Q(1, 12)), 4.8, 4.8));
         Assert.StartsWith("Preemption", b.Describe(V(Q(2, 12)), 4.9, 4.9));
+    }
+
+    [Fact]
+    public void A_pace_set_by_a_bigger_batch_is_said_as_the_last_reading_s()
+    {
+        (string, double)[] model = [("floor_ms", 2.68), ("bandwidth_gbs", 448), ("fixed_ms", 1.05)];
+        // The sample at 1.93 s: 16 ran most of the reading and 2 at its end. 843 tok/s at 16.3 ms is about 14 on average.
+        string drained = new AssistNarrator().Describe(V([.. model, ("running", 2), ("tokps", 843), ("itl_ms", 16.3)]), 1, 0);
+        Assert.StartsWith("Decode: 2 sequences share each step. A step reads", drained);
+        Assert.Contains("Over the last reading about 14 sequences were decoding on average, more than now, and a token came every 16.3 ms: that reading's pace, not this batch's.", drained);
+        Assert.DoesNotContain("every one of them gets a token", drained);
+        // The same batch all through (2 at 5.8 ms is about 345 tok/s): its own pace.
+        string same = new AssistNarrator().Describe(V([.. model, ("running", 2), ("tokps", 345), ("itl_ms", 5.8)]), 1, 0);
+        Assert.Contains("so every one of them gets a token every 5.8 ms.", same);
+        Assert.DoesNotContain("on average", same);
+        // Idle for half the reading, between two rounds of 2 (about 1 on average): idle time doesn't change the pace.
+        string idle = new AssistNarrator().Describe(V([.. model, ("running", 2), ("tokps", 172), ("itl_ms", 5.8)]), 1, 0);
+        Assert.Contains("so every one of them gets a token every 5.8 ms.", idle);
+        Assert.DoesNotContain("on average", idle);
+        // Alone at the end of a busy reading.
+        string alone = new AssistNarrator().Describe(V([.. model, ("running", 1), ("tokps", 600), ("itl_ms", 10.0)]), 1, 0);
+        Assert.StartsWith("One sequence decoding", alone);
+        Assert.Contains("about 6 sequences were decoding on average, more than now", alone);
+        Assert.DoesNotContain("ms per token", alone);
+        // Two replicas: 4 run on replica 2 now, about 15 decoded on average over the reading.
+        string two = new AssistNarrator().Describe(V([.. model, ("replicas", 2), ("running", 4), ("replica_one_running", 0), ("replica_two_running", 4), ("tokps", 1700), ("itl_ms", 8.8)]), 1, 0);
+        Assert.StartsWith("Decode: all 4 sequences on replica 2, the other idle", two);
+        Assert.Contains("about 15 sequences were decoding on average", two);
+        // Simulated: the step is this moment's, never a window's; with two replicas, the slower one's.
+        string sim = new AssistNarrator().Describe(V([.. model, ("replicas", 2), ("running", 6), ("replica_one_running", 3), ("replica_two_running", 3), ("tokps", 100), ("itl_ms", 30), ("step_ms", 9.5), ("prefill_now", 0)]), 1, 0);
+        Assert.Contains("gets a token per step of its replica; the slower replica's last step took 9.5 ms", sim);
+        Assert.DoesNotContain("on average", sim);
+    }
+
+    [Fact]
+    public void Two_replicas_prefill_and_several_preemptions_are_counted_as_they_are()
+    {
+        // Simulated, two replicas: the prompt tokens are both replicas' last steps, never one step's.
+        string two = new AssistNarrator().Describe(V(("replicas", 2), ("running", 4), ("replica_one_running", 2), ("replica_two_running", 2), ("prefill_now", 2), ("prefill_step_tokens", 3955), ("step_ms", 40)), 1, 0);
+        Assert.StartsWith("Prefill: the two replicas' last steps computed 3,955 prompt tokens between them", two);
+        Assert.StartsWith("Prefill: the last step computed 1,900 prompt tokens", new AssistNarrator().Describe(V(("running", 2), ("prefill_now", 1), ("prefill_step_tokens", 1900), ("step_ms", 40)), 1, 0));
+        // A reading that counted two preemptions says two.
+        (string, double)[] Q(double pre, double running, double waiting) => [("preemptions", pre), ("running", running), ("waiting", waiting), ("kv", 97)];
+        var a = new AssistNarrator();
+        a.Describe(V(Q(3, 6, 4)), 1.0, 1.0);
+        string both = a.Describe(V(Q(5, 6, 4)), 1.5, 1.5);
+        Assert.Contains("vLLM paused 2 running requests, freed their cache and recomputes them when there's room", both);
+        // One counted while another still waited to be shown is told with it, not dropped.
+        var b = new AssistNarrator();
+        b.Describe(V(Q(0, 6, 4)), 1.0, 1.0);
+        b.Describe(V(Q(1, 6, 4)), 1.1, 1.1);
+        b.Describe(V(Q(1, 6, 4)), 3.7, 3.7);                   // the line after
+        b.Describe(V(Q(2, 6, 4)), 3.8, 3.8);                   // due behind it
+        b.Describe(V(Q(3, 0, 0)), 4.2, 4.2);                   // another, at a reading with nothing left
+        string late = b.Describe(V(Q(3, 0, 0)), 4.75, 4.75);
+        Assert.Contains("paused 2 running requests", late);
+        Assert.Contains("Nothing running or waiting by then: they have finished since", late);
+        // One preemption says one.
+        var c = new AssistNarrator();
+        c.Describe(V(Q(0, 6, 4)), 1.0, 1.0);
+        Assert.Contains("paused a running request, freed its cache and recomputes it", c.Describe(V(Q(1, 6, 4)), 1.5, 1.5));
     }
 
     [Theory]
