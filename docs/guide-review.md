@@ -1395,3 +1395,42 @@ Checks after the fixes:
     source, the simulator's per-replica counts, a quoted prompt rate;
   - the import: the export's name check, folder spellings, the retired mark, the readable backup, the `old`
     folder.
+
+## Round 49: Assist after a queue drains, and the import's last lows
+
+Two fresh reviewers again. One ran Assist over the four bundled recordings at 1× and 4×, over all six Simulated
+scenarios (three also at ¼×), and over Simulated runs recorded and replayed. It logged each line beside the true
+state, and fed the hub readings built by hand. The other tried round 48's import checks against real `runs/` names and
+both directions between Linux and Windows. **Assist had one high issue and two medium; the import had none.** All are
+fixed, each with a test that fails when its fix is taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R49-1 | high | The sample's queue drains at 1.43 s. Assist then said "Prefill: the engine is computing a prompt…" for a second, while 3 requests decoded and 13 agents ran a tool. A replayed Simulated recording did the same. The pending count is unknown after a queue, and the fallback guessed a prefill from the prompt counter. That counter only grows when a prefill *ends*, so the guess was wrong at every queue drain. | The fallback is gone. A prompt credited during a reading has finished its prefill, so with tokens decoded the line is decode, with the note that a prefill also ended. |
+| R49-2 | medium | A request held back by a full cache is queried again at each try. If such a wait started and ended between two readings that both showed no queue, the extra queries stayed in the count: "Prefill: 6,825 prompt tokens…" for three readings while tokens decoded at 800/s. | The count is measured from a reading known to have nothing pending: nothing running or waiting, or queries back to equal credits. It holds only while no retry can have happened: no queue, no preemption, and the cache under 90% at each reading. Otherwise it is unknown until the next such reading. Stories 1 and 2 stay under 50% of the cache and still show 12,000 exactly. Tests with readings built by hand cover each case. |
+| R49-3 | medium | "Decode: 2 sequences share each step" stayed up while readings said 16, then 9, up to 2.5 s. At 4× a whole round was described as 2 sequences. A refresh looked only at the pace. | A change of more than a quarter in how many requests run refreshes the line after its second. Test. |
+
+Lows fixed:
+- Assist:
+  - The pending count read 8,000 for a 12,000-token prompt after a queue (prompts from the queue credited against it). It stays unknown now until a reading known to have nothing pending. Test.
+  - "…will recompute it when there's room. 0 requests waiting" now says "Nothing waiting by then: it is already running again". Test.
+  - Preemption lines filled about 95% of story 3, and a queue's reason showed for 30 ms. A preemption's line now holds 2.5 s from its first preemption (later ones refresh its numbers, not its time). The line after it keeps its second before the next preemption takes over. Test.
+  - In Simulated, "The next is a request vLLM preempted" came before the "Preemption:" line: the count came from the 500 ms poll, the reason from this moment. The count is this moment's now. Test.
+  - "1 request running… whether it is prefilling", and "both sequences on replica 2". Test.
+  - `prefill_tokps` is described as prompt tokens *credited* per second, credited when a prefill ends.
+  - The replay test checks Prefill from 0.3 s after the long prompt's first reading, a margin for a lagging replay. It now also checks the sample shows no Prefill from 1.6 to 2.9 s.
+- Import:
+  - A failed recovery offered the newest other backup as "most likely made just before it". Every other backup is older and would undo an earlier import too. It is offered only when the mark can't say which backup is this one's. Test.
+  - A mark that is valid JSON but not an object made the window fail at every start. Its recovery now fails with a message, and the window opens whatever a recovery throws. Test.
+  - A mark held open by another program while its recovery succeeded was applied again at the next start. Deleting the stage removed the rest first. A recovered stage now gets a marker, and the stage is deleted only once its mark is gone. Test, Windows.
+  - Export's message for a refused name showed any key in that name whole on screen. It is masked. Test.
+  - A damaged lab notebook exported, and the other machine then refused the whole file. Export now names it. Test.
+  - A backup with a damaged file inside was still offered as the way back. The message now names the damaged file instead of calling the backup "not a progress file". Test.
+  - The search for a readable backup opens them newest first and stops at the first that reads.
+
+Checks after the fixes:
+- Tests: InferenceLabs 303 (4 skipped without WSL), Observatory 296 (3 skipped without a server), InferenceSizer 73.
+- The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
+- Taking out each fix fails its test. Checked for:
+  - Assist and the hub: the old fallback, re-anchoring when queries equal credits, the full cache, a preemption, the idle base, the running count, the preemption hold, the line after a preemption, the simulator's count, the "nothing waiting" wording;
+  - the import: the earlier backup, the mark's shape (with the wider catch out too), deleting around a held mark, the recovered marker, the damaged file, the notebook check, the masked name.

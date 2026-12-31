@@ -130,6 +130,7 @@ public sealed class Narrator
         _values["replaying"] = hub.Replay is not null ? 1 : 0;
         _values["prefill_step_tokens"] = hub.SimPrefillTokens ?? double.NaN;
         _values["prefill_pending"] = hub.PrefillPendingTokens ?? double.NaN;
+        _values["now_preemptions"] = hub.SimPreemptions ?? double.NaN;
         // Two replicas behind a router: each replica's own hit rate so far, from its engine's series.
         var engines = m?.Engines;
         _values["replicas"] = hub.Server.Replicas;

@@ -42,8 +42,9 @@ public class AssistTests
         Assert.StartsWith("Prefill: the engine is computing a prompt", a.Describe(V(("running", 4), ("prefill_now", 1), ("tokps", 300)), 1, 27));
         a.Reset();
         // A server's counters give no rate of prompt tokens computed: the line quotes none.
+        // A prompt credited during the reading has ended its prefill: no sign of one under way, and no rate.
         string prefill = a.Describe(V(("running", 4), ("prefill_tokps", 12000), ("hit", 75), ("tokps", 300)), 1, 30);
-        Assert.StartsWith("Prefill: the engine is computing a prompt", prefill);
+        Assert.StartsWith("Decode: 4 sequences", prefill);
         Assert.DoesNotContain("tokens/s", prefill);
         a.Reset();
         string decode = a.Describe(V(("running", 4), ("tokps", 900), ("itl_ms", 4.4), ("floor_ms", 2.68), ("bandwidth_gbs", 448), ("fixed_ms", 1.05)), 1, 40);
@@ -71,6 +72,7 @@ public class AssistTests
         string decode = a.Describe(V([.. two, ("running", 7), ("replica_one_running", 4), ("replica_two_running", 3)]), 1, 0);
         Assert.StartsWith("Decode on two replicas, 4 and 3 sequences: each replica's step reads", decode);
         Assert.EndsWith("so a sequence gets a token about every 4.4 ms.", decode);
+        Assert.StartsWith("Decode: both sequences on replica 2, the other idle", new AssistNarrator().Describe(V([.. two, ("running", 2), ("replica_one_running", 0), ("replica_two_running", 2)]), 1, 0));
         Assert.DoesNotContain("share each step", decode);
         a.Reset();
         string idle = a.Describe(V([.. two, ("running", 3), ("replica_one_running", 0), ("replica_two_running", 3)]), 1, 0);
@@ -168,7 +170,7 @@ public class AssistTests
         Assert.DoesNotContain("share those steps", still);
         a.Reset();
         // A first reading, with nothing to compare: neither is claimed.
-        Assert.StartsWith("1 request running on the server. Its next reading will show whether they are prefilling or decoding.", a.Describe(V(("running", 1), ("itl_ms", 7.6)), 1, 0));
+        Assert.StartsWith("1 request running on the server. Its next reading will show whether it is prefilling or decoding.", a.Describe(V(("running", 1), ("itl_ms", 7.6)), 1, 0));
         a.Reset();
         // The simulator knows its last step's prompt tokens.
         Assert.StartsWith("Prefill: the last step computed 512 prompt tokens", a.Describe(V(("running", 2), ("prefill_now", 1), ("prefill_step_tokens", 512), ("now_running", 2), ("now_waiting", 0)), 1, 0));
@@ -179,23 +181,88 @@ public class AssistTests
     {
         // Story 2's readings: a 12,000-token prompt admitted, four agents decoding beside it, then its prefill ends.
         var hub = new ObservatoryHub();
-        void Read(double at, double running, double waiting, double prompt, double queries) =>
-            hub.OnMetrics(new MetricsSnapshot { At = at, Running = running, Waiting = waiting, PromptTokens = prompt, PrefixQueries = queries, PrefixHits = 0 });
+        void Read(double at, double running, double waiting, double prompt, double queries, double kv = 0.3, double pre = 0) =>
+            hub.OnMetrics(new MetricsSnapshot { At = at, Running = running, Waiting = waiting, PromptTokens = prompt, PrefixQueries = queries, PrefixHits = 0, KvUsage = kv, Preemptions = pre });
         Read(0.00, 1, 0, 145922, 145922);
-        Assert.Null(hub.PrefillPendingTokens);                       // one reading: nothing to compare
+        Assert.Equal(0, hub.PrefillPendingTokens);                   // every query credited: nothing pending
         Read(0.35, 1, 0, 145922, 157922);
         Assert.Equal(12000, hub.PrefillPendingTokens);
         Read(0.85, 5, 0, 154170, 166170);
         Assert.Equal(12000, hub.PrefillPendingTokens);               // the agents' prompts came and went beside it
         Read(1.35, 2, 0, 166170, 166170);
         Assert.Equal(0, hub.PrefillPendingTokens);
-        // Requests waiting are queried again at each try: the count can't be told then.
+        // Requests waiting can be queried again at each try: the count can't be told then.
         Read(1.85, 6, 3, 166170, 180000);
         Assert.Null(hub.PrefillPendingTokens);
-        Read(2.35, 0, 0, 176000, 190000);
+        // Nor after, while queries exceed credits: some of the excess may be retries, never credited.
+        Read(2.35, 4, 0, 176000, 190000);
         Assert.Null(hub.PrefillPendingTokens);
-        Read(2.85, 0, 0, 176000, 190000);
-        Assert.Equal(0, hub.PrefillPendingTokens);                   // idle: nothing can be in prefill
+        Read(2.85, 0, 0, 180000, 190000);
+        Assert.Equal(0, hub.PrefillPendingTokens);                   // idle: nothing can be in prefill, and a new base
+        Read(3.35, 1, 0, 180000, 202000);
+        Assert.Equal(12000, hub.PrefillPendingTokens);               // measured from that base: the 10,000 of retries aren't
+        // A cache this full can hold a request back between two readings: retries the readings don't show.
+        Read(3.85, 3, 0, 180000, 210000, kv: 0.95);
+        Assert.Null(hub.PrefillPendingTokens);
+        Read(4.35, 3, 0, 190000, 210000);
+        Assert.Null(hub.PrefillPendingTokens);
+        Read(4.85, 0, 0, 202000, 214000);
+        Assert.Equal(0, hub.PrefillPendingTokens);
+        // A preemption: its request is queried again when admitted again.
+        Read(5.35, 2, 0, 202000, 216000, pre: 1);
+        Assert.Null(hub.PrefillPendingTokens);
+    }
+
+    [Fact]
+    public void A_prompt_credited_while_tokens_decoded_is_decode_with_the_mixed_note_not_a_prefill()
+    {
+        var a = new AssistNarrator();
+        // The sample's reading at 1.43 s: the queue drained, its prompts credited, nothing pending.
+        string line = a.Describe(V(("running", 16), ("tokps", 900), ("itl_ms", 12.4), ("prefill_tokps", 25000), ("hit", 60), ("prefill_pending", 0)), 1, 0);
+        Assert.StartsWith("Decode: 16 sequences share each step", line);
+        Assert.Contains("A prompt's prefill also ended during the last reading", line);
+        a.Reset();
+        // Unknown (a queue before it) and tokens decoded: still decode.
+        Assert.StartsWith("Decode: 16 sequences", a.Describe(V(("running", 16), ("tokps", 900), ("itl_ms", 12.4), ("prefill_tokps", 25000), ("hit", 0)), 1, 0));
+    }
+
+    [Fact]
+    public void The_decode_line_follows_the_number_of_sequences_once_it_has_had_its_second()
+    {
+        var a = new AssistNarrator();
+        Assert.StartsWith("Decode: 2 sequences", a.Describe(V(("running", 2), ("tokps", 300), ("itl_ms", 6.6)), 1, 0));
+        Assert.StartsWith("Decode: 2 sequences", a.Describe(V(("running", 16), ("tokps", 1900), ("itl_ms", 6.9)), 1.5, 0.5));
+        Assert.StartsWith("Decode: 16 sequences", a.Describe(V(("running", 16), ("tokps", 1900), ("itl_ms", 6.9)), 2.1, 1.1));
+    }
+
+    [Fact]
+    public void A_preemption_s_line_holds_from_its_first_and_the_line_after_it_gets_its_second()
+    {
+        var a = new AssistNarrator();
+        (string, double)[] Q(double pre, double waiting) => [("preemptions", pre), ("running", 6), ("waiting", waiting), ("kv", 97)];
+        a.Describe(V(Q(0, 11)), 1.0, 0);
+        Assert.StartsWith("Preemption", a.Describe(V(Q(1, 11)), 1.1, 0.1));
+        Assert.StartsWith("Preemption", a.Describe(V(Q(2, 11)), 1.5, 1.2));     // refreshed: a new one
+        Assert.StartsWith("Preemption", a.Describe(V(Q(3, 11)), 2.4, 2.3));     // refreshed again, and still in its hold
+        // The hold counts from the first: a preemption every second doesn't keep the queue's reason off the line.
+        Assert.StartsWith("11 requests waiting", a.Describe(V(Q(3, 11)), 3.3, 2.7));
+        Assert.StartsWith("11 requests waiting", a.Describe(V(Q(4, 11)), 3.4, 2.8));   // its second first
+        Assert.StartsWith("Preemption", a.Describe(V(Q(5, 11)), 3.9, 3.8));
+        a.Reset();
+        // Nothing waiting at the reading that counted it: the preempted request already runs again.
+        a.Describe(V(Q(0, 0)), 1.0, 0);
+        string none = a.Describe(V(Q(1, 0)), 1.1, 0.1);
+        Assert.Contains("Nothing waiting by then: it is already running again", none);
+        Assert.DoesNotContain("0 requests", none);
+    }
+
+    [Fact]
+    public void In_Simulated_a_preemption_counts_at_the_moment_its_reason_does()
+    {
+        var a = new AssistNarrator();
+        a.Describe(V(("preemptions", 0), ("now_preemptions", 0), ("running", 6), ("now_running", 6), ("now_waiting", 3), ("now_kv", 99), ("wait_reason", 2)), 1.0, 0);
+        // The poll hasn't seen it yet; the engine has, and its waiting request's reason already says so.
+        Assert.StartsWith("Preemption", a.Describe(V(("preemptions", 0), ("now_preemptions", 1), ("running", 6), ("now_running", 6), ("now_waiting", 3), ("now_kv", 99), ("wait_reason", 4)), 1.1, 0.1));
     }
 
     [Fact]

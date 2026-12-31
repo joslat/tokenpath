@@ -53,6 +53,8 @@ public static class ProgressArchive
     public sealed class ArchiveException(string message, bool changed = false) : Exception(Masked(message))
     {
         public bool Changed { get; } = changed;
+        /// <summary>A file in the archive that won't unpack, though its list of files reads.</summary>
+        public bool DamagedFile { get; init; }
     }
 
     /// <summary>Text with every key in it cut to its prefix: keys of the known shapes, and the values of key variables.</summary>
@@ -178,29 +180,44 @@ public static class ProgressArchive
     public static int Export(string runs, string zipPath, IEnumerable<string>? secrets = null)
     {
         var items = Collect(runs);
-        if (Untravelled(items) is { } name) throw new ArchiveException(NameMessage(name));
+        if (WontTravel(items) is { } why) throw new ArchiveException(why);
         var keys = (secrets ?? EnvironmentKeys()).ToList();
         if (FindKey(items, keys) is { } hit) throw new ArchiveException(KeyMessage(hit));
         WriteTo(items, zipPath, keys);
         return items.Count;
     }
 
-    /// <summary>The first file whose name an import refuses (a Windows short name, a device name, a trailing dot),
-    /// so the export names it here rather than the other machine refusing the whole file.</summary>
-    public static string? Untravelled(IEnumerable<Item> items)
+    /// <summary>Why another machine's import would refuse this progress, or null: a file whose name it refuses (a
+    /// Windows short name, a device name, a trailing dot), or a lab notebook it can't read. The export says so here,
+    /// naming the file, rather than the other machine refusing the whole file. Masked: a name can hold a key.</summary>
+    public static string? WontTravel(IEnumerable<Item> items)
     {
         foreach (var i in items)
         {
-            try { SafeName(i.Name); }
-            catch (ArchiveException) { return i.Name; }
             var parts = i.Name.Split('/');
-            if (parts.Length == 2 && parts[1] != "notebook.json" && parts[1].Equals("notebook.json", StringComparison.OrdinalIgnoreCase)) return i.Name;
+            bool badName = parts.Length == 2 && parts[1] != "notebook.json" && parts[1].Equals("notebook.json", StringComparison.OrdinalIgnoreCase);
+            if (!badName) try { SafeName(i.Name); } catch (ArchiveException) { badName = true; }
+            if (badName)
+                return Masked($"Not exported: runs/{Shorten(i.Name)} has a name another machine's import refuses (one Windows uses for short names or devices, or another spelling of notebook.json). Rename or delete it, then export again.");
+            if (parts.Length == 2 && parts[1] == "notebook.json" && parts[0] is not ("calculator" or "observe") && !NotebookReads(i.FullPath))
+                return Masked($"Not exported: runs/{Shorten(i.Name)} can't be read, and another machine's import would refuse the whole file for it. Open that lab and save it again, or delete the file (its predictions and answers go with it), then export again.");
         }
         return null;
     }
 
-    public static string NameMessage(string name) =>
-        $"Not exported: runs/{name} has a name another machine's import refuses (one Windows uses for short names or devices, or another spelling of notebook.json). Rename or delete it, then export again.";
+    /// <summary>Read as an import reads a progress file's notebook.</summary>
+    static bool NotebookReads(string path)
+    {
+        try
+        {
+            if (new FileInfo(path).Length > MaxJson) return false;
+            using var r = new StreamReader(path, detectEncodingFromByteOrderMarks: true);
+            JsonSerializer.Deserialize<Notebook>(r.ReadToEnd(), ContentLoader.Json);
+            return true;
+        }
+        catch (Exception ex) when (ex is JsonException or ArgumentException or NotSupportedException) { return false; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return true; }   // the export's own read says so
+    }
 
     public static string KeyMessage((string File, string What) hit) =>
         $"Not exported: {hit.File} holds what looks like {hit.What}. Keys never go into a progress file: remove it from that file (or delete the file), then export again.";
@@ -342,7 +359,7 @@ public static class ProgressArchive
         catch (InvalidDataException) { throw new ArchiveException("This isn't a progress file: it can't be read as a zip."); }
     }
 
-    static ArchiveException Damaged(string name) => new($"This progress file is damaged: {Shorten(name)} can't be unpacked, so nothing was imported.");
+    static ArchiveException Damaged(string name) => new($"This progress file is damaged: {Shorten(name)} can't be unpacked, so nothing was imported.") { DamagedFile = true };
 
     /// <summary>As <see cref="Inspect(ZipArchive)"/>, with a zip whose list of files is damaged said so.</summary>
     static Preview InspectChecked(ZipArchive zip)
@@ -480,6 +497,8 @@ public static class ProgressArchive
     const string StageMark = "import.json";
     /// <summary>A mark that was tried and failed, or an import that stopped part-way: never applied by itself.</summary>
     const string StoppedMark = "import.stopped.json";
+    /// <summary>Written once a recovery has put things back: its stage is only cleared after, never applied again.</summary>
+    const string RecoveredMark = "import.recovered";
     /// <summary>Held open, unshared, while an import runs: a stage whose lock can't be had is another window's, live.</summary>
     const string StageLock = "lock";
 
@@ -774,18 +793,20 @@ public static class ProgressArchive
             FileStream? held;
             try { held = new FileStream(Path.Combine(stage, StageLock), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { continue; }
-            if (!Directory.Exists(stage) || (!File.Exists(mark) && !File.Exists(Path.Combine(stage, StoppedMark)) && !Directory.Exists(Path.Combine(stage, "old")) && !Directory.Exists(Path.Combine(stage, "new"))))
+            if (!Directory.Exists(stage) || File.Exists(Path.Combine(stage, RecoveredMark))
+                || (!File.Exists(mark) && !File.Exists(Path.Combine(stage, StoppedMark)) && !Directory.Exists(Path.Combine(stage, "old")) && !Directory.Exists(Path.Combine(stage, "new"))))
             {
-                // Another start finished with it just before: nothing left but its lock.
+                // Another start finished with it just before (nothing left but its lock), or it was recovered and
+                // only its clean-up failed: never applied again over work done since.
                 held.Dispose();
-                try { Directory.Delete(stage, recursive: true); } catch { }
+                ClearRecovered(stage, mark);
                 continue;
             }
             if (File.Exists(mark))
             {
                 string? backup = null;
-                try { backup = Str(JsonNode.Parse(File.ReadAllText(mark))?["backup"]); }
-                catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { }
+                try { backup = JsonNode.Parse(File.ReadAllText(mark)) is JsonObject o ? Str(o["backup"]) : null; }
+                catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or InvalidOperationException or ArgumentException) { }
                 var path = backup == null ? null : Path.Combine(runs, backup.Replace('/', Path.DirectorySeparatorChar));
                 try
                 {
@@ -800,14 +821,12 @@ public static class ProgressArchive
                     }
                     said.Add("An import or restore was cut off before it finished (Tokenpath closed, or the machine stopped). What was there before it is back." +
                              (done.Backup != null ? $" What it had brought so far is in runs/{Rel(runs, done.Backup)}." : ""));
-                    // Emptied while still held, so a start that finds it after sees nothing to do. A mark that won't go
-                    // (read-only, or held open) is retired, so it is never applied again over work done since.
-                    try { File.Delete(mark); } catch { }
-                    if (File.Exists(mark)) try { File.SetAttributes(mark, FileAttributes.Normal); File.Delete(mark); } catch { }
-                    if (File.Exists(mark)) try { File.Move(mark, Path.Combine(stage, StoppedMark)); } catch { }
+                    // Said done first, then emptied while still held, so a start that finds it after sees nothing to
+                    // do: a mark that won't go (read-only, or held open by another program) is never applied again.
+                    try { File.WriteAllText(Path.Combine(stage, RecoveredMark), ""); } catch { }
                     foreach (var sub in new[] { "new", "old" }) try { Directory.Delete(Path.Combine(stage, sub), recursive: true); } catch { }
                     held.Dispose();
-                    try { Directory.Delete(stage, recursive: true); } catch { }
+                    ClearRecovered(stage, mark);
                 }
                 catch (Exception ex) when (ex is ArchiveException or IOException or UnauthorizedAccessException or InvalidDataException)
                 {
@@ -815,13 +834,21 @@ public static class ProgressArchive
                     try { File.Move(mark, Path.Combine(stage, StoppedMark)); } catch { }
                     held.Dispose();   // a folder holding an open file can't move
                     var kept = KeepStage(runs, stage, now);
-                    bool readable = path != null && Readable(path);
-                    var newest = readable ? null : NewestBackup(runs, except: path);
+                    // A backup damaged inside (a file in it that won't unpack) reads its list fine: it isn't offered.
+                    bool damaged = ex is InvalidDataException or ArchiveException { DamagedFile: true };
+                    bool readable = path != null && !damaged && Readable(path);
+                    // Another backup only when the mark can't say which is this one's: any other is older, from an
+                    // earlier import, and would put back more than this one cut off.
+                    var newest = path == null ? NewestBackup(runs) : null;
                     var why = ex.Message.TrimEnd('.');
                     if (why.StartsWith("Nothing was imported: ", StringComparison.Ordinal)) why = why["Nothing was imported: ".Length..];
+                    if (why.StartsWith("This isn't a progress file: ", StringComparison.Ordinal)) why = "its backup " + why["This isn't a progress file: ".Length..];
+                    if (why.StartsWith("This progress file is damaged: ", StringComparison.Ordinal)) why = "its backup is damaged: " + why["This progress file is damaged: ".Length..].Replace(", so nothing was imported", "");
+                    else if (ex is InvalidDataException) why = "a file in its backup is damaged";
+                    if (damaged && path != null) why += $" (runs/{backup})";
                     said.Add($"An import or restore was cut off before it finished, and putting back what was there didn't work ({why}). " +
                              (readable ? $"runs/{backup} holds it: Import progress… with that file puts it back. "
-                              : path != null && File.Exists(path) ? $"Its backup, runs/{backup}, can't be read. "
+                              : path != null && File.Exists(path) && !damaged ? $"Its backup, runs/{backup}, can't be read. "
                               : "") +
                              (newest != null ? $"The newest backup, runs/{Rel(runs, newest)}, was most likely made just before it: Import progress… with that file puts it back. " : "") +
                              (HasFiles(Path.Combine(kept, "old")) ? $"What the import had moved aside is in runs/{Rel(runs, kept)}/old." : ""));
@@ -840,13 +867,11 @@ public static class ProgressArchive
         return said.Count == 0 ? null : (string.Join(" ", said), failed);
     }
 
-    static string? NewestBackup(string runs, string? except = null)
+    static string? NewestBackup(string runs)
     {
         var dir = Path.Combine(runs, BackupFolder);
-        return Directory.Exists(dir)
-            ? Directory.GetFiles(dir, "before-*.zip").Where(f => except == null || !string.Equals(Path.GetFullPath(f), Path.GetFullPath(except), StringComparison.OrdinalIgnoreCase))
-                .Where(Readable).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
-            : null;
+        // Newest first, opening only until one reads: a backup can be gigabytes.
+        return Directory.Exists(dir) ? Directory.GetFiles(dir, "before-*.zip").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault(Readable) : null;
     }
 
     /// <summary>A backup that opens and reads: only such a file is offered as the way back.</summary>
@@ -854,6 +879,17 @@ public static class ProgressArchive
     {
         try { using var zip = Open(path); InspectChecked(zip); return true; }
         catch (Exception ex) when (ex is ArchiveException or IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
+    }
+
+    /// <summary>A recovered stage's clean-up. The mark goes first: while another program holds it, the stage stays
+    /// whole, with the file that says it was recovered, so the next start only tries this again. Deleting the
+    /// folder could take that file and leave the mark.</summary>
+    static void ClearRecovered(string stage, string mark)
+    {
+        foreach (var m in new[] { mark, Path.Combine(stage, StoppedMark) })
+            if (File.Exists(m)) try { File.SetAttributes(m, FileAttributes.Normal); File.Delete(m); } catch { }
+        if (File.Exists(mark) || File.Exists(Path.Combine(stage, StoppedMark))) return;
+        try { Directory.Delete(stage, recursive: true); } catch { }
     }
 
     static bool HasFiles(string dir) => Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Any();

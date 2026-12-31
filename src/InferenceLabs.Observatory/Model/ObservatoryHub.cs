@@ -230,6 +230,8 @@ public sealed class ObservatoryHub
     /// <summary>The simulator: prompt tokens its last steps computed (both replicas), and each replica's running count.</summary>
     public double? SimPrefillTokens { get; set; }
     public double[]? SimReplicaRunning { get; set; }
+    /// <summary>The simulator's preemptions so far, at this moment (its metrics are polled every 500 ms).</summary>
+    public double? SimPreemptions { get; set; }
 
     /// <summary>
     /// Prompt tokens the server admitted whose prefill hasn't ended, from its counters: the prefix cache is queried when
@@ -238,6 +240,10 @@ public sealed class ObservatoryHub
     /// </summary>
     public double? PrefillPendingTokens => double.IsNaN(_prefillPending) ? null : _prefillPending;
     double _prefillPending = double.NaN;
+    // Prefix-cache queries minus prompt tokens credited, at a reading known to have no prefill pending: what retries
+    // (a waiting request queried again at each try, a preempted one re-admitted) added before it. NaN: no such reading.
+    double _pendingBase = double.NaN;
+    bool _pendingTrusted;
 
     public string GpuStatus
     {
@@ -622,7 +628,8 @@ public sealed class ObservatoryHub
         SeriesGeneration++;
         _startPreemptions = double.NaN;
         _lastPreemptions = double.NaN;
-        _prefillPending = double.NaN;
+        _prefillPending = _pendingBase = double.NaN;
+        _pendingTrusted = false;
         lock (_aiperfLock) { _aiperf = null; _aiperfBase = null; _serverHistory.Clear(); _gapHistory.Clear(); }
         LastTtftMean = null; LastTtftAt = null; LastTtftP50 = null; LastTtftP50Bucket = null;
         LastItlMean = null; LastItlAt = null; LastHitRate = null; LastHitAt = null;
@@ -649,6 +656,35 @@ public sealed class ObservatoryHub
         _recorder?.Record(new MetricsMissingEvent(Now));
     }
 
+    /// <summary>
+    /// Prompt tokens the server admitted whose prefill hasn't ended. vLLM queries the prefix cache with a prompt when
+    /// it admits it, and credits the prompt counter when its prefill ends, so every query not yet credited is a
+    /// prefill under way: except a waiting request's query at each failed try, and a preempted one's when it is
+    /// admitted again. So the count is measured from a reading known to have none pending (nothing running or waiting,
+    /// or queries equal to credits since that reading), and only while no retry can have happened: no request waiting,
+    /// no preemption, and the cache under 90% full at each reading. Otherwise it is unknown until the next such reading.
+    /// </summary>
+    void UpdatePrefillPending(MetricsSnapshot? prev, MetricsSnapshot now)
+    {
+        if (now is not { PrefixQueries: double q, PromptTokens: double p, Running: double running, Waiting: double waiting })
+        {
+            _prefillPending = _pendingBase = double.NaN;
+            _pendingTrusted = false;
+            return;
+        }
+        // A server restarted: its counters start over.
+        if (prev is { PrefixQueries: double q0, PromptTokens: double p0 } && (q < q0 || p < p0)) { _pendingBase = double.NaN; _pendingTrusted = false; }
+        double d = q - p;
+        if (running == 0 && waiting == 0) { _pendingBase = d; _pendingTrusted = true; _prefillPending = 0; return; }
+        // Back to the base: nothing pending, and no retry since (a retry's query is never credited).
+        if (d == (double.IsNaN(_pendingBase) ? 0 : _pendingBase)) { _pendingBase = d; _pendingTrusted = true; _prefillPending = 0; return; }
+        bool clean = prev is { Waiting: 0, KvUsage: < 0.9 } && waiting == 0 && now.KvUsage is < 0.9
+                     && !(now.Preemptions is double pre && prev.Preemptions is double pre0 && pre > pre0);
+        if (_pendingTrusted && clean && d > _pendingBase) { _prefillPending = d - _pendingBase; return; }
+        _pendingTrusted = false;
+        _prefillPending = double.NaN;
+    }
+
     /// <summary>A new metrics snapshot: derive the window, the external load, and extend the sparklines.</summary>
     public void OnMetrics(MetricsSnapshot snapshot) => OnMetrics(snapshot, null);
 
@@ -659,13 +695,7 @@ public sealed class ObservatoryHub
         var prev = _metrics;
         var window = MetricsWindow.Between(prev, snapshot);
         _metrics = snapshot;
-        if (prev is { PrefixQueries: double q0, PromptTokens: double p0, Waiting: double w0 }
-            && snapshot is { PrefixQueries: double q1, PromptTokens: double p1, Waiting: double w1, Running: double r1 }
-            && q1 >= q0 && p1 >= p0)
-            _prefillPending = w0 > 0 || w1 > 0 ? double.NaN
-                : r1 == 0 ? 0
-                : Math.Max(0, (double.IsNaN(_prefillPending) ? 0 : _prefillPending) + (q1 - q0) - (p1 - p0));
-        else _prefillPending = double.NaN;
+        UpdatePrefillPending(prev, snapshot);
         if (snapshot.Preemptions is double pre) _lastPreemptions = pre;
         // AIPerf was found before the server's first reading: the server's side starts now.
         lock (_aiperfLock)

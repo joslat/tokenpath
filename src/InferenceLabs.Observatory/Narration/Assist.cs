@@ -9,12 +9,14 @@ namespace InferenceLabs.Observatory.Narration;
 /// </summary>
 public sealed class AssistNarrator
 {
-    /// <summary>Seconds a line stays before it is refreshed with new numbers, and a preemption's line stays up: wall
-    /// seconds, or the clock's when it runs faster (a fast replay moves on sooner).</summary>
+    /// <summary>Seconds a line stays before it is refreshed with new numbers, and a preemption's line stays up (from
+    /// its first preemption: a later one refreshes its numbers, not its time): wall seconds, or the clock's when it
+    /// runs faster (a fast replay moves on sooner).</summary>
     public const double HoldSeconds = 2.5;
     /// <summary>Seconds any line stays before another replaces it, or before its numbers are refreshed when they moved a
     /// lot, counted as <see cref="HoldSeconds"/> are: no line flickers past unread. A preemption, and a line about a
-    /// moment that passes (nothing happening, requests on their way), give way at once.</summary>
+    /// moment that passes (nothing happening, requests on their way), give way at once; but the line that follows a
+    /// preemption's stays its second, so the queue it left is read before the next preemption.</summary>
     public const double MinSeconds = 1.0;
     /// <summary>Hub seconds a preemption counts as "now" (it is an instant); its line then holds for <see cref="HoldSeconds"/>.</summary>
     public const double PreemptionSeconds = 0.75;
@@ -23,14 +25,17 @@ public sealed class AssistNarrator
 
     string? _kind, _text;
     double _shownAt = double.NegativeInfinity, _shownHub = double.NegativeInfinity, _main = double.NaN, _shownPreemptedAt = double.NegativeInfinity;
+    double _kindAt = double.NegativeInfinity, _kindHub = double.NegativeInfinity, _shownRunning = double.NaN;
     double _preemptions = double.NaN, _preemptedAt = double.NegativeInfinity;
+    bool _afterPreempt;
 
     /// <summary>Forget the last line and the preemption count (a new run, a replay, another mode).</summary>
     public void Reset()
     {
         _kind = _text = null;
-        _shownAt = _shownHub = _shownPreemptedAt = _preemptedAt = double.NegativeInfinity;
-        _main = _preemptions = double.NaN;
+        _shownAt = _shownHub = _shownPreemptedAt = _preemptedAt = _kindAt = _kindHub = double.NegativeInfinity;
+        _main = _preemptions = _shownRunning = double.NaN;
+        _afterPreempt = false;
     }
 
     /// <param name="values">The narrator's values (running, waiting, kv, itl_ms…).</param>
@@ -41,25 +46,38 @@ public sealed class AssistNarrator
         double V(string k) => values.TryGetValue(k, out var v) && double.IsFinite(v) ? v : 0;
         double Raw(string k) => values.TryGetValue(k, out var v) ? v : double.NaN;
         // Only a reading counts: a failed poll (no number) isn't "none", and the next reading isn't a new preemption.
-        double pre = Raw("preemptions");
+        // The simulator's count is this moment's, as its wait reason is: a preempted request's reason never shows first.
+        double pre = double.IsFinite(Raw("now_preemptions")) ? Raw("now_preemptions") : Raw("preemptions");
         if (double.IsFinite(pre))
         {
             if (!double.IsNaN(_preemptions) && pre > _preemptions) _preemptedAt = hubNow;
             _preemptions = pre;
         }
         var (kind, text, main) = Situation(V, Raw, hubNow - _preemptedAt < PreemptionSeconds);
+        double running = double.IsFinite(Raw("now_running")) ? Raw("now_running") : Raw("running");
         bool Up(double s) => wall - _shownAt >= s || hubNow - _shownHub >= s;
+        bool KindUp(double s) => wall - _kindAt >= s || hubNow - _kindHub >= s;
         bool show = _kind == null
-            // A preemption is an instant: its line shows at once, and holds with the numbers of that moment.
-            || (kind == "preempt" && (_kind != "preempt" || (_preemptedAt > _shownPreemptedAt && Up(MinSeconds))))
-            || (_kind == "preempt" ? kind != "preempt" && (Up(HoldSeconds) || (kind is "idle" or "done" && Up(MinSeconds)))
+            // A preemption is an instant: its line shows at once (unless the line after the last one hasn't had its
+            // second), and holds with the numbers of that moment.
+            || (kind == "preempt" && (_kind != "preempt" ? !_afterPreempt || Up(MinSeconds) || Passing(_kind)
+                                                         : _preemptedAt > _shownPreemptedAt && Up(MinSeconds)))
+            || (_kind == "preempt" ? kind != "preempt" && (KindUp(HoldSeconds) || (kind is "idle" or "done" && Up(MinSeconds)))
                 : kind != _kind ? Up(MinSeconds) || Passing(_kind)
-                : Up(HoldSeconds) || (Up(MinSeconds) && Moved(main, _main)));
+                // The same kind: its numbers, or how many requests run, moved a lot.
+                : Up(HoldSeconds) || (Up(MinSeconds) && (Moved(main, _main) || Moved(running, _shownRunning))));
         if (show)
         {
+            if (kind != _kind)
+            {
+                _afterPreempt = _kind == "preempt";
+                _kindAt = wall;
+                _kindHub = hubNow;
+            }
             _kind = kind;
             _text = text;
             _main = main;
+            _shownRunning = running;
             _shownAt = wall;
             _shownHub = hubNow;
             _shownPreemptedAt = _preemptedAt;
@@ -96,9 +114,9 @@ public sealed class AssistNarrator
         bool stepsKnown = double.IsFinite(gen);                    // two readings to compare
         bool credited = v("prefill_tokps") > 0;                    // a prefill ended during the last reading
         bool sim = !double.IsNaN(prefillNow);
-        bool prefilling = sim ? prefillNow > 0
-            : pending > 0 || (running > 0 && stepsKnown && gen < 0.5)
-              || (double.IsNaN(pending) && v("prefill_tokps") * (1 - Math.Clamp(v("hit"), 0, 100) / 100) > Math.Max(200, 2 * tokps));
+        // Unknown and tokens decoded: the decode line, with the mixed note if a prefill ended meanwhile. A prompt
+        // credited during the last reading has ended its prefill, so it is no sign of one under way.
+        bool prefilling = sim ? prefillNow > 0 : pending > 0 || (running > 0 && stepsKnown && gen < 0.5);
         // A model Observe can't size has no floor (V reads it as 0): say what a step reads, without a number.
         string weights = floor > 0 ? $"all the weights ({N(floor, "0.00")} ms at {N(bandwidth, "#,0")} GB/s)" : "all the weights";
         string cost = fixedMs > 0 ? $"{weights} plus about {N(fixedMs, "0.0")} ms of fixed cost per step" : weights;
@@ -118,7 +136,9 @@ public sealed class AssistNarrator
         string Decode(string lead, string subject, bool about = false) => mixed ? lead + "." + MixedNote() : lead + Every(subject, about);
         // A server's first reading has nothing to compare with: running requests may be prefilling or decoding.
         bool unsure = running > 0 && !sim && !stepsKnown && !(pending > 0);
-        (string, string, double) Unsure() => ("running", $"{Req(running)} running on the server. Its next reading will show whether they are prefilling or decoding.", running);
+        (string, string, double) Unsure() => ("running", $"{Req(running)} running on the server. Its next reading will show whether {(running == 1 ? "it is" : "they are")} prefilling or decoding.", running);
+        // A preempted request waits until it is admitted again; with nothing waiting at the reading, it already was.
+        string AfterPreempt(string where) => waiting > 0 ? $"{Req(waiting)} waiting{where}" : $"Nothing waiting{where} by then: it is already running again";
 
         if (!reading)
         {
@@ -133,7 +153,7 @@ public sealed class AssistNarrator
         if (two)
         {
             if (preemptedJustNow)
-                return ("preempt", $"Preemption: a replica's KV cache ran out of blocks, so vLLM paused a running request there, freed its cache and will recompute it when there's room. {Req(waiting)} waiting on the two replicas.", double.NaN);
+                return ("preempt", $"Preemption: a replica's KV cache ran out of blocks, so vLLM paused a running request there, freed its cache and recomputes it when there's room. {AfterPreempt(" on the two replicas")}.", double.NaN);
             if (waiting > 0 && known)
                 return (int)why switch
                 {
@@ -154,13 +174,13 @@ public sealed class AssistNarrator
                 bool both = double.IsFinite(r1) && double.IsFinite(r2);
                 // One replica idle: only the other steps.
                 if (both && (r1 == 0 || r2 == 0))
-                    return ("decode", Decode($"Decode: all {N(running)} sequences on replica {(r1 > 0 ? 1 : 2)}, the other idle. Its step reads {cost}, plus each sequence's KV cache", "every one of them"), pace);
+                    return ("decode", Decode($"Decode: {(running == 2 ? "both" : "all " + N(running))} sequences on replica {(r1 > 0 ? 1 : 2)}, the other idle. Its step reads {cost}, plus each sequence's KV cache", "every one of them"), pace);
                 string split = both ? $", {N(r1)} and {N(r2)} sequences" : $", {N(running)} sequences in all";
                 return ("decode", Decode($"Decode on two replicas{split}: each replica's step reads {cost} on its own GPU, plus each of its sequences' KV cache", "a sequence", about: true), pace);
             }
         }
         if (preemptedJustNow)
-            return ("preempt", $"Preemption: the KV cache ran out of blocks, so vLLM paused a running request, freed its cache and will recompute it when there's room. {Req(waiting)} waiting, KV cache {N(kv)}% full.", double.NaN);
+            return ("preempt", $"Preemption: the KV cache ran out of blocks, so vLLM paused a running request, freed its cache and recomputes it when there's room. {AfterPreempt("")}, KV cache {N(kv)}% full.", double.NaN);
         if (waiting > 0 && known)
             return (int)why switch
             {

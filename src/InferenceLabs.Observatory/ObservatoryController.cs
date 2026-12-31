@@ -931,14 +931,15 @@ public sealed class ObservatoryController : IDisposable
             if (p is null && _sim is { } simNow)
             {
                 // With two replicas: the reason of the one with the longer queue, and what both prefilled.
-                var (why, pre, waiting, step, running, allWaiting, kv, prefillTokens, each) = simNow.InspectReplicas(es =>
+                var (why, pre, waiting, step, running, allWaiting, kv, prefillTokens, each, preemptions) = simNow.InspectReplicas(es =>
                 {
                     var e = es.MaxBy(x => x.WaitingCount)!;
                     var busy = es.Where(x => x.RunningCount > 0).ToList();
                     return (e.HeadWaitReason, es.Any(x => x.PrefilledLastStep), e.WaitingCount,
                             busy.Count > 0 ? busy.Max(x => x.LastStepSeconds) : (double?)null,
                             es.Sum(x => x.RunningCount), es.Sum(x => x.WaitingCount), es.Max(x => x.KvUsage),
-                            es.Sum(x => x.PrefilledLastStep ? x.PrefillTokensLastStep : 0), es.Select(x => (double)x.RunningCount).ToArray());
+                            es.Sum(x => x.PrefilledLastStep ? x.PrefillTokensLastStep : 0), es.Select(x => (double)x.RunningCount).ToArray(),
+                            es.Sum(x => x.Preemptions));
                 });
                 // A request that came in during the current step hasn't been looked at yet: the reason is from before it.
                 if (why == WaitReason.None && waiting > 0) why = WaitReason.Arrived;
@@ -950,11 +951,13 @@ public sealed class ObservatoryController : IDisposable
                 Hub.SimKv = kv;
                 Hub.SimPrefillTokens = prefillTokens;
                 Hub.SimReplicaRunning = each;
+                Hub.SimPreemptions = preemptions;
             }
             else
             {
                 Hub.SimWaitReason = null; Hub.SimPrefilling = null; Hub.SimStepSeconds = Hub.SimRunning = Hub.SimWaiting = Hub.SimKv = Hub.SimPrefillTokens = null;
                 Hub.SimReplicaRunning = null;
+                Hub.SimPreemptions = null;
             }
             if (on || _assist) EnsureScriptLocked();
             // A replay with a story narrates with its cues (and the usual ones after them, if the story keeps them).
