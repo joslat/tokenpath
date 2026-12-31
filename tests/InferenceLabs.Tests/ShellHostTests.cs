@@ -16,11 +16,10 @@ public class ShellHostTests
     }
 
     [Fact]
-    public void On_Windows_the_labs_run_in_WSL()
+    public void The_labs_run_in_WSL_on_Windows_and_in_bash_on_Linux()
     {
-        Assert.True(OperatingSystem.IsWindows());   // the CI and this suite run on Windows
-        var wsl = Assert.IsType<WslHost>(ShellHost.Current);
-        Assert.Equal(Paths.Distro, wsl.Distro);
+        if (OperatingSystem.IsWindows()) Assert.Equal(Paths.Distro, Assert.IsType<WslHost>(ShellHost.Current).Distro);
+        else Assert.IsType<LocalBashHost>(ShellHost.Current);
     }
 
     [Fact]
@@ -43,7 +42,8 @@ public class ShellHostTests
         Assert.Equal("setsid", psi.FileName);
         Assert.Equal(["-w", "bash", "-l", "-s"], psi.ArgumentList);
         Assert.True(psi.RedirectStandardInput);
-        Assert.False(psi.Environment.ContainsKey("WSLENV"));                 // keys are inherited, not passed through WSL
+        // Keys go under their private names, so they win over ~/.inferencelabs.env, but WSLENV is left as it was.
+        Assert.Equal(Environment.GetEnvironmentVariable("WSLENV"), psi.Environment.TryGetValue("WSLENV", out var we) ? we : null);
         var quick = host.ScriptProcess(login: false, ownGroup: false);
         Assert.Equal("bash", quick.FileName);
         Assert.Equal(["-s"], quick.ArgumentList);
@@ -51,9 +51,16 @@ public class ShellHostTests
         Assert.Equal("bash", sig.FileName);
         Assert.Equal(["-c", "kill -TERM -- -42"], sig.ArgumentList);
         Assert.True(sig.RedirectStandardInput);                                // never the terminal the app came from
-        var term = host.NewTerminal("true");
-        Assert.Equal("setsid", term.FileName);
-        Assert.Equal(["-w", "bash", "-i", "-c", "true"], term.ArgumentList);
+        Environment.SetEnvironmentVariable("TOKENPATH_TEST_ONLY_HERE", "1");     // set in this process only
+        try
+        {
+            var term = host.NewTerminal("true");
+            Assert.Equal("setsid", term.FileName);
+            Assert.Equal(["-w", "bash", "-l", "-i", "-c", "true"], term.ArgumentList);
+            Assert.False(term.Environment.ContainsKey("TOKENPATH_TEST_ONLY_HERE"));   // a new terminal, not this app's environment
+            Assert.Equal("/usr/local/bin:/usr/bin:/bin", term.Environment["PATH"]);
+        }
+        finally { Environment.SetEnvironmentVariable("TOKENPATH_TEST_ONLY_HERE", null); }
     }
 
     [Fact]
@@ -77,15 +84,19 @@ public class ShellHostTests
             Assert.Equal(Path.Combine(Paths.Root, "runs", "lab1", "check", "1"), Paths.ResolveRunDir("runs/lab1/check/1"));
         });
         // The same stored path from WSL is a Windows drive.
-        Assert.Equal(@"C:\x\y", Paths.ResolveRunDir("/mnt/c/x/y"));
+        if (OperatingSystem.IsWindows()) With(new WslHost("Ubuntu-24.04"), () => Assert.Equal(@"C:\x\y", Paths.ResolveRunDir("/mnt/c/x/y")));
     }
 
     [Fact]
     public void Setup_names_the_machine_and_its_fixes_for_the_host()
     {
         var cards = GpuRegistry.Load(Path.Combine(Paths.Content, "gpus"));
-        Assert.Equal("Windows & WSL", ReadyReport.GroupOrder[0]);
-        Assert.Contains("Windows NVIDIA driver", Readiness.GpuRow("", cards).Detail);
+        With(new WslHost("Ubuntu-24.04"), () =>
+        {
+            Assert.Equal("Windows & WSL", ReadyReport.GroupOrder[0]);
+            Assert.Contains("Windows NVIDIA driver", Readiness.GpuRow("", cards).Detail);
+            Assert.Matches("^(WSL file|Windows env( [A-Z_]+)?)$", KeyStore.Source("NVIDIA_API_KEY"));
+        });
         With(new LocalBashHost(), () =>
         {
             Assert.Equal("This Linux machine", ReadyReport.GroupOrder[0]);
@@ -94,6 +105,7 @@ public class ShellHostTests
             Assert.Contains("NVIDIA's driver for Linux", gpu.Detail);
             Assert.DoesNotContain("WSL", gpu.Detail);
             Assert.Contains("~/.inferencelabs.env", ShellHost.Current.KeySource("NVIDIA_API_KEY"));
+            Assert.Matches("^(~/.inferencelabs.env|environment( [A-Z_]+)?)$", KeyStore.Source("NVIDIA_API_KEY"));
         });
     }
 

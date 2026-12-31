@@ -17,10 +17,10 @@ From a Windows PC with an NVIDIA GPU to every page of Tokenpath working: about a
 Tokenpath runs on Linux (x64) too. The labs then run in your own bash instead of WSL, so the guide changes in a few places:
 
 - **Skip part 2 (WSL).** Install NVIDIA's Linux driver instead (your distribution's driver package, or nvidia.com) and check that `nvidia-smi` lists your card.
-- **Docker (Labs 5 and 9):** Docker Engine and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) instead of Docker Desktop. To check: `docker run --rm --gpus all ubuntu nvidia-smi` prints your GPU.
+- **Docker (Labs 5 and 9):** Docker Engine and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) instead of Docker Desktop, and your user in the `docker` group (or rootless Docker), so the labs can run `docker` without sudo. To check: `docker run --rm --gpus all ubuntu nvidia-smi` prints your GPU.
 - **Keys:** export them in the environment you start Tokenpath from (in `~/.profile`, for example), or use **Set keys…**, which stores them in `~/.inferencelabs.env`, readable only by you.
-- **Start it:** `./start-labs.sh` in the repo folder builds and opens the app (it needs the .NET 10 SDK), or unpack a release's `tokenpath-…-linux-x64.tar.gz` and run `./tokenpath.sh`. The app needs a desktop session (X11 or Wayland through XWayland).
-- **Disk:** the labs' tools and models go to your home folder; Lab 5's NIM image goes where Docker keeps its images, usually `/var/lib/docker`.
+- **Start it:** `./start-labs.sh` in the repo folder builds and opens the app (it needs the .NET 10 SDK), or unpack a release's `tokenpath-…-linux-x64.tar.gz` and run `./tokenpath.sh` in the folder it makes. Either opens the window in a session of its own, so you can close the terminal. The app needs a desktop session (X11, or Wayland through XWayland); if no window appears, `runs/tokenpath.log` says why.
+- **Disk:** the labs' tools and models go to your home folder; Lab 5's NIM image goes where Docker keeps its images (`docker info` calls it Docker Root Dir; usually `/var/lib/docker`).
 
 Setup's first group is then **This Linux machine**, and Lab 5's check step looks for the Linux driver instead of WSL's shared one. The labs' text still describes the WSL layer where it explains Windows; on Linux that layer is simply your kernel. Tested so far by running the Linux build inside WSL, which uses the same code path as a Linux machine; reports from real Linux machines are welcome.
 

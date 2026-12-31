@@ -30,11 +30,14 @@ fi
 
 page=$1
 [ "$page" = observatory ] && page=observe
-# The app reads nothing from the terminal; with the terminal as its input, .NET adjusts it whenever a lab starts a
-# command, and an app in the background would be stopped (SIGTTOU) until brought to the front. nohup and & leave
-# this terminal free.
+# The window opens in a session of its own (setsid), so this terminal is free and closing it leaves the app open.
+# The app reads nothing from the terminal (with the terminal as its input, .NET would adjust it whenever a lab starts
+# a command, and an app in the background is stopped for that). Its messages, if it fails to start, go to a log.
+mkdir -p runs
+log="$(pwd)/runs/tokenpath.log"
 if [ -n "$page" ]; then
-  nohup "$(pwd)/$app" --lab "$page" < /dev/null > /dev/null 2>&1 &
+  setsid "$(pwd)/$app" --lab "$page" < /dev/null > "$log" 2>&1 &
 else
-  nohup "$(pwd)/$app" < /dev/null > /dev/null 2>&1 &
+  setsid "$(pwd)/$app" < /dev/null > "$log" 2>&1 &
 fi
+echo "Opening Tokenpath. If no window appears, see $log"

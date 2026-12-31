@@ -84,11 +84,15 @@ def variant_step(step_id, title, model, explain, watch, after, extra="", referen
 
 # The drive the models land on: Windows' C: in WSL, seen at /mnt/c (Ubuntu's own disk reports its virtual size, which
 # says nothing about the real drive); the disk with your home folder on Linux.
-PICK_DISK = "if [ -d /mnt/c ]; then D=/mnt/c; W=C:; else D=\"$HOME\"; W='your home disk:'; fi\n"
+PICK_DISK = "if grep -qi microsoft /proc/version && [ -d /mnt/c ]; then D=/mnt/c; W=C:; else D=\"$HOME\"; W='your home disk:'; fi\n"
 FREE_C_ANN = {
     "if": "Pick the drive to check: run what follows then when the test succeeds, else what follows else.",
+    "grep": "Search text.",
+    "-qi microsoft": "Quietly, in any case: does the kernel's version string name Microsoft? Only in WSL.",
+    "/proc/version": "The running kernel's version string.",
+    "&&": "And…",
     "[": "test: is the condition inside the brackets true?",
-    "-d /mnt/c": "Is there a folder /mnt/c? Only in WSL, where it is Windows' C: drive.",
+    "-d /mnt/c": "…is there a folder /mnt/c, Windows' C: drive?",
     "]": "The end of the test.",
     "then": "In WSL…",
     "D=/mnt/c": "…check C:, where Windows keeps Ubuntu's virtual disk (unless you moved it). Ubuntu's own disk reports its virtual size, which says nothing about the real drive,",
@@ -327,6 +331,7 @@ lab = {
                     },
                     "bubbles": [
                         {"pattern": "free on C: (\\d+) GB", "kind": "info", "title": "{1} GB free on C:", "text": "If it didn't grow, WSL's disk still holds the space: compact it, or set it to sparse."},
+                        {"pattern": "free on your home disk: (\\d+) GB", "kind": "info", "title": "{1} GB free on your home disk", "text": "The models' 4.7 GB are back."},
                     ],
                 },
             ],

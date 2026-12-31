@@ -261,7 +261,7 @@ public sealed class StartView : ScrollViewer
             var line = missing.Count > 0
                 ? Ui.T($"{(missing.Count == 1 ? "Needs" : $"Needs {missing.Count}, first")}: {missing[0].n.Label}", 12, Skin.Amb)
                 : wslDown
-                    ? Ui.T("Setup couldn't reach Ubuntu at its last check: open Setup and press Check again", 12, Skin.Amb)
+                    ? Ui.T($"Setup couldn't reach {(ShellHost.Current.IsWsl ? "Ubuntu" : "bash")} at its last check: open Setup and press Check again", 12, Skin.Amb)
                     : unknown > 0
                         ? Ui.T($"{unknown} of its needs not checked yet: run Setup's checks", 12, Skin.Dim)
                         : Ui.T("✓ everything it needs is in place", 12, Skin.GoodText);

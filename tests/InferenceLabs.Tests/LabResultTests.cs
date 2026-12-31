@@ -253,6 +253,26 @@ public class LabResultTests
         w.Close();
     }
 
+    /// <summary>Records without a stop (older notebooks, a killed app) don't count as running forever: each ended at the
+    /// latest when the next of the lab's servers started. So a step run after the last start stopped had no server.</summary>
+    [AvaloniaFact]
+    public void A_server_recorded_without_a_stop_ended_when_the_next_one_started()
+    {
+        using var tmp = new TempRuns();
+        var ctx = Lab3Measured(tmp);                                  // all its server records have no stop
+        var t0 = ctx.Notebook.Latest("check")!.StartedUtc;
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "serve-cache", StartedUtc = t0.AddMinutes(6), EndedUtc = t0.AddMinutes(7),
+            RunDir = RunDir(tmp.Dir, "lab3", "serve-cache-again", kv: 20_000), Params = ctx.ParamSnapshot() });
+        ctx.Notebook.Runs.Add(new RunRecord { StepId = "shared-cache", StartedUtc = t0.AddMinutes(8),
+            RunDir = RunDir(tmp.Dir, "lab3", "shared-cache-again", ttft: 60, tokS: 900, hits: "prefix cache: 140,000 of 168,000 prompt tokens (83.3%)"), Params = ctx.ParamSnapshot() });
+        var share = Share("lab3");
+        Assert.Null(ctx.AnsweredBy(share, ctx.Notebook.Latest("shared-cache")!));
+        Assert.Equal(t0.AddMinutes(1), ctx.AnsweredBy(share, ctx.Notebook.Runs.First(r => r.StepId == "shared-cache"))!.StartedUtc);
+        var (view, w) = Show(ctx);
+        Assert.Contains("Not yet: step 3 ran when no server of this lab was running: start step 2 (Start vLLM (prefix caching on, the default)), then run step 3 again.", Texts(view));
+        w.Close();
+    }
+
     /// <summary>On the Run tab, a server started again since it answered the measurements says what the report reads:
     /// its card shows the latest start's number, as its console does, and the earlier start's beside it.</summary>
     [AvaloniaFact]

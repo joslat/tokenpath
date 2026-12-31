@@ -59,7 +59,8 @@ public sealed class SetupView : ScrollViewer
             var list = new StackPanel { Spacing = 0 };
             if (rows.Count == 0 && g == "Keys")
                 list.Children.Add(Row(new ReadyCheck("keys", g, "NVIDIA and Hugging Face keys", Level.Info, "not checked yet",
-                    "The checks look for them in Windows and in Ubuntu, by length and prefix only.")));
+                    ShellHost.Current.IsWsl ? "The checks look for them in Windows and in Ubuntu, by length and prefix only."
+                                            : "The checks look for them in the environment and in ~/.inferencelabs.env, by length and prefix only.")));
             else if (rows.Count == 0)
                 list.Children.Add(Row(new ReadyCheck("online", g, "Hugging Face, tokenizer and the NVIDIA endpoint", Level.Info, "not checked yet",
                     "Run all checks to test them. The NVIDIA check sends one tiny request (1 output token) with Lab 1's model.")));

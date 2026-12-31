@@ -213,8 +213,11 @@ public static class Readiness
         return new Boot(units, off.Count > 0 ? "sudo systemctl disable --now " + string.Join(" ", off.Distinct()) : null, noSnaps);
     }
 
+    /// <summary>The keys as a lab's run sees them: ~/.inferencelabs.env, then the app's environment over it.</summary>
+    const string RunKeys = "if [ -f \"$HOME/.inferencelabs.env\" ]; then . \"$HOME/.inferencelabs.env\"; fi\n" + WindowsKeys.Import;
+
     static string LocalScript =>
-        "export PATH=\"$HOME/.local/bin:$PATH\"\n" + WindowsKeys.Import + """
+        "export PATH=\"$HOME/.local/bin:$PATH\"\n" + RunKeys + """
         kv() { printf '%s=%s\n' "$1" "$2"; }
         keyinfo() { local x="${!1:-}" p=other; case "$x" in nvapi-*) p=nvapi- ;; hf_*) p=hf_ ;; "") p=- ;; esac; printf '%s:%s' "${#x}" "$p"; }
         if [ -r /etc/os-release ]; then . /etc/os-release; fi
@@ -302,7 +305,7 @@ public static class Readiness
     {
         const string O = "Online services";
         var q = ScriptBuilder.Quote;
-        var script = WindowsKeys.Import + $"tok={q(tokenizer)}; model={q(model)}; url={q(url.TrimEnd('/'))}\n" + """
+        var script = RunKeys + $"tok={q(tokenizer)}; model={q(model)}; url={q(url.TrimEnd('/'))}\n" + """
             kv() { printf '%s=%s\n' "$1" "$2"; }
             auth() { printf 'header = "Authorization: Bearer %s"\n' "$1"; }
             hfhead() { if [ -n "${HF_TOKEN:-}" ]; then auth "$HF_TOKEN" | curl -s -o /dev/null -I -w '%{http_code}' --max-time 20 -K - "$1"; else curl -s -o /dev/null -I -w '%{http_code}' --max-time 20 "$1"; fi; }

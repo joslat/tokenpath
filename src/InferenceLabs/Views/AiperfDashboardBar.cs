@@ -93,7 +93,7 @@ public sealed class AiperfDashboardBar : Border
         string Runs(int c) => c == 1 ? "1 run" : $"{c} runs";
         _status.Text = state switch
         {
-            DashboardState.Starting => $"Starting aiperf plot in WSL over {Runs(_dash.RunCount)} of this lab. It opens in your browser when it answers, usually in 10–20 seconds.",
+            DashboardState.Starting => $"Starting aiperf plot{(ShellHost.Current.IsWsl ? " in WSL" : "")} over {Runs(_dash.RunCount)} of this lab. It opens in your browser when it answers, usually in 10–20 seconds.",
             DashboardState.Running when _dash.IsStale(_runs()) => $"Running at {_dash.Url} over {Runs(_dash.RunCount)}, from before your latest run: Open starts it again over all {Runs(n)}.",
             DashboardState.Running => $"Running at {_dash.Url} over {Runs(_dash.RunCount)}. Compare runs on the first page; pick one run for its timelines.",
             DashboardState.Failed => "Couldn't start AIPerf's dashboard: " + _dash.Detail,

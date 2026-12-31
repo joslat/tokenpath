@@ -951,3 +951,42 @@ even when only one of them depends on the KV cache; the lows of rounds 30 to 33.
 
 Checks after the fixes: the content checks pass, the guide check passes, the community table check passes, and the
 tests pass: InferenceLabs 227 (3 skipped without WSL); Observe's code didn't change since round 32 (263 passed).
+
+## Round 38: CI upkeep, server stops, native Linux
+
+One fresh reviewer read the three items after the v0.1.0 merge: the workflows on Node 24 actions, servers recording
+their stop (and the Run tab's note on which start the report reads), and native Linux (the `ShellHost`, the Linux
+download, `start-labs.sh`, the lab commands that test where they run, and the docs). **No high issue; five medium,
+all fixed:**
+
+- A server recorded without a stop (every record from before stops were recorded, or from an app that was killed)
+  counted as running forever, so an old notebook could still credit a measurement to a long-gone start. Such a record
+  now ends, at the latest, when the next of the lab's servers starts: they share the GPU and the port. Tested, and the
+  test fails without the fix.
+- The Linux download's launcher kept the app tied to its terminal: Ctrl-C or closing the terminal killed it without
+  stopping the lab servers, which run in sessions of their own. Both launchers now open the app in a session of its own
+  and log start-up failures to `runs/tokenpath.log`, and on Linux the app closes the normal way on SIGTERM, SIGINT or
+  SIGHUP (a second signal ends it at once). Checked in WSL: SIGTERM closes it with exit code 0 in about half a second.
+- On Linux, `~/.inferencelabs.env` overrode the keys in the app's environment, the opposite of what the keys dialog
+  says. The Linux runner now passes the environment's keys under the same private names as on Windows, so they win on
+  both; the key's source reads "environment" or "~/.inferencelabs.env" on Linux.
+- Setup's key checks never read `~/.inferencelabs.env`, though the runs do, so a key saved only with **Set keys…**
+  showed as not set. Both of Setup's scripts now read it the way a run does, the environment's keys over it.
+- A new test failed in any terminal that has WSLENV set. It now checks that the Linux runner leaves WSLENV as it was.
+
+Lows fixed: the remaining WSL, Ubuntu and Windows wording on Linux (the keys panel and hosted-step gate, the console,
+the "setup" pill, the preamble's note, the dashboard's status, Observe's server rows and endpoint tooltip, Lab 2's
+memory tile, the guide's needs); Lab 5's check now fails on WSL 1 instead of passing with an error bubble; Lab 12's
+cleanup shows its free-space bubble on Linux; Lab 5's disk check on Linux asks Docker for its root folder; the
+commands that pick C: test `/proc/version` as well as `/mnt/c`; the host tests pass on Linux too; the README's Linux
+steps say to change into the unpacked folder; the setup guide mentions the `docker` group. On Linux the check of what a
+new terminal sees now starts from a fresh login, not from the app's own environment.
+
+Left as low: the demo agent's system prompt describes the machine the labs were written on (its length matters to
+Observe's prefix-cache numbers); Lab 5's stations still tell the WSL story on Linux (roadmap item 11); `start-labs.sh`
+can miss an open window when the repo's path holds regex characters; Lab 5's vLLM step reads one GPU's line from
+nvidia-smi (older than this round).
+
+Checks after the fixes: the content checks pass; the tests pass: InferenceLabs 237 (3 skipped without WSL), Observe
+263, the Calculator 73. The Linux build ran in WSL: Setup's checks, Lab 5's disk step, both branches of each changed
+command, the window under WSLg, and the launcher.

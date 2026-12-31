@@ -144,8 +144,9 @@ public sealed partial class ReportView
         else if (d.Step is { Length: > 0 } st && d.Param is not { Length: > 0 }) yield return st;
     }
 
-    /// <summary>A measured step whose latest run another server answered (the last server ready before it wasn't the
-    /// one the share block names for it), or that no server answered, as the reason the result isn't offered.</summary>
+    /// <summary>A measured step whose latest run another server answered (the one running as it started wasn't the
+    /// one the share block names for it; see <see cref="LabContext.AnsweredBy"/>), or that no server answered, as the
+    /// reason the result isn't offered.</summary>
     string? WrongServer(ReportShare sh)
     {
         foreach (var (step, server) in sh.Served.OrderBy(kv => _ctx.StepNumber(kv.Key)))

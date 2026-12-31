@@ -136,12 +136,12 @@
           "kind": "setup",
           "check": "wsl",
           "label": "The labs' shell answers (Setup)",
-          "why": "Every step runs in your WSL Ubuntu, so Setup must be able to run a command there."
+          "why": "Every step runs in bash (your WSL Ubuntu on Windows), so Setup must be able to run a command there."
         },
         {
           "kind": "setup",
           "check": "curl",
-          "label": "curl in Ubuntu (Setup)",
+          "label": "curl (Setup)",
           "why": "Step 2 downloads uv's installer with curl, and the smoke test times a hosted request with it."
         },
         {
@@ -197,8 +197,8 @@
         {
           "kind": "setup",
           "check": "gpu",
-          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
-          "why": "vLLM serves every model in this lab on your GPU, which WSL reaches through the Windows driver."
+          "label": "NVIDIA GPU visible to the labs (Setup)",
+          "why": "vLLM serves every model in this lab on your GPU, which WSL reaches through the Windows driver (on Linux, NVIDIA's Linux driver)."
         },
         {
           "kind": "setup",
@@ -285,7 +285,7 @@
         {
           "kind": "setup",
           "check": "gpu",
-          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
+          "label": "NVIDIA GPU visible to the labs (Setup)",
           "why": "The servers run on your GPU, and the prefixes' KV cache lives in its memory."
         }
       ],
@@ -349,7 +349,7 @@
         {
           "kind": "setup",
           "check": "gpu",
-          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
+          "label": "NVIDIA GPU visible to the labs (Setup)",
           "why": "The model and its draft head run on your GPU."
         }
       ],
@@ -405,13 +405,13 @@
         {
           "kind": "setup",
           "check": "gpu",
-          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
+          "label": "NVIDIA GPU visible to the labs (Setup)",
           "why": "Station 1 reads its memory and bandwidth, and every server in this lab runs on it."
         },
         {
           "kind": "setup",
           "check": "docker",
-          "label": "Docker Desktop with WSL integration (Setup)",
+          "label": "Docker, with WSL integration on Windows (Setup)",
           "why": "Station 3 runs a container that must see the GPU, and the NIM is a container."
         },
         {
@@ -656,7 +656,7 @@
         {
           "kind": "setup",
           "check": "docker",
-          "label": "Docker Desktop with WSL integration (Setup)",
+          "label": "Docker, with WSL integration on Windows (Setup)",
           "why": "kind runs the whole Kubernetes node as one Docker container, and kubectl comes with Docker Desktop's WSL integration."
         },
         {
@@ -712,7 +712,7 @@
         {
           "kind": "setup",
           "check": "gpu",
-          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
+          "label": "NVIDIA GPU visible to the labs (Setup)",
           "why": "The model runs on your GPU; the grammar's masks are computed on your CPU beside it."
         }
       ],
@@ -763,7 +763,7 @@
         {
           "kind": "setup",
           "check": "gpu",
-          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
+          "label": "NVIDIA GPU visible to the labs (Setup)",
           "why": "The model runs on your GPU, and its memory bandwidth sets what a long context costs each token."
         }
       ],
@@ -843,7 +843,7 @@
         {
           "kind": "setup",
           "check": "gpu",
-          "label": "NVIDIA GPU visible in Ubuntu (Setup)",
+          "label": "NVIDIA GPU visible to the labs (Setup)",
           "why": "The models run on your GPU, and the bytes they read set the speed."
         }
       ],

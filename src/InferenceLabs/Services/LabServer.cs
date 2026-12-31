@@ -83,10 +83,12 @@ public sealed class LabServer : ILocalServer
 
     public string Detail => State switch
     {
-        LocalServerState.Checking => "Checking your Ubuntu for vLLM and the model. The first WSL call after a pause can take 20 s.",
+        LocalServerState.Checking => ShellHost.Current.IsWsl
+            ? "Checking your Ubuntu for vLLM and the model. The first WSL call after a pause can take 20 s."
+            : "Checking for vLLM and the model.",
         LocalServerState.NotInstalled => _uv == false
             ? "vLLM isn't installed yet, and neither is uv, which installs it. Install does both: uv (seconds), then vLLM 0.19.1 in ~/.venvs/vllm (a few minutes, about 11 GB)."
-            : "vLLM isn't installed yet. Install puts vLLM 0.19.1 in ~/.venvs/vllm, as Lab 2 does: a few minutes, about 11 GB in your Ubuntu home.",
+            : $"vLLM isn't installed yet. Install puts vLLM 0.19.1 in ~/.venvs/vllm, as Lab 2 does: a few minutes, about 11 GB in your {(ShellHost.Current.IsWsl ? "Ubuntu " : "")}home folder.",
         LocalServerState.ModelMissing => $"vLLM {_version} is installed, but {Model} isn't downloaded yet. Download fetches it into the Hugging Face cache (about 1.5 GB).",
         LocalServerState.Installing => Line(InstallStep is { IsRunning: true } i ? i : Uv, "Installing…"),
         LocalServerState.Downloading => Line(CheckStep, "Checking and downloading…"),
@@ -266,7 +268,7 @@ public sealed class LabServer : ILocalServer
                 string mem = _gpuFreeGb is double fr && _gpuTotalGb is double to ? $"{fr:0.0} of {to:0} GB free" : "memory unknown";
                 if (!serving && _gpuFreeGb is < 3.0)
                     list.Add(new("gpu", "GPU", SetupState.Warning,
-                        $"{name} · {mem}. vLLM gets only the memory Windows leaves free, and {Model} needs about 3 GB with its cache. Close games, video and other GPU-heavy apps, then Check again.")
+                        $"{name} · {mem}. vLLM gets only the memory {(ShellHost.Current.IsWsl ? "Windows leaves" : "other programs leave")} free, and {Model} needs about 3 GB with its cache. Close games, video and other GPU-heavy apps, then Check again.")
                     { Action = "Check again" });
                 else
                     list.Add(new("gpu", "GPU", SetupState.Done, $"{name} · driver {_driver} · " + (serving ? "in use by the server" : mem)));
@@ -285,7 +287,7 @@ public sealed class LabServer : ILocalServer
             else if (vllmOk) list.Add(new("vllm", "vLLM", SetupState.Done, $"{_version} in ~/.venvs/vllm"));
             else if (_diskGb is < 12)
                 list.Add(new("vllm", "vLLM", SetupState.Warning,
-                    $"Not installed, and only {_diskGb} GB is free in your Ubuntu home: vLLM takes about 11 GB, and the models more. Free some space, then Install.")
+                    $"Not installed, and only {_diskGb} GB is free in your {(ShellHost.Current.IsWsl ? "Ubuntu " : "")}home folder: vLLM takes about 11 GB, and the models more. Free some space, then Install.")
                 { Action = "Install vLLM" });
             else list.Add(new("vllm", "vLLM", SetupState.ToDo, "Not installed. Install vLLM puts 0.19.1 in ~/.venvs/vllm, as Lab 2 does: a few minutes, about 11 GB.") { Action = "Install vLLM" });
 
@@ -303,7 +305,7 @@ public sealed class LabServer : ILocalServer
             else if (FailureOf("server") is { } fs) list.Add(new("server", "Server", SetupState.Problem, fs) { Action = "Start vLLM" });
             else if (_ext)
                 list.Add(new("server", "Server", SetupState.Warning,
-                    "A vLLM started outside this app seems to be running in Ubuntu. Press Live to watch it, or stop it before starting this one: only one model fits in 8 GB.")
+                    $"A vLLM started outside this app seems to be running{(ShellHost.Current.IsWsl ? " in Ubuntu" : "")}. Press Live to watch it, or stop it before starting this one: only one model fits in 8 GB.")
                 { Action = "Start vLLM" });
             else list.Add(new("server", "Server", SetupState.ToDo, $"Not running. Start loads {Model} on port {Port}: about a minute. Observe then connects by itself.") { Action = "Start vLLM" });
             return list;

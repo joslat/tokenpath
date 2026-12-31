@@ -290,13 +290,20 @@ public sealed class LabContext
     public ReportShare? Share => Lab.Report.FirstOrDefault(b => b.Type == "share")?.Share;
 
     /// <summary>The server run that answered a measured step's run: the last of the share block's servers (or rivals)
-    /// started before it and not stopped by then. A server recorded without a stop counts as possibly running.</summary>
+    /// started before it and not stopped by then. A server recorded without a stop (one from before stops were
+    /// recorded, or from an app that was killed) ended at the latest when the next of them started: they share the
+    /// GPU and the port, so two never serve at once.</summary>
     public RunRecord? AnsweredBy(ReportShare sh, RunRecord run)
     {
         var servers = sh.Rivals.Concat(sh.Served.Values).ToHashSet();
-        return Notebook.Runs.Where(r => servers.Contains(r.StepId) && r.ExitCode == 0 && r.StartedUtc <= run.StartedUtc
-                                        && (r.EndedUtc is not DateTime end || end > run.StartedUtc))
-            .MaxBy(r => r.StartedUtc);
+        var starts = Notebook.Runs.Where(r => servers.Contains(r.StepId) && r.ExitCode == 0).OrderBy(r => r.StartedUtc).ToList();
+        RunRecord? by = null;
+        for (int i = 0; i < starts.Count && starts[i].StartedUtc <= run.StartedUtc; i++)
+        {
+            DateTime? end = starts[i].EndedUtc ?? (i + 1 < starts.Count ? starts[i + 1].StartedUtc : null);
+            if (end is not DateTime e || e > run.StartedUtc) by = starts[i];
+        }
+        return by;
     }
 
     /// <summary>

@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
@@ -18,8 +19,30 @@ public partial class App : Application
         // A stray exception on the UI thread (an async void handler, say) is logged and shown, not fatal.
         Dispatcher.UIThread.UnhandledException += OnUnhandledException;
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
+        {
             desktop.MainWindow = new MainWindow(Program.Options);
+            if (!OperatingSystem.IsWindows()) CloseOnSignals(desktop.MainWindow);
+        }
         base.OnFrameworkInitializationCompleted();
+    }
+
+    static readonly List<PosixSignalRegistration> Signals = new();
+    static int _signalled;
+
+    /// <summary>
+    /// On Linux: a kill, a logout, Ctrl-C in the terminal it was started from, or that terminal closing closes the
+    /// window the normal way, so the lab servers (each in a session of its own) are stopped and their stop recorded
+    /// instead of keeping the GPU. A second signal, if the first one's close is stuck, ends the app at once.
+    /// </summary>
+    static void CloseOnSignals(Window w)
+    {
+        foreach (var s in new[] { PosixSignal.SIGTERM, PosixSignal.SIGINT, PosixSignal.SIGHUP })
+            Signals.Add(PosixSignalRegistration.Create(s, ctx =>
+            {
+                if (Interlocked.Increment(ref _signalled) > 1) return;     // the default: end now
+                ctx.Cancel = true;
+                Dispatcher.UIThread.Post(w.Close);
+            }));
     }
 
     bool _showing;

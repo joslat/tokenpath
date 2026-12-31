@@ -63,6 +63,7 @@ WSL = {
         "  { dpkg -l 'nvidia-driver-*' 2>/dev/null || true; } | awk '/^ii/ { n++ } END { print n + 0, \"Linux NVIDIA driver packages installed (should be 0)\" }'\n"
         "elif grep -qi microsoft /proc/version; then\n"
         "  echo 'not WSL 2: GPU passthrough needs WSL 2'\n"
+        "  exit 1\n"
         "else\n"
         "  echo 'native Linux: the Linux NVIDIA driver serves the GPU'\n"
         "  ls -l /dev/nvidia0 /dev/nvidiactl\n"
@@ -80,6 +81,7 @@ WSL = {
         "elif": "Otherwise, if the next test succeeds…",
         "-qi microsoft": "Quietly, in any case: Microsoft's name without WSL2 means WSL 1.",
         "'not WSL 2: GPU passthrough needs WSL 2'": "Shown only on WSL 1.",
+        "1": "exit 1: the step fails, since on WSL 1 the GPU can't reach Linux.",
         "else": "Otherwise: a Linux machine, not WSL.",
         "'native Linux: the Linux NVIDIA driver serves the GPU'": "Shown on a Linux machine.",
         "-l /dev/nvidia0": "List the GPU's device files in long format, made by NVIDIA's kernel module: the first GPU…",

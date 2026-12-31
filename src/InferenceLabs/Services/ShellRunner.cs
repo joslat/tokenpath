@@ -214,10 +214,10 @@ public sealed class ShellRunner
 }
 
 /// <summary>
-/// Keys set as Windows environment variables (user or process scope). WSL doesn't inherit Windows
-/// variables, so each wsl.exe gets them under private names listed in WSLENV, and the preamble
-/// exports them under their real names. They win over ~/.inferencelabs.env. Values never appear on a
-/// command line, in the console or in a file.
+/// Keys from the environment the app was started from: on Windows, Windows environment variables (user or process
+/// scope). WSL doesn't inherit Windows variables, so each wsl.exe gets them under private names listed in WSLENV; on
+/// Linux the run inherits them under the same private names. The preamble exports them under their real names, so
+/// they win over ~/.inferencelabs.env on both. Values never appear on a command line, in the console or in a file.
 /// </summary>
 public static class WindowsKeys
 {
@@ -250,7 +250,8 @@ public static class WindowsKeys
 
     public static bool Has(string name) => Get(name) != null;
 
-    public static void PassInto(ProcessStartInfo psi)
+    /// <summary>Sets the keys under their private names (and, for WSL, lists them in WSLENV so they cross into it).</summary>
+    public static void PassInto(ProcessStartInfo psi, bool viaWslenv = true)
     {
         var shared = new List<string>();
         foreach (var n in Names)
@@ -259,7 +260,7 @@ public static class WindowsKeys
                 psi.Environment["IL_WIN_" + n] = v;
                 shared.Add($"IL_WIN_{n}/u");
             }
-        if (shared.Count == 0) return;
+        if (shared.Count == 0 || !viaWslenv) return;
         var existing = Environment.GetEnvironmentVariable("WSLENV");
         if (!string.IsNullOrEmpty(existing)) shared.Insert(0, existing);
         psi.Environment["WSLENV"] = string.Join(":", shared);

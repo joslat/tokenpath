@@ -100,21 +100,29 @@ lab = {
                     "kind": "setup",
                     "explain": "Docker keeps images in a virtual disk on C:, and that disk grows but doesn't shrink by itself. Check the free space before pulling about 11 GB (13 GB on disk).",
                     "watch": "Free GB on C:, and what Docker's images already take.",
-                    "command": ("if [ -d /mnt/c ]; then D=/mnt/c; W=C:; else D=/var/lib/docker; W=\"Docker's disk\"; [ -d \"$D\" ] || D=/; fi\n"
+                    "command": ("if grep -qi microsoft /proc/version && [ -d /mnt/c ]; then D=/mnt/c; W=C:\n"
+                                "else D=$(docker info 2>/dev/null | awk -F': ' '/Docker Root Dir/ {print $2}'); W=\"Docker's disk\"; [ -d \"$D\" ] || D=/; fi\n"
                                 "FREE=$(df -BG --output=avail \"$D\" | tail -1 | tr -dc '0-9')\n"
                                 "echo \"$W has $FREE GB free\"\n"
                                 "docker system df | sed -n 1,2p\n"
                                 "[ \"$FREE\" -ge {{min_free_gb}} ] || { echo \"Less than {{min_free_gb}} GB free: free some space before pulling the NIM.\"; exit 1; }"),
                     "annotations": {
                         "if": "Pick the drive to check: run what follows then when the test succeeds, else what follows else.",
-                        "-d /mnt/c": "Is there a folder /mnt/c? Only in WSL, where it is Windows' C: drive.",
+                        "grep": "Search text.",
+                        "-qi microsoft": "Quietly, in any case: does the kernel's version string name Microsoft? Only in WSL.",
+                        "/proc/version": "The running kernel's version string.",
+                        "&&": "And…",
+                        "-d /mnt/c": "…is there a folder /mnt/c, Windows' C: drive?",
                         "then": "In WSL…",
                         "D=/mnt/c": "…check C:, where Docker Desktop keeps its images in a virtual disk,",
                         "W=C:": "and call it C: in the message.",
                         "else": "On a Linux machine…",
-                        "D=/var/lib/docker": "…check the disk that holds Docker's images,",
-                        "W=\"Docker's disk\"": "and call it that.",
-                        "-d \"$D\"": "Does that folder exist? If Docker isn't installed yet…",
+                        "D=$(docker": "…ask Docker where it keeps its images ($( ) captures the answer):",
+                        "info": "Docker's settings, one per line…",
+                        "2>/dev/null": "(no error message if Docker isn't running)",
+                        "-F': ' '/Docker Root Dir/ {print $2}')": "Split each line at the colon and print what follows \"Docker Root Dir\": usually /var/lib/docker, elsewhere for rootless Docker or Docker Desktop.",
+                        "W=\"Docker's disk\"": "Call it that in the message.",
+                        "-d \"$D\"": "Does that folder exist? If Docker isn't installed or running yet…",
                         "D=/": "…check the root disk instead.",
                         "fi": "End of the if.",
                         "FREE=$(df": "df reports disk space; $( ) captures it.",

@@ -3,9 +3,9 @@ using System.Text;
 namespace InferenceLabs;
 
 /// <summary>
-/// Keys come from Windows environment variables (see <see cref="WindowsKeys"/>) or from
-/// ~/.inferencelabs.env in WSL (mode 600). The app writes that file through stdin, checks that the
-/// keys are present inside WSL, and never reads their values back.
+/// Keys come from the environment the app was started from (Windows user variables on Windows; see
+/// <see cref="WindowsKeys"/>) or from ~/.inferencelabs.env in the labs' home folder (mode 600). The app writes that
+/// file through stdin, checks that the keys are present where the labs run, and never reads their values back.
 /// </summary>
 public static class KeyStore
 {
@@ -58,10 +58,14 @@ public static class KeyStore
     }
 
     /// <summary>Where a key comes from, for the UI.</summary>
-    public static string Source(string name) => WindowsKeys.SourceName(name) switch
+    public static string Source(string name)
     {
-        null => "WSL file",
-        var n when n == name => "Windows env",
-        var n => $"Windows env {n}",
-    };
+        bool wsl = ShellHost.Current.IsWsl;
+        return WindowsKeys.SourceName(name) switch
+        {
+            null => wsl ? "WSL file" : "~/.inferencelabs.env",
+            var n when n == name => wsl ? "Windows env" : "environment",
+            var n => wsl ? $"Windows env {n}" : $"environment {n}",
+        };
+    }
 }

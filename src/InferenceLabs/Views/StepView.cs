@@ -314,7 +314,7 @@ public sealed class StepView : Border
     {
         yield return _s.Kind switch
         {
-            "setup" => Ui.Pill("setup · WSL", Skin.Soft, Skin.Line),
+            "setup" => Ui.Pill($"setup · {ShellHost.Current.Short}", Skin.Soft, Skin.Line),
             "service" => Ui.Pill("background service", Skin.Info),
             "hosted" => Ui.Pill($"hosted · {_s.Requests} request{(_s.Requests == 1 ? "" : "s")}", Skin.Amb),
             "keys" => Ui.Pill("keys", Skin.Soft, Skin.Line),
@@ -480,10 +480,13 @@ public sealed class StepView : Border
         if (_keysPanel == null) return;
         _keysPanel.Children.Clear();
         var a = _ctx.App;
-        if (!a.KeysChecked) { _keysPanel.Children.Add(Ui.T("Checking WSL…", 14, Skin.Soft)); return; }
+        var host = ShellHost.Current;
+        if (!a.KeysChecked) { _keysPanel.Children.Add(Ui.T($"Checking {host.Short}…", 14, Skin.Soft)); return; }
         if (!a.WslOk)
         {
-            _keysPanel.Children.Add(Ui.T($"Couldn't reach WSL distribution '{a.Distro}'. Is it installed? (Set INFERENCELABS_WSL_DISTRO to use another.)", 14, Skin.CriticalText));
+            _keysPanel.Children.Add(Ui.T(host.IsWsl
+                ? $"Couldn't reach WSL distribution '{a.Distro}'. Is it installed? (Set INFERENCELABS_WSL_DISTRO to use another.)"
+                : "Couldn't run bash to check the keys. Setup's Check again says what's wrong.", 14, Skin.CriticalText));
             return;
         }
         _keysPanel.Children.Add(KeyLine(a.NvKey, "NVIDIA_API_KEY", "for the hosted endpoint (section 3)"));
@@ -518,7 +521,10 @@ public sealed class StepView : Border
             return $"{LabContext.Name(other.Lab.Id)}'s step {other.StepNumber(held.Id)} ({held.Title.ToLowerInvariant()}) is still running and holds the GPU: stop it there first.";
         if (_s.IsHosted)
         {
-            if (_ctx.App.KeysChecked && !_ctx.App.WslOk) return "The app couldn't reach Ubuntu to check your keys. Press Check again on Setup, which says what's wrong with WSL.";
+            if (_ctx.App.KeysChecked && !_ctx.App.WslOk)
+                return ShellHost.Current.IsWsl
+                    ? "The app couldn't reach Ubuntu to check your keys. Press Check again on Setup, which says what's wrong with WSL."
+                    : "The app couldn't run bash to check your keys. Press Check again on Setup, which says what's wrong.";
             if (_ctx.App.KeysChecked && !_ctx.App.NvKey) return $"Set your NVIDIA key first (step {_ctx.StepNumber("keys")}).";
             int wait = _ctx.Budget.SecondsUntil(_s.Requests);
             if (wait > 0)
@@ -610,7 +616,7 @@ public sealed class StepView : Border
         }
         catch (Exception ex)
         {
-            _console.AppLine("Could not start WSL: " + ex.Message, Skin.CriticalText);
+            _console.AppLine($"Could not start {ShellHost.Current.Short}: " + ex.Message, Skin.CriticalText);
             code = -1;
         }
         if (live && _liveReader?.Flush() is { Length: > 0 } held) _console.Enqueue(held, false);
