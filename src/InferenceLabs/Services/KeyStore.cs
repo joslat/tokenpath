@@ -13,7 +13,7 @@ public static class KeyStore
     {
         try
         {
-            var (code, stdout) = await WslRunner.Capture(distro,
+            var (code, stdout) = await ShellRunner.Capture(
                 "if [ -f \"$HOME/.inferencelabs.env\" ]; then . \"$HOME/.inferencelabs.env\"; fi\n" +
                 WindowsKeys.Import +
                 "[ -n \"${NVIDIA_API_KEY:-}\" ] && echo nv=1 || echo nv=0\n" +
@@ -48,12 +48,12 @@ public static class KeyStore
 
         try
         {
-            var (code, stdout) = await WslRunner.Capture(distro, sb.ToString(), 15000);
-            return code == 0 && stdout.Contains("saved") ? null : "WSL did not confirm the save.";
+            var (code, stdout) = await ShellRunner.Capture(sb.ToString(), 15000);
+            return code == 0 && stdout.Contains("saved") ? null : $"{(ShellHost.Current.IsWsl ? "WSL" : "bash")} did not confirm the save.";
         }
         catch (Exception ex)
         {
-            return "Could not reach WSL: " + ex.Message;
+            return $"Could not reach {(ShellHost.Current.IsWsl ? "WSL" : "bash")}: " + ex.Message;
         }
     }
 

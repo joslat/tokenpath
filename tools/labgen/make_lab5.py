@@ -96,26 +96,38 @@ lab = {
                 },
                 {
                     "id": "disk",
-                    "title": "Room on C: for the image",
+                    "title": "Room for the image (on C: in Windows)",
                     "kind": "setup",
                     "explain": "Docker keeps images in a virtual disk on C:, and that disk grows but doesn't shrink by itself. Check the free space before pulling about 11 GB (13 GB on disk).",
                     "watch": "Free GB on C:, and what Docker's images already take.",
-                    "command": ("FREE=$(df -BG --output=avail /mnt/c | tail -1 | tr -dc '0-9')\n"
-                                "echo \"C: has $FREE GB free\"\n"
+                    "command": ("if [ -d /mnt/c ]; then D=/mnt/c; W=C:; else D=/var/lib/docker; W=\"Docker's disk\"; [ -d \"$D\" ] || D=/; fi\n"
+                                "FREE=$(df -BG --output=avail \"$D\" | tail -1 | tr -dc '0-9')\n"
+                                "echo \"$W has $FREE GB free\"\n"
                                 "docker system df | sed -n 1,2p\n"
                                 "[ \"$FREE\" -ge {{min_free_gb}} ] || { echo \"Less than {{min_free_gb}} GB free: free some space before pulling the NIM.\"; exit 1; }"),
                     "annotations": {
+                        "if": "Pick the drive to check: run what follows then when the test succeeds, else what follows else.",
+                        "-d /mnt/c": "Is there a folder /mnt/c? Only in WSL, where it is Windows' C: drive.",
+                        "then": "In WSL…",
+                        "D=/mnt/c": "…check C:, where Docker Desktop keeps its images in a virtual disk,",
+                        "W=C:": "and call it C: in the message.",
+                        "else": "On a Linux machine…",
+                        "D=/var/lib/docker": "…check the disk that holds Docker's images,",
+                        "W=\"Docker's disk\"": "and call it that.",
+                        "-d \"$D\"": "Does that folder exist? If Docker isn't installed yet…",
+                        "D=/": "…check the root disk instead.",
+                        "fi": "End of the if.",
                         "FREE=$(df": "df reports disk space; $( ) captures it.",
                         "-BG": "In gigabytes.",
                         "--output avail": "Only the free space.",
-                        "/mnt/c": "Windows' C: drive as WSL sees it.",
+                        "\"$D\"": "On the drive picked above.",
                         "|": "Pipe into the next command.",
                         "tail": "The last line.",
                         "-1": "One line: the number, after the header.",
                         "tr": "Translate characters.",
                         "-dc '0-9')": "Delete everything but digits: 33G becomes 33.",
                         "echo": "Print.",
-                        "\"C: has $FREE GB free\"": "Free space on C:.",
+                        "\"$W has $FREE GB free\"": "Free space on that drive.",
                         "docker": "Docker's client.",
                         "system": "Docker-wide commands.",
                         "df": "Disk use by images, containers and volumes.",
@@ -130,8 +142,8 @@ lab = {
                         "1": "exit 1: the step fails.",
                     },
                     "bubbles": [
-                        {"pattern": "C: has (\\d+) GB free", "kind": "info", "title": "{1} GB free on C:", "text": "The NIM image takes about 13 GB, plus its model cache."},
-                        {"pattern": "Less than (\\d+) GB free", "kind": "error", "title": "Not enough room", "text": "Free space on C:, or skip the NIM: station 6's vLLM path needs no image."},
+                        {"pattern": "^(.+) has (\\d+) GB free", "kind": "info", "title": "{2} GB free on {1}", "text": "The NIM image takes about 13 GB, plus its model cache."},
+                        {"pattern": "Less than (\\d+) GB free", "kind": "error", "title": "Not enough room", "text": "Free some space on that drive, or skip the NIM: station 6's vLLM path needs no image."},
                     ],
                 },
                 {

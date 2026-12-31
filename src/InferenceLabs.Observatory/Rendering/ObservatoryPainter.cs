@@ -13,6 +13,9 @@ namespace InferenceLabs.Observatory.Rendering;
 /// </summary>
 public sealed class ObservatoryPainter : IDisposable
 {
+    /// <summary>Where the labs run vLLM: in WSL on Windows, on the machine itself on Linux.</summary>
+    static readonly string OnHost = OperatingSystem.IsWindows() ? "in WSL" : "on Linux";
+
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     readonly SpriteAtlas _atlas = new();
@@ -1025,9 +1028,9 @@ public sealed class ObservatoryPainter : IDisposable
                 case StackLayers.Docker:
                     if (bypassed)
                         _t.DrawFit(c, FirstFit(tw, _fSmall, simulated
-                                ? "bypassed: the simulator models vLLM straight in WSL; in these labs only a NIM runs in Docker"
-                                : "bypassed: in these labs vLLM runs from ~/.venvs/vllm straight in WSL; only a NIM runs in Docker",
-                            "bypassed: vLLM runs straight in WSL", "bypassed: not in a container", "bypassed"), tx, mid, tw, _fSmall, Palette.Soft);
+                                ? $"bypassed: the simulator models vLLM straight {OnHost}; in these labs only a NIM runs in Docker"
+                                : $"bypassed: in these labs vLLM runs from ~/.venvs/vllm straight {OnHost}; only a NIM runs in Docker",
+                            $"bypassed: vLLM runs straight {OnHost}", "bypassed: not in a container", "bypassed"), tx, mid, tw, _fSmall, Palette.Soft);
                     else _t.DrawFit(c, FirstFit(tw, _fMonoSmall, "docker run --gpus all · kernels pass straight through", "docker run --gpus all", "--gpus all"), tx, mid, tw, _fMonoSmall, Palette.Dim);
                     break;
                 case StackLayers.Wsl:
@@ -1866,7 +1869,7 @@ public sealed class ObservatoryPainter : IDisposable
                 break;
             case StackLayers.Docker when bypassed:
                 list.Add("not in the path: no container here");
-                list.Add("vLLM runs from ~/.venvs/vllm in WSL");
+                list.Add($"vLLM runs from ~/.venvs/vllm {OnHost}");
                 break;
             case StackLayers.Engine:
                 list.Add("running     " + Or(m?.Running, "0"));

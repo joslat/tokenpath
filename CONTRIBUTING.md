@@ -128,12 +128,20 @@ to a branch start nothing.
 
 `python tools/release/package.py --version 0.3.0` builds `dist/tokenpath-0.3.0-win-x64.zip`: the app published
 self-contained for Windows x64 (no .NET install needed), with `content/`, the lab tools and `community/` beside it,
-and `Tokenpath.cmd` to open it. The app finds `content/` by walking up from its own folder, so the zip runs from
-wherever it's unzipped.
+and `Tokenpath.cmd` to open it. `--rid linux-x64` builds `dist/tokenpath-0.3.0-linux-x64.tar.gz` instead, with
+`tokenpath.sh`; it builds on Windows too, and the script sets the archive's executable bits itself. The app finds
+`content/` by walking up from its own folder, so either runs from wherever it's unpacked.
 
 Pushing a tag such as `v0.3.0` runs `.github/workflows/release.yml`: the content checks, then the same script on
-GitHub, and a release with the zip and notes generated from the pull requests since the last one. Run by hand from the
-Actions tab, the workflow builds the zip as a run artifact only, with no release.
+GitHub for both platforms, and a release with both archives and notes generated from the pull requests since the last
+one. Run by hand from the Actions tab, the workflow builds them as run artifacts only, with no release.
+
+## Where the labs run
+
+`ShellHost` (in `src/InferenceLabs/Services/ShellHost.cs`) is the one place that knows: `WslHost` on Windows runs the
+labs' bash through `wsl.exe`, `LocalBashHost` on Linux runs it directly. Paths, key sources, Setup's wording and how
+a folder opens all come from it. A lab command is bash either way; when one needs to know (Lab 5's driver check, the
+free-space checks in Labs 5 and 12), it tests `[ -d /mnt/c ]` or `/proc/version` itself.
 
 ## Licence
 

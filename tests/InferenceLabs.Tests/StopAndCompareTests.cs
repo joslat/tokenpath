@@ -97,8 +97,8 @@ public class StopAndCompareTests
     public async Task Closing_the_app_stops_every_process_group_in_Ubuntu_not_only_the_first()
     {
         if (Environment.GetEnvironmentVariable("TOKENPATH_WSL_TESTS") != "1") { Assert.Skip("set TOKENPATH_WSL_TESTS=1 to start two runners in WSL"); return; }
-        var a = new WslRunner(Paths.Distro);
-        var b = new WslRunner(Paths.Distro);
+        var a = new ShellRunner();
+        var b = new ShellRunner();
         // Each prints its process group and sleeps, the way a step's script does; the sleeps are told apart by length.
         string Script(int secs) => ScriptBuilder.Build($"sleep {secs}", "/");
         var ra = a.RunAsync(Script(571));
@@ -108,14 +108,14 @@ public class StopAndCompareTests
         Assert.NotNull(b.Pgid);
 
         var sw = Stopwatch.StartNew();
-        WslRunner.StopAllBlocking([a, b, null]);   // synchronous, as the window's close handler calls it
+        ShellRunner.StopAllBlocking([a, b, null]);   // synchronous, as the window's close handler calls it
         sw.Stop();
         Assert.True(sw.Elapsed < TimeSpan.FromSeconds(10), $"took {sw.Elapsed.TotalSeconds:0.0} s");
         await Task.WhenAll(ra, rb).WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
         Assert.False(a.IsRunning);
         Assert.False(b.IsRunning);
         // Neither sleep survives in Ubuntu: killing wsl.exe alone would have left them running.
-        var (_, left) = await WslRunner.Capture(Paths.Distro, "pgrep -fc '^sleep 57[12]$' || true");
+        var (_, left) = await ShellRunner.Capture("pgrep -fc '^sleep 57[12]$' || true");
         Assert.Equal("0", left.Trim());
     }
 }

@@ -2,6 +2,7 @@
 
 From a Windows PC with an NVIDIA GPU to your first measurement. About an hour, mostly downloads.
 Every detail, and what to do when something goes wrong: [getting-started.md](getting-started.md).
+On Linux, skip WSL and start with `./start-labs.sh`: [the Linux notes](getting-started.md#on-linux) say what else changes.
 
 ## 1 · Install
 

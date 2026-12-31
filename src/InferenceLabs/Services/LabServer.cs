@@ -130,12 +130,12 @@ public sealed class LabServer : ILocalServer
             _wslError = "";
             _wslOk = null;
             int code; string stdout;
-            try { (code, stdout) = await WslRunner.Capture(Paths.Distro, script, 30000); }
-            catch (Exception e) { (code, stdout) = (-1, ""); _wslError = $"Couldn't start wsl.exe: {e.Message}"; }
-            _wslSeconds = WslRunner.LastSeconds;
+            try { (code, stdout) = await ShellRunner.Capture(script, 30000); }
+            catch (Exception e) { (code, stdout) = (-1, ""); _wslError = $"Couldn't start {(ShellHost.Current.IsWsl ? "wsl.exe" : "bash")}: {e.Message}"; }
+            _wslSeconds = ShellRunner.LastSeconds;
             if (code != 0)
             {
-                if (_wslError.Length == 0) _wslError = WslRunner.LastFailure.Length > 0 ? WslRunner.LastFailure : $"Couldn't run a command in {Paths.Distro}.";
+                if (_wslError.Length == 0) _wslError = ShellRunner.LastFailure.Length > 0 ? ShellRunner.LastFailure : $"Couldn't run a command in {ShellHost.Current.Name}.";
                 _wslOk = false;
                 return;
             }
@@ -145,7 +145,8 @@ public sealed class LabServer : ILocalServer
             _installed = _version != null;
             _uv = kv.GetValueOrDefault("uv") == "1";
             _model = kv.GetValueOrDefault("model") == "1";
-            _boot = Readiness.StuckBoot(kv.GetValueOrDefault("boot", ""), kv.GetValueOrDefault("stuck", ""), kv.GetValueOrDefault("snaps", ""));
+            // A start-up stuck on a service slows only WSL, which boots Ubuntu on demand.
+            _boot = ShellHost.Current.IsWsl ? Readiness.StuckBoot(kv.GetValueOrDefault("boot", ""), kv.GetValueOrDefault("stuck", ""), kv.GetValueOrDefault("snaps", "")) : null;
             var g = kv.GetValueOrDefault("gpu", "").Split(',', StringSplitOptions.TrimEntries);
             _gpuName = g.Length >= 4 ? g[0] : "";
             _gpuTotalGb = g.Length >= 4 && double.TryParse(g[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var t) ? t / 1024 : null;
@@ -222,19 +223,21 @@ public sealed class LabServer : ILocalServer
             var st = State;
             var list = new List<SetupStep>();
             bool up = _wslOk == true && _wslError.Length == 0;
-            string after = _wslError.Length > 0 ? "after WSL answers" : "checking…";
+            var host = ShellHost.Current;
+            string shell = host.IsWsl ? "WSL" : "bash";
+            string after = _wslError.Length > 0 ? $"after {shell} answers" : "checking…";
 
             if (_wslError.Length > 0)
-                list.Add(new("wsl", "WSL", SetupState.Problem, _wslError)
+                list.Add(new("wsl", shell, SetupState.Problem, _wslError)
                 {
                     Action = "Check again",
                     Fix = _wslError.Contains("wsl --shutdown", StringComparison.Ordinal) ? "wsl --shutdown" : null,
                     FixWhere = "a Windows terminal (it closes open Ubuntu windows)",
                 });
             else if (!up)
-                list.Add(new("wsl", "WSL", SetupState.Checking, $"Asking {Paths.Distro}… the first WSL call after a pause can take 20 s or more."));
+                list.Add(new("wsl", shell, SetupState.Checking, host.IsWsl ? $"Asking {Paths.Distro}… the first WSL call after a pause can take 20 s or more." : "Asking bash…"));
             else
-                list.Add(new("wsl", "WSL", SetupState.Done, $"{Paths.Distro} answered in {_wslSeconds:0.0} s"));
+                list.Add(new("wsl", shell, SetupState.Done, $"{(host.IsWsl ? Paths.Distro : "bash")} answered in {_wslSeconds:0.0} s"));
 
             if (!up) list.Add(Wait("boot", "Start-up", after));
             else if (_boot is { } b)
@@ -245,14 +248,18 @@ public sealed class LabServer : ILocalServer
                     Fix = b.Fix,
                     FixWhere = "an Ubuntu terminal, then wsl --shutdown in a Windows terminal",
                 });
-            else list.Add(new("boot", "Start-up", SetupState.Done, "Ubuntu finished starting"));
+            else list.Add(new("boot", "Start-up", SetupState.Done, ShellHost.Current.IsWsl ? "Ubuntu finished starting" : "nothing to wait for"));
 
             bool serving = st is LocalServerState.Starting or LocalServerState.Ready or LocalServerState.OtherRunning;
             if (!up) list.Add(Wait("gpu", "GPU", after));
             else if (_gpuName.Length == 0)
-                list.Add(new("gpu", "GPU", SetupState.Problem,
-                    "nvidia-smi in Ubuntu doesn't see a GPU. WSL gets the GPU through the Windows NVIDIA driver: install or update it from nvidia.com, then run wsl --update.")
-                { Action = "Check again", Fix = "wsl --update", FixWhere = "a Windows terminal, after updating the NVIDIA driver" });
+                list.Add(ShellHost.Current.IsWsl
+                    ? new("gpu", "GPU", SetupState.Problem,
+                        "nvidia-smi in Ubuntu doesn't see a GPU. WSL gets the GPU through the Windows NVIDIA driver: install or update it from nvidia.com, then run wsl --update.")
+                      { Action = "Check again", Fix = "wsl --update", FixWhere = "a Windows terminal, after updating the NVIDIA driver" }
+                    : new("gpu", "GPU", SetupState.Problem,
+                        "nvidia-smi doesn't see a GPU. Install NVIDIA's Linux driver (your distribution's driver package, or nvidia.com), restart, and check that nvidia-smi lists the card.")
+                      { Action = "Check again" });
             else
             {
                 string name = _gpuName.Replace("NVIDIA GeForce ", "", StringComparison.Ordinal);

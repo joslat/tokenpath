@@ -93,7 +93,7 @@ The labs are tested on an RTX 3070 (8 GB). Another NVIDIA card with 8 GB or more
 
 **Setting it up for the first time?** The [quickstart](docs/quickstart.md) gets you to your first measurement; [docs/getting-started.md](docs/getting-started.md) has every detail: WSL and Ubuntu, the GPU, keys, the first run, vLLM, Observe live, and what to do when something goes wrong.
 
-- Windows 10 or 11 with WSL 2 and Ubuntu 24.04
+- Windows 10 or 11 with WSL 2 and Ubuntu 24.04, **or Linux** (x64, with bash): the labs then run in your own bash, with no WSL ([Linux notes](docs/getting-started.md#on-linux))
 - An NVIDIA GPU with 8 GB or more and a current Windows driver. **The labs are tested on an RTX 3070 (8 GB)** with driver 560.94; NIM in Lab 5 needs driver 580 or later and says so before downloading anything.
   - **On another card:** the labs need its **memory bus width** (Labs 2 and 5) and **memory bandwidth** (Labs 2, 11 and 12), which nvidia-smi doesn't report. Setup recognises the card, and the labs take both values from it: 25 GeForce cards from the RTX 3060 to the 5090 are described in `content/gpus/`. For a card that isn't there, type the bus width into Labs 2 and 5 and the bandwidth into Labs 2, 11 and 12; the help next to each says where to look. If Setup can't see your card, or found the wrong one, pick yours under *Your GPU* on the Setup page. With no card found, the values are the 3070's: 256 bits and 448 GB/s.
 - The [.NET 10 SDK](https://dotnet.microsoft.com/download), unless you use a release's ready-to-run zip (see [Run it](#run-it))
@@ -128,8 +128,11 @@ start-labs lab5            :: any lab, lab1 to lab12
 
 In PowerShell, type `.\start-labs.cmd`. `dotnet run --project src/InferenceLabs` works too.
 
-**Without the .NET SDK:** each [release](https://github.com/joslat/tokenpath/releases) has a ready-to-run zip for
-Windows. Unzip it anywhere and double-click `Tokenpath.cmd`, which takes the same page names (`Tokenpath calculator`).
+**On Linux:** `./start-labs.sh` does the same, with the same page names (`./start-labs.sh lab5`).
+
+**Without the .NET SDK:** each [release](https://github.com/joslat/tokenpath/releases) has ready-to-run downloads.
+On Windows, unzip `tokenpath-…-win-x64.zip` anywhere and double-click `Tokenpath.cmd`, which takes the same page names
+(`Tokenpath calculator`). On Linux, unpack `tokenpath-…-linux-x64.tar.gz` (`tar -xzf`) and run `./tokenpath.sh`.
 Your runs and notebooks stay in that folder's `runs/`: to keep them when you update, copy `runs/` into the next
 release's folder. The app isn't code-signed, so Windows SmartScreen may warn the first time: **More info → Run
 anyway**, or build it yourself from source.

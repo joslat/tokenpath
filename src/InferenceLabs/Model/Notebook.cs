@@ -5,7 +5,7 @@ namespace InferenceLabs;
 public sealed class RunRecord
 {
     public string StepId { get; set; } = "";
-    /// <summary>Relative to the repo root (or an absolute /mnt/... path).</summary>
+    /// <summary>Relative to the repo root, or absolute as the labs' shell sees it (/mnt/c/... in WSL).</summary>
     public string RunDir { get; set; } = "";
     public DateTime StartedUtc { get; set; }
     public double Seconds { get; set; }

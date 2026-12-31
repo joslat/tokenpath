@@ -68,7 +68,7 @@ public sealed class StepView : Border
     readonly List<PredRow> _preds = new();
     readonly StackPanel? _keysPanel;
     readonly DispatcherTimer _clock = new() { Interval = TimeSpan.FromMilliseconds(200) };
-    WslRunner? _runner;
+    ShellRunner? _runner;
     BubbleMatcher? _matcher;
     DateTime _start;
     /// <summary>The parameters as the command was built from them, at its start: a box edited during a long run
@@ -596,7 +596,7 @@ public sealed class StepView : Border
         if (!string.IsNullOrWhiteSpace(_s.Watch)) _feed.Add("watch", "What to watch", Plain(_ctx.Prose(_s.Watch)), "start");
         if (_s.IsHosted && _s.Requests > 0) _ctx.Budget.Add(_s.Requests);
 
-        _runner = new WslRunner(Paths.Distro);
+        _runner = new ShellRunner();
         if (live) _runner.Output += OnLiveOutput;
         else _runner.Output += _console.Enqueue;
         SetState(State.Running);
@@ -606,7 +606,7 @@ public sealed class StepView : Border
         int code;
         try
         {
-            code = await _runner.RunAsync(ScriptBuilder.Build(command, Paths.ToWsl(Paths.Root)));
+            code = await _runner.RunAsync(ScriptBuilder.Build(command, Paths.ToShell(Paths.Root)));
         }
         catch (Exception ex)
         {
@@ -731,7 +731,7 @@ public sealed class StepView : Border
         _ctx.Notebook.Save();
     }
     /// <summary>The runner of the current or last run, for stopping everything at once as the app closes.</summary>
-    public WslRunner? Runner => _runner;
+    public ShellRunner? Runner => _runner;
 
     void RefreshAllGates()
     {
@@ -849,7 +849,7 @@ public sealed class StepView : Border
         var dir = Paths.ResolveRunDir(rec.RunDir);
         var open = Ui.Btn("Open results folder", () =>
         {
-            try { Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { dir }, UseShellExecute = false }); } catch { }
+            ShellHost.Current.OpenFolder(dir);
         });
         var head = new DockPanel();
         DockPanel.SetDock(open, Avalonia.Controls.Dock.Right);
@@ -896,7 +896,7 @@ public sealed class StepView : Border
         var when = rec.StartedUtc.ToLocalTime().ToString("d MMM HH:mm:ss", CultureInfo.InvariantCulture);
         var open = Ui.Btn("Open results folder", () =>
         {
-            try { Process.Start(new ProcessStartInfo("explorer.exe") { ArgumentList = { r.Dir }, UseShellExecute = false }); } catch { }
+            ShellHost.Current.OpenFolder(r.Dir);
         });
         var head = new DockPanel();
         DockPanel.SetDock(open, Avalonia.Controls.Dock.Right);

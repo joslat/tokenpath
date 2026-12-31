@@ -61,7 +61,8 @@ public static class Route
         if (app.Checking) return "checking…";
         if (r.Rows.Count == 0) return "Setup hasn't checked yet";
         if (Online.Contains(check)) return "needs Setup's online checks";
-        if (r.Rows.FirstOrDefault(x => x.Id == "wsl") is { Level: Level.Bad }) return "not checked: Setup couldn't reach Ubuntu at its last check";
+        if (r.Rows.FirstOrDefault(x => x.Id == "wsl") is { Level: Level.Bad })
+            return ShellHost.Current.IsWsl ? "not checked: Setup couldn't reach Ubuntu at its last check" : "not checked: Setup couldn't run bash at its last check";
         return "not checked";
     }
 

@@ -1,6 +1,7 @@
 namespace InferenceLabs;
 
-/// <summary>Where things live: the repo root (content, tools, runs) and how Windows paths look from WSL.</summary>
+/// <summary>Where things live: the repo root (content, tools, runs) and how its paths look from the labs' shell
+/// (in WSL, C:\ is /mnt/c; on Linux, a path is itself).</summary>
 public static class Paths
 {
     static string? _runsOverride;
@@ -26,27 +27,20 @@ public static class Paths
         return Directory.GetCurrentDirectory();
     }
 
-    /// <summary>C:\a\b → /mnt/c/a/b</summary>
-    public static string ToWsl(string windowsPath)
-    {
-        var full = Path.GetFullPath(windowsPath);
-        if (full.Length >= 2 && full[1] == ':')
-            return "/mnt/" + char.ToLowerInvariant(full[0]) + full[2..].Replace('\\', '/');
-        return full.Replace('\\', '/');
-    }
+    /// <summary>A path as the labs' shell sees it: C:\a\b → /mnt/c/a/b in WSL, unchanged on Linux.</summary>
+    public static string ToShell(string path) => ShellHost.Current.ToShellPath(path);
 
     /// <summary>How a run folder appears in a command: relative to the repo root when possible (shorter to read).</summary>
     public static string RunDirArg(string absRunDir)
     {
         var rel = Path.GetRelativePath(Root, absRunDir);
-        return rel.StartsWith("..") || Path.IsPathRooted(rel) ? ToWsl(absRunDir) : rel.Replace('\\', '/');
+        return rel.StartsWith("..") || Path.IsPathRooted(rel) ? ToShell(absRunDir) : rel.Replace('\\', '/');
     }
 
-    /// <summary>Back from a run folder as stored (relative or absolute) to a Windows path.</summary>
+    /// <summary>Back from a run folder as stored (relative, or absolute as the shell saw it) to this machine's path.</summary>
     public static string ResolveRunDir(string stored)
     {
-        if (stored.StartsWith("/mnt/") && stored.Length > 6)
-            return $"{char.ToUpperInvariant(stored[5])}:{stored[6..].Replace('/', '\\')}";
+        if (stored.StartsWith('/')) stored = ShellHost.Current.FromShellPath(stored);
         return Path.IsPathRooted(stored) ? stored : Path.Combine(Root, stored.Replace('/', Path.DirectorySeparatorChar));
     }
 }

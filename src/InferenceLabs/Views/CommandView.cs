@@ -87,7 +87,7 @@ public sealed class CommandView : StackPanel
             HorizontalAlignment = HorizontalAlignment.Stretch,
             Content = Ui.V(6,
                 Ui.T("Every step runs in WSL as a small bash script: these lines first, then your command. That's why aiperf and uv are found, your keys are loaded, and relative paths start at the repo root.", 13.5, Skin.Soft),
-                Ui.Mono(ScriptBuilder.Preamble(Paths.ToWsl(Paths.Root)).TrimEnd(), 12.5)),
+                Ui.Mono(ScriptBuilder.Preamble(Paths.ToShell(Paths.Root)).TrimEnd(), 12.5)),
         };
 
         Children.Add(header);

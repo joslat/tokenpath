@@ -82,11 +82,24 @@ def variant_step(step_id, title, model, explain, watch, after, extra="", referen
     return st
 
 
-# The free space on Windows' C: drive, as Ubuntu sees it at /mnt/c (Ubuntu's own disk reports its virtual size).
+# The drive the models land on: Windows' C: in WSL, seen at /mnt/c (Ubuntu's own disk reports its virtual size, which
+# says nothing about the real drive); the disk with your home folder on Linux.
+PICK_DISK = "if [ -d /mnt/c ]; then D=/mnt/c; W=C:; else D=\"$HOME\"; W='your home disk:'; fi\n"
 FREE_C_ANN = {
-    "FREE_GB=$(df": "Keep the free space on C: in FREE_GB. df (disk free) reports a drive's free space.",
+    "if": "Pick the drive to check: run what follows then when the test succeeds, else what follows else.",
+    "[": "test: is the condition inside the brackets true?",
+    "-d /mnt/c": "Is there a folder /mnt/c? Only in WSL, where it is Windows' C: drive.",
+    "]": "The end of the test.",
+    "then": "In WSL…",
+    "D=/mnt/c": "…check C:, where Windows keeps Ubuntu's virtual disk (unless you moved it). Ubuntu's own disk reports its virtual size, which says nothing about the real drive,",
+    "W=C:": "and call it C: in the messages.",
+    "else": "On a Linux machine…",
+    "D=\"$HOME\"": "…check the disk with your home folder, where the Hugging Face cache lives,",
+    "W='your home disk:'": "and call it that.",
+    "fi": "End of the if.",
+    "FREE_GB=$(df": "Keep the free space in FREE_GB. df (disk free) reports a drive's free space.",
     "--output avail": "Only the available space, no other columns.",
-    "-BG /mnt/c": "In whole GiB, rounded up (Windows calls these GB too), for Windows' C: drive as Ubuntu sees it. Ubuntu's own disk reports its virtual size, which says nothing about the real drive.",
+    "-BG \"$D\"": "In whole GiB, rounded up (Windows calls these GB too), for the drive picked above.",
     "awk": "A small text-processing language: here it picks the number out of df's output.",
     "'NR==2 {print $1+0}')": "Take df's second line (the first is a header) and keep the number: \"21G\" becomes 21.",
 }
@@ -254,28 +267,29 @@ lab = {
                         {"label": "FP8 copy on Hugging Face", "url": "https://huggingface.co/{{model_fp8}}"},
                         {"label": "4-bit copy on Hugging Face", "url": "https://huggingface.co/{{model_w4s}}"},
                     ],
-                    "explain": "Each page shows the model's files, size and licence, and how it was made. This step checks the free space on C:, then downloads both into Ubuntu's Hugging Face cache (~/.cache/huggingface/hub), where vLLM finds them by name. On Windows, that cache is inside WSL's virtual disk, a file on C: that grows as files arrive and doesn't shrink by itself when they're deleted. The last step of this section removes them again.",
-                    "watch": "The free space on C:, then one folder per model.",
-                    "command": ("FREE_GB=$(df --output=avail -BG /mnt/c | awk 'NR==2 {print $1+0}')\n"
-                                "echo \"free on C: $FREE_GB GB (where Windows keeps Ubuntu's disk, unless you moved it)\"\n"
-                                "[ \"$FREE_GB\" -ge 10 ] || { echo \"less than 10 GB free on C: not downloading 4.7 GB\"; exit 1; }\n"
+                    "explain": "Each page shows the model's files, size and licence, and how it was made. This step checks the free space (on C: in Windows), then downloads both into the Hugging Face cache (~/.cache/huggingface/hub), where vLLM finds them by name. On Windows, that cache is inside WSL's virtual disk, a file on C: that grows as files arrive and doesn't shrink by itself when they're deleted. The last step of this section removes them again.",
+                    "watch": "The free space (on C: in Windows), then one folder per model.",
+                    "command": (PICK_DISK +
+                                "FREE_GB=$(df --output=avail -BG \"$D\" | awk 'NR==2 {print $1+0}')\n"
+                                "echo \"free on $W $FREE_GB GB\"\n"
+                                "[ \"$FREE_GB\" -ge 10 ] || { echo \"less than 10 GB free on $W not downloading 4.7 GB\"; exit 1; }\n"
                                 "export HF_HUB_DISABLE_TELEMETRY=1\n"
                                 "~/.venvs/vllm/bin/hf download {{model_fp8}} --quiet\n"
                                 "~/.venvs/vllm/bin/hf download {{model_w4s}} --quiet"),
                     "annotations": {**CHECK_ANN, **FREE_C_ANN,
-                        "\"free on C: $FREE_GB GB (where Windows keeps Ubuntu's disk, unless you moved it)\"": "Say how much room C: has. WSL keeps Ubuntu's disk there unless you moved it.",
+                        "\"free on $W $FREE_GB GB\"": "Say how much room the drive has.",
                         "[": "test: is the condition inside the brackets true?",
-                        "\"$FREE_GB\"": "The free space on C:, in GB, from the line above.",
+                        "\"$FREE_GB\"": "The free space, in GB, from the line above.",
                         "-ge 10": "Greater than or equal to 10: at least 10 GB free, for 4.7 GB of models and room for Windows.",
                         "]": "The end of the test.",
-                        "\"less than 10 GB free on C: not downloading 4.7 GB\"": "Said when there isn't room; the step then stops without downloading.",
+                        "\"less than 10 GB free on $W not downloading 4.7 GB\"": "Said when there isn't room; the step then stops without downloading.",
                         "1": "Stop with exit code 1: the step shows as failed, and nothing was downloaded.",
                         "~/.venvs/vllm/bin/hf": "Hugging Face's command-line tool, from Lab 2's vLLM venv.",
                         "download": "Download a model's files into the Hugging Face cache (~/.cache/huggingface/hub). Run again, it only checks what's there.",
                     },
                     "bubbles": [
-                        {"pattern": "free on C: (\\d+) GB", "kind": "info", "title": "{1} GB free on C:", "text": "The models add 4.7 GB to WSL's disk on this drive."},
-                        {"pattern": "less than 10 GB free", "kind": "warn", "title": "Not enough room on C:", "text": "Nothing was downloaded. Free some space on C: first, or skip this optional section."},
+                        {"pattern": "free on (C:|your home disk):? (\\d+) GB", "kind": "info", "title": "{2} GB free on {1}", "text": "The models add 4.7 GB on this drive (in Windows, to WSL's disk on C:)."},
+                        {"pattern": "less than 10 GB free", "kind": "warn", "title": "Not enough room", "text": "Nothing was downloaded. Free some space on that drive first, or skip this optional section."},
                         {"pattern": "snapshots/\\w+", "kind": "success", "once": False, "title": "A copy is in your cache", "text": "Two folders, one per model: the next two steps can start them offline."},
                     ],
                 },
@@ -298,16 +312,18 @@ lab = {
                     "optional": True,
                     "links": [{"label": "WSL disk space (Microsoft)", "url": "https://learn.microsoft.com/en-us/windows/wsl/disk-space"}],
                     "explain": "Deletes both copies from Ubuntu's Hugging Face cache. Ubuntu gets the space back at once. Windows gets it back only when WSL's disk is compacted or set to sparse: Microsoft's page on WSL disk space, behind the button, explains both.",
-                    "watch": "The two models removed, then the free space on C:.",
-                    "command": ("~/.venvs/vllm/bin/hf cache rm model/{{model_fp8}} model/{{model_w4s}} -y\n"
-                                "df --output=avail -BG /mnt/c | awk 'NR==2 {print \"free on C: \" $1+0 \" GB\"}'"),
+                    "watch": "The two models removed, then the free space (on C: in Windows).",
+                    "command": ("~/.venvs/vllm/bin/hf cache rm model/{{model_fp8}} model/{{model_w4s}} -y\n" + PICK_DISK +
+                                "df --output=avail -BG \"$D\" | awk -v w=\"$W\" 'NR==2 {print \"free on \" w \" \" $1+0 \" GB\"}'"),
                     "annotations": {**FREE_C_ANN,
                         "~/.venvs/vllm/bin/hf": "Hugging Face's command-line tool, from Lab 2's vLLM venv.",
                         "cache": "hf cache: look after the local cache of downloaded models.",
                         "rm": "Remove the models named after it: all their files and folders in the cache.",
                         "-y": "Yes: don't ask for confirmation, since a lab step can't answer.",
                         "df": "Disk free: how much room a drive has.",
-                        "'NR==2 {print \"free on C: \" $1+0 \" GB\"}'": "Take df's second line (the first is a header) and print the number of GB as a sentence.",
+                        "-v": "Set an awk variable before reading:",
+                        "w=\"$W\"": "w, the drive's name, for the sentence.",
+                        "'NR==2 {print \"free on \" w \" \" $1+0 \" GB\"}'": "Take df's second line (the first is a header) and print the number of GB as a sentence.",
                     },
                     "bubbles": [
                         {"pattern": "free on C: (\\d+) GB", "kind": "info", "title": "{1} GB free on C:", "text": "If it didn't grow, WSL's disk still holds the space: compact it, or set it to sparse."},

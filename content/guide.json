@@ -7,7 +7,7 @@
     },
     {
       "title": "Measure",
-      "text": "Read the command first: hover its chips to see what each part does. Then run it in WSL and watch its output live, with bubbles pointing at the lines that matter as they arrive."
+      "text": "Read the command first: hover its chips to see what each part does. Then run it and watch its output live, with bubbles pointing at the lines that matter as they arrive."
     },
     {
       "title": "Explain",
@@ -135,7 +135,7 @@
         {
           "kind": "setup",
           "check": "wsl",
-          "label": "Ubuntu in WSL answers (Setup)",
+          "label": "The labs' shell answers (Setup)",
           "why": "Every step runs in your WSL Ubuntu, so Setup must be able to run a command there."
         },
         {

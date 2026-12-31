@@ -49,24 +49,46 @@ GPU5 = {
 
 WSL = {
     "id": "wsl",
-    "title": "Is this WSL 2, sharing the Windows driver?",
+    "title": "Is this WSL 2, sharing the Windows driver, or native Linux?",
     "kind": "setup",
-    "explain": "NIM and vLLM are Linux software. WSL 2 runs a real Linux kernel beside Windows, and the Windows NVIDIA driver is shared into it: its files appear in Ubuntu under /usr/lib/wsl/lib. So you never install a Linux GPU driver inside WSL. Predict first: how many Linux NVIDIA driver packages should Ubuntu have?",
-    "watch": "A kernel name ending in WSL2, the driver's files from Windows, the virtual GPU device, and zero Linux driver packages.",
+    "explain": "NIM and vLLM are Linux software. WSL 2 runs a real Linux kernel beside Windows, and the Windows NVIDIA driver is shared into it: its files appear in Ubuntu under /usr/lib/wsl/lib. So you never install a Linux GPU driver inside WSL. On a Linux machine it's the other way round: NVIDIA's Linux driver serves the GPU directly. Predict first: in WSL, how many Linux NVIDIA driver packages should Ubuntu have?",
+    "watch": "In WSL: a kernel name ending in WSL2, the driver's files from Windows, the virtual GPU device, and zero Linux driver packages. On Linux: the GPU's devices and the Linux driver's version.",
     "after": "WSL 1 had no Linux kernel and no GPU. WSL 2's kernel reaches the GPU through a virtual device, /dev/dxg, which the Windows driver serves, and CUDA in Ubuntu uses the libcuda you just saw, mounted from Windows. A Linux driver package would replace those files with ones that look for a physical GPU, and CUDA in WSL would break.",
     "command": (
         "uname -r\n"
-        "grep -o WSL2 /proc/version || echo 'not WSL 2: GPU passthrough needs WSL 2'\n"
-        "ls /usr/lib/wsl/lib | awk 'NR <= 8'\n"
-        "ls -l /dev/dxg\n"
-        "{ dpkg -l 'nvidia-driver-*' 2>/dev/null || true; } | awk '/^ii/ { n++ } END { print n + 0, \"Linux NVIDIA driver packages installed (should be 0)\" }'"
+        "if grep -q WSL2 /proc/version; then\n"
+        "  echo WSL2\n"
+        "  ls /usr/lib/wsl/lib | awk 'NR <= 8'\n"
+        "  ls -l /dev/dxg\n"
+        "  { dpkg -l 'nvidia-driver-*' 2>/dev/null || true; } | awk '/^ii/ { n++ } END { print n + 0, \"Linux NVIDIA driver packages installed (should be 0)\" }'\n"
+        "elif grep -qi microsoft /proc/version; then\n"
+        "  echo 'not WSL 2: GPU passthrough needs WSL 2'\n"
+        "else\n"
+        "  echo 'native Linux: the Linux NVIDIA driver serves the GPU'\n"
+        "  ls -l /dev/nvidia0 /dev/nvidiactl\n"
+        "  nvidia-smi --query-gpu=driver_version --format=csv,noheader | sed 's/^/Linux NVIDIA driver /'\n"
+        "fi"
     ),
     "annotations": {
         "uname": "Print system information.",
         "-r": "The kernel release. WSL 2's ends in microsoft-standard-WSL2.",
-        "-o WSL2": "Print only the match: WSL2, if this is a WSL 2 kernel.",
+        "if": "Run the block below only when the test after it succeeds.",
+        "-q WSL2": "Quietly: only say whether the kernel's version string contains WSL2, a WSL 2 kernel.",
         "/proc/version": "The running kernel's version string.",
+        "then": "Start of the WSL 2 block.",
+        "WSL2": "Say it's WSL 2.",
+        "elif": "Otherwise, if the next test succeeds…",
+        "-qi microsoft": "Quietly, in any case: Microsoft's name without WSL2 means WSL 1.",
         "'not WSL 2: GPU passthrough needs WSL 2'": "Shown only on WSL 1.",
+        "else": "Otherwise: a Linux machine, not WSL.",
+        "'native Linux: the Linux NVIDIA driver serves the GPU'": "Shown on a Linux machine.",
+        "-l /dev/nvidia0": "List the GPU's device files in long format, made by NVIDIA's kernel module: the first GPU…",
+        "/dev/nvidiactl": "…and the driver's control device.",
+        "--query-gpu driver_version": "Ask only for the driver's version.",
+        "--format csv,noheader": "Plain values, no header line.",
+        "sed": "Stream editor: edits each line as it passes.",
+        "'s/^/Linux NVIDIA driver /'": "Put \"Linux NVIDIA driver\" in front of the version.",
+        "fi": "End of the if.",
         "/usr/lib/wsl/lib": "The Windows driver's Linux files, mounted into Ubuntu by WSL: libcuda, libnvidia-ml, nvidia-smi.",
         "'NR <= 8'": "Show the first 8 lines. awk still reads them all, so ls is never cut off mid-write.",
         "-l /dev/dxg": "List the virtual GPU device of WSL 2, in long format: CUDA in Ubuntu reaches the Windows driver through it. The c at the start means a character device.",
@@ -85,6 +107,8 @@ WSL = {
         {"pattern": "/dev/dxg", "kind": "info", "title": "The WSL GPU device", "text": "CUDA calls in Ubuntu go through /dev/dxg to the Windows driver."},
         {"pattern": "^0 Linux NVIDIA driver packages", "kind": "success", "title": "No Linux driver: correct", "text": "Exactly as it should be in WSL."},
         {"pattern": "^[1-9]\\d* Linux NVIDIA driver packages", "kind": "warn", "title": "A Linux NVIDIA driver is installed", "text": "It can break CUDA in WSL. Remove it with apt only if you know it was installed by mistake."},
+        {"pattern": "^native Linux", "kind": "success", "title": "Native Linux", "text": "No virtual machine: the Linux NVIDIA driver serves the GPU, and CUDA reaches it through /dev/nvidia*."},
+        {"pattern": "^Linux NVIDIA driver ([\\d.]+)", "kind": "info", "title": "Driver {1}", "text": "Its version caps the CUDA version containers can use: a NIM that needs CUDA 13 wants a recent one."},
     ],
 }
 

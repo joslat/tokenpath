@@ -1,0 +1,134 @@
+using InferenceSizer.Core;
+using Xunit;
+
+namespace InferenceLabs.Tests;
+
+/// <summary>Where the labs' bash runs: WSL on Windows, the machine's own bash on Linux. Only the host differs.</summary>
+public class ShellHostTests
+{
+    /// <summary>Runs a test with another host, then puts the machine's back (the tests don't run in parallel).</summary>
+    static void With(ShellHost host, Action test)
+    {
+        var was = ShellHost.Current;
+        ShellHost.Current = host;
+        try { test(); }
+        finally { ShellHost.Current = was; }
+    }
+
+    [Fact]
+    public void On_Windows_the_labs_run_in_WSL()
+    {
+        Assert.True(OperatingSystem.IsWindows());   // the CI and this suite run on Windows
+        var wsl = Assert.IsType<WslHost>(ShellHost.Current);
+        Assert.Equal(Paths.Distro, wsl.Distro);
+    }
+
+    [Fact]
+    public void WSL_starts_a_script_through_wsl_exe_in_its_own_process_group()
+    {
+        var psi = new WslHost("Ubuntu-24.04").ScriptProcess(login: true, ownGroup: true);
+        Assert.Equal("wsl.exe", psi.FileName);
+        Assert.Equal(["-d", "Ubuntu-24.04", "--exec", "setsid", "-w", "bash", "-l", "-s"], psi.ArgumentList);
+        Assert.True(psi.RedirectStandardInput);
+        var quick = new WslHost("Ubuntu-24.04").ScriptProcess(login: false, ownGroup: false);
+        Assert.Equal(["-d", "Ubuntu-24.04", "--exec", "bash", "-s"], quick.ArgumentList);
+        Assert.Equal(["-d", "Ubuntu-24.04", "--exec", "bash", "-c", "kill -INT -- -42"], new WslHost("Ubuntu-24.04").OneLine("kill -INT -- -42").ArgumentList);
+    }
+
+    [Fact]
+    public void Linux_starts_the_same_script_with_its_own_bash()
+    {
+        var host = new LocalBashHost();
+        var psi = host.ScriptProcess(login: true, ownGroup: true);
+        Assert.Equal("setsid", psi.FileName);
+        Assert.Equal(["-w", "bash", "-l", "-s"], psi.ArgumentList);
+        Assert.True(psi.RedirectStandardInput);
+        Assert.False(psi.Environment.ContainsKey("WSLENV"));                 // keys are inherited, not passed through WSL
+        var quick = host.ScriptProcess(login: false, ownGroup: false);
+        Assert.Equal("bash", quick.FileName);
+        Assert.Equal(["-s"], quick.ArgumentList);
+        var sig = host.OneLine("kill -TERM -- -42");
+        Assert.Equal("bash", sig.FileName);
+        Assert.Equal(["-c", "kill -TERM -- -42"], sig.ArgumentList);
+        Assert.True(sig.RedirectStandardInput);                                // never the terminal the app came from
+        var term = host.NewTerminal("true");
+        Assert.Equal("setsid", term.FileName);
+        Assert.Equal(["-w", "bash", "-i", "-c", "true"], term.ArgumentList);
+    }
+
+    [Fact]
+    public void WSL_maps_drive_paths_both_ways_and_leaves_its_own_paths_alone()
+    {
+        var wsl = new WslHost("Ubuntu-24.04");
+        Assert.Equal("/mnt/c/git/tokenpath/runs", wsl.ToShellPath(@"C:\git\tokenpath\runs"));
+        Assert.Equal(@"C:\git\tokenpath\runs", wsl.FromShellPath("/mnt/c/git/tokenpath/runs"));
+        Assert.Equal(@"D:\x", wsl.FromShellPath("/mnt/d/x"));
+        Assert.Equal("/mnt/data/runs", wsl.FromShellPath("/mnt/data/runs"));   // a Linux mount, not a drive
+        Assert.Equal("/home/me/runs", wsl.FromShellPath("/home/me/runs"));
+    }
+
+    [Fact]
+    public void On_Linux_a_path_is_itself_and_a_stored_run_folder_resolves_as_is()
+    {
+        With(new LocalBashHost(), () =>
+        {
+            Assert.Equal("/mnt/c/x", ShellHost.Current.FromShellPath("/mnt/c/x"));     // no drive letters on Linux
+            Assert.Equal("/home/me/tokenpath/runs/lab1/check/1", Paths.ResolveRunDir("/home/me/tokenpath/runs/lab1/check/1").Replace('\\', '/'));
+            Assert.Equal(Path.Combine(Paths.Root, "runs", "lab1", "check", "1"), Paths.ResolveRunDir("runs/lab1/check/1"));
+        });
+        // The same stored path from WSL is a Windows drive.
+        Assert.Equal(@"C:\x\y", Paths.ResolveRunDir("/mnt/c/x/y"));
+    }
+
+    [Fact]
+    public void Setup_names_the_machine_and_its_fixes_for_the_host()
+    {
+        var cards = GpuRegistry.Load(Path.Combine(Paths.Content, "gpus"));
+        Assert.Equal("Windows & WSL", ReadyReport.GroupOrder[0]);
+        Assert.Contains("Windows NVIDIA driver", Readiness.GpuRow("", cards).Detail);
+        With(new LocalBashHost(), () =>
+        {
+            Assert.Equal("This Linux machine", ReadyReport.GroupOrder[0]);
+            var gpu = Readiness.GpuRow("", cards);
+            Assert.Equal("NVIDIA GPU", gpu.Title);
+            Assert.Contains("NVIDIA's driver for Linux", gpu.Detail);
+            Assert.DoesNotContain("WSL", gpu.Detail);
+            Assert.Contains("~/.inferencelabs.env", ShellHost.Current.KeySource("NVIDIA_API_KEY"));
+        });
+    }
+
+    [Fact]
+    public void The_runner_reports_a_host_it_cannot_start_in_the_hosts_words()
+    {
+        var host = new MissingHost();
+        var runner = new ShellRunner(host);
+        var said = new List<string>();
+        runner.Output += (s, _) => said.Add(s);
+        var code = runner.RunAsync("echo hi").GetAwaiter().GetResult();
+        Assert.Equal(-1, code);
+        Assert.Contains(host.Unavailable + "\n", said);
+        Assert.False(runner.IsRunning);
+    }
+
+    /// <summary>A host whose shell doesn't exist on this machine.</summary>
+    sealed class MissingHost : ShellHost
+    {
+        public override bool IsWsl => false;
+        public override string Name => "a missing shell";
+        public override string SetupGroup => "Nowhere";
+        public override string SetupTitle => "a missing shell";
+        public override System.Diagnostics.ProcessStartInfo ScriptProcess(bool login, bool ownGroup) => Psi("no-such-shell-tokenpath", [], stdin: true);
+        public override System.Diagnostics.ProcessStartInfo OneLine(string bash) => Psi("no-such-shell-tokenpath", [], stdin: false);
+        public override System.Diagnostics.ProcessStartInfo NewTerminal(string bash) => Psi("no-such-shell-tokenpath", [], stdin: true);
+        public override string Unavailable => "no such shell here";
+        public override string NoAnswer(int seconds) => "no answer";
+        public override string CantRunHint => "install it";
+        public override string ToShellPath(string path) => path;
+        public override string FromShellPath(string path) => path;
+        public override string KeySource(string name) => name;
+        public override string GpuDriverHint => "";
+        public override string DockerHint => "";
+        public override string MemoryNote => "";
+        public override void OpenFolder(string dir) { }
+    }
+}

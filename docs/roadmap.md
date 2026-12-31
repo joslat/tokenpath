@@ -18,7 +18,7 @@ welcome: the items marked **good first contribution** need no deep knowledge of 
 | 8 | [New labs](#8-new-labs) | P2 | M–L | Quantization, long context, engines compared, structured output, LoRA |
 | 9 | [Share a card's results](#9-share-a-cards-results) | P2 | S | Community tables of decode floors, prefix caching and knees, card by card (built for Labs 2, 3 and 5) |
 | 10 | [AMD, Intel and Apple](#10-amd-intel-and-apple) | P3 | L | The vendor-neutral half of the labs on other GPUs |
-| 11 | [Native Linux and macOS, and releases](#11-native-linux-and-macos-and-releases) | P3 | M | No WSL on Linux; a download instead of a build |
+| 11 | [Native Linux and macOS, and releases](#11-native-linux-and-macos-and-releases) | P3 | M | No WSL on Linux; a download instead of a build (Linux and releases built) |
 | 12 | [Learning features](#12-learning-features) | P3 | S–M | Spaced repetition, progress export |
 | 13 | [Observe extras](#13-observe-extras) | P3 | M | Two runs side by side, a replay as a GIF, a router with two replicas (all three built) |
 | 14 | [Accessibility and polish](#14-accessibility-and-polish) | P3 | M | Keyboard-only use, screen readers, a light theme |
@@ -359,12 +359,19 @@ The order follows demand and testers: whoever has the card and runs the labs mak
 
 ## 11. Native Linux and macOS, and releases
 
-- The app is Avalonia, so it runs on Linux and macOS; only the lab runner assumes `wsl.exe`. A runner that calls
-  `bash` directly would make Linux a first-class platform, and macOS possible for the parts that don't need a GPU.
-- **Releases (built):** `tools/release/package.py` publishes the app self-contained for Windows x64 and zips it with
-  the content, the lab tools, the community folder and a `Tokenpath.cmd` launcher. Pushing a version tag runs
-  `.github/workflows/release.yml`, which attaches that zip to a GitHub release, so trying Tokenpath doesn't need the
-  .NET SDK. Linux and macOS builds wait for the native runner above.
+- **Native Linux (built):** the lab runner goes through a `ShellHost`: `WslHost` on Windows, `LocalBashHost` on
+  Linux, which runs the labs' bash directly. Setup names the machine and its fixes for the host, paths map to
+  themselves, keys come from the environment or `~/.inferencelabs.env`, and the commands that looked at Windows
+  (Lab 5's driver check, the free-space checks in Labs 5 and 12) test where they run. `./start-labs.sh` builds and
+  opens it. Tested by running the Linux build inside WSL (Setup, Lab 5's steps, the window under WSLg); reports from
+  real Linux machines are welcome.
+- **Releases (built):** `tools/release/package.py` publishes the app self-contained, for Windows x64 as a zip with a
+  `Tokenpath.cmd` launcher and for Linux x64 as a tar.gz with `tokenpath.sh`, each with the content, the lab tools and
+  the community folder. Pushing a version tag runs `.github/workflows/release.yml`, which attaches both to a GitHub
+  release, so trying Tokenpath doesn't need the .NET SDK.
+- **Next:** Lab 5's stations describe the WSL layer; on Linux they could describe the kernel and driver instead.
+  macOS would run the Calculator, Observe's simulator and Lab 1 (no NVIDIA GPU there); it needs a `ShellHost` for
+  zsh/bash on macOS and a build to test on.
 
 ## 12. Learning features
 

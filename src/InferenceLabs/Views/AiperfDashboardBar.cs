@@ -31,7 +31,7 @@ public sealed class AiperfDashboardBar : Border
         _open.Name = "AiperfDashboardOpen";
         ToolTip.SetTip(_open, "Opens AIPerf's own web dashboard over this lab's runs, in your browser: charts that compare the runs " +
             "(each step is a point, each level of a sweep too) and, for one run, timelines of every request. " +
-            "It runs aiperf plot --dashboard in WSL; Stop ends it, and so does closing the app.");
+            $"It runs aiperf plot --dashboard{(ShellHost.Current.IsWsl ? " in WSL" : "")}; Stop ends it, and so does closing the app.");
         _stop = Ui.Btn("Stop", () => _ = _dash.StopAsync());
         _stop.Name = "AiperfDashboardStop";
         _what = Ui.Btn("What it runs", () => { _showCommand = !_showCommand; Update(); });
