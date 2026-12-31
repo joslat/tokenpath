@@ -37,7 +37,7 @@ VARIANTS = {"bf16", "bf16-eager", "awq-int4"}
 
 
 def is_num(v) -> bool:
-    """A JSON number the app can read as a double: not a bool, and not an integer past a double's range."""
+    """A JSON number the app can read as a finite double: not a bool, NaN, infinity or an integer past a double's range."""
     if not isinstance(v, (int, float)) or isinstance(v, bool):
         return False
     try:
@@ -260,7 +260,7 @@ def main() -> int:
     for f in sorted(RESULTS.glob("*.json")):
         try:
             r = json.loads(f.read_text(encoding="utf-8"))
-        except ValueError as e:                  # JSONDecodeError, or an integer of more than 4,300 digits
+        except (ValueError, RecursionError) as e:                  # JSONDecodeError, or an integer of more than 4,300 digits
             errors.append(f"{f.name}: not valid JSON ({e})")
             continue
         if not isinstance(r, dict):
@@ -286,7 +286,7 @@ def main() -> int:
             name = f"{lab}/{f.name}"
             try:
                 r = json.loads(f.read_text(encoding="utf-8"))
-            except ValueError as e:                  # JSONDecodeError, or an integer of more than 4,300 digits
+            except (ValueError, RecursionError) as e:                  # JSONDecodeError, or an integer of more than 4,300 digits
                 errors.append(f"{name}: not valid JSON ({e})")
                 continue
             if not isinstance(r, dict):

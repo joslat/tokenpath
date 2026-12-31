@@ -884,8 +884,27 @@ the first step's reason and then the others by number ("step 5 … ; step 6 diff
 5 and 6 again"); the table script reports a JSON integer of more than 4,300 digits instead of a traceback, and calls
 NaN and infinity "not a finite number".
 
-Left as low: the report's own tiles show the latest server start's KV cache, so after a later start they can differ
-from the shared figure; the lows of rounds 30 to 33.
+Left as low: the lows of rounds 30 to 33. (Round 34 left the report's tiles and sentences on the latest server start;
+round 35 fixed that.)
 
 Checks after the fixes: the content checks pass, the community table check passes, and the tests pass: InferenceLabs
 227 (3 skipped without WSL); Observe's code didn't change.
+
+## Round 35: the round 34 fixes
+
+One fresh reviewer checked round 34's fixes. No high; one medium (borderline), fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R35-1 | medium | Lab 3's summary above the shared JSON and its "say it" paragraph were filled after the pin was released, so after a later start of step 2 they quoted that start's "about 5.3 prefixes fit" beside the JSON's 5.0. | The answering starts are pinned for the whole report build, so the tiles, the sentences and the JSON all read the same start; the report's header says so. Every server a share block maps is pinned to the start that answered its steps, not only the one that names the model. Tested for Lab 3's summary and for Lab 5 after a later start of its vLLM step (as Observe's Start vLLM makes). |
+
+Lows fixed as well: "(as step 2 ran for steps 3 and 4)" names the steps a pinned server's value comes from; the
+different-starts message no longer blames free memory alone (each start has its own model, settings and KV cache);
+restarting Lab 3's cache-off server with another model after step 6 no longer refuses a valid result; comments that
+said "latest run" mention the pin; the table script reports deeply nested JSON too, and its number test says it
+rejects NaN and infinity; a test checks nothing stays pinned after a build.
+
+Left as low: the lows of rounds 30 to 33.
+
+Checks after the fixes: the content checks pass, and the tests pass: InferenceLabs 227 (3 skipped without WSL);
+Observe's code didn't change.

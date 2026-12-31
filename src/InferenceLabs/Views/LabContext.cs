@@ -270,8 +270,9 @@ public sealed class LabContext
     /// <summary>Every parameter's current value, kept with a run.</summary>
     public Dictionary<string, string> ParamSnapshot() => Lab.Params.ToDictionary(p => p.Id, p => Param(p.Id));
 
-    /// <summary>A parameter's value as the latest run of <paramref name="stepId"/> used it, or the current value when
-    /// that run didn't keep it (or there is none).</summary>
+    /// <summary>A parameter's value as the run of <paramref name="stepId"/> used it (its latest, or the run pinned for it
+    /// while a report with a shared result is built: see <see cref="RunOf"/>), or the current value when that run didn't
+    /// keep it (or there is none).</summary>
     public string ParamAtRun(string id, string? stepId) =>
         stepId is { Length: > 0 } && RunOf(stepId)?.Params is { } ps && ps.TryGetValue(id, out var v) ? v : Param(id);
 
@@ -413,7 +414,7 @@ public sealed class LabContext
         return rec == null ? null : AiperfResult.Load(Paths.ResolveRunDir(rec.RunDir));
     }
 
-    /// <summary>The points of a step's latest concurrency sweep, in order (empty if it hasn't run).</summary>
+    /// <summary>The points of a step's latest concurrency sweep (or its pinned run's), in order (empty if it hasn't run).</summary>
     public List<AiperfResult> LatestSweep(string stepId)
     {
         var rec = RunOf(stepId);
@@ -422,7 +423,8 @@ public sealed class LabContext
 
     /// <summary>
     /// The measured value behind a prediction. Metric syntax:
-    /// "time_to_first_token.p50" (the step's latest AIPerf run) ·
+    /// Steps are read at <see cref="RunOf"/>: their latest run, or the pinned one.
+    /// "time_to_first_token.p50" (the step's AIPerf run) ·
     /// "log:kv_tokens[@step][/divisor[@step]]" (a vLLM server log, see ServerLog; a parameter divisor is read at its own
     /// step's run when it names one, else at this step's) ·
     /// "sweep:max:metric.stat" · "sweep:at:16:metric.stat" ·
@@ -489,7 +491,7 @@ public sealed class LabContext
     }
 
     /// <summary>
-    /// A string captured from a step's latest run: "out:regex" searches the step's saved output (console.log),
+    /// A string captured from a step's run (latest, or pinned: <see cref="RunOf"/>): "out:regex" searches the step's saved output (console.log),
     /// "file:glob:regex" the files matching glob in its run folder ("**/name" searches subfolders). The last match
     /// wins; its first group if it has one.
     /// </summary>

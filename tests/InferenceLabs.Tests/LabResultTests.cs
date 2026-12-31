@@ -183,11 +183,20 @@ public class LabResultTests
         Dispatcher.UIThread.RunJobs();
         var r3 = LabResult.Parse(view3.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text?.Contains("\"lab\": \"lab5\"") == true).Text!);
         Assert.Equal((300.0, 4.0), (r3.Settings["ttftTargetMs"], r3.Results["kneeUsers"]));
+
+        // Observe's Start vLLM runs step 11 again later, with a slightly different KV cache: the result keeps the sweep's server.
+        Add("vllm", RunDir(tmp.Dir, "lab5", "vllm-observe", kv: 30_000), 9);
+        var view4 = new ReportView(ctx);
+        w.Content = view4;
+        Dispatcher.UIThread.RunJobs();
+        var r4 = LabResult.Parse(view4.GetVisualDescendants().OfType<SelectableTextBlock>().Single(t => t.Text?.Contains("\"lab\": \"lab5\"") == true).Text!);
+        Assert.Equal(24_928, r4.Results["kvTokens"]);
         w.Close();
     }
 
-    /// <summary>The model and the KV cache come from the server start that answered the measurements: later starts (as
-    /// Observe's Start vLLM makes), with the same settings or others, change nothing in the result.</summary>
+    /// <summary>The model and the KV cache come from the server start that answered the measurements: later starts (such
+    /// as Observe's Start vLLM makes for Lab 5), with the same settings or others, change nothing in the result, nor in
+    /// the report's sentences around it.</summary>
     [AvaloniaFact]
     public void Later_server_starts_leave_the_result_on_the_start_that_answered()
     {
@@ -203,6 +212,9 @@ public class LabResultTests
         Assert.Null(r.Problem(Share("lab3")));
         Assert.Equal(("Qwen/Qwen3-0.6B", 20_000.0), (r.Model, r.Results["kvTokens"]));     // the start that answered steps 3 and 4
         Assert.Equal(5, r.Results["prefixesFit"]);                                         // 20,000 ÷ 4,000, not 19,000's
+        Assert.Contains("competing for room for about 5.0,", Texts(view));                  // the summary above the JSON agrees
+        Assert.DoesNotContain("about 4.8", Texts(view));
+        Assert.Null(ctx.Pinned);                                                           // nothing stays pinned after the build
         w.Close();
     }
 
@@ -215,7 +227,7 @@ public class LabResultTests
         var three = ctx.Notebook.Latest("shared-cache")!.StartedUtc;
         ctx.Notebook.Runs.Add(new RunRecord { StepId = "serve-cache", StartedUtc = three.AddSeconds(30), RunDir = RunDir(tmp.Dir, "lab3", "serve-cache-mid", kv: 21_000), Params = ctx.ParamSnapshot() });
         var (view, w) = Show(ctx);
-        Assert.Contains("Not yet: steps 3 and 4 ran against different starts of step 2 (Start vLLM (prefix caching on, the default)), and each start sizes its KV cache from the memory free then: run them again after one start.", Texts(view));
+        Assert.Contains("Not yet: steps 3 and 4 ran against different starts of step 2 (Start vLLM (prefix caching on, the default)), each with its own model, settings and KV cache (sized from the memory free at that start): run them again after one start.", Texts(view));
         w.Close();
     }
 
@@ -233,7 +245,7 @@ public class LabResultTests
         Again("shared-cache", RunDir(tmp.Dir, "lab3", "shared-cache-b", ttft: 70, tokS: 800, hits: "prefix cache: 140,000 of 168,000 prompt tokens (83.3%)"), 2);
         Again("many", RunDir(tmp.Dir, "lab3", "many-b", ttft: 250, tokS: 550, hits: "prefix cache: 40,000 of 192,000 prompt tokens (20.8%)"), 3);
         var (view, w) = Show(ctx);
-        Assert.Contains("Not yet: step 5 (Start vLLM with prefix caching off) ran with the model Qwen/Qwen3-0.6B, not Qwen/Qwen3-1.7B (as step 2 ran); step 6 differs in it or another setting: run steps 5 and 6 again with the same values.", Texts(view));
+        Assert.Contains("Not yet: step 5 (Start vLLM with prefix caching off) ran with the model Qwen/Qwen3-0.6B, not Qwen/Qwen3-1.7B (as step 2 ran for steps 3 and 4); step 6 differs in it or another setting: run steps 5 and 6 again with the same values.", Texts(view));
 
         // A shared setting changed for one step only (step 6 run again with 8 users): that step is named.
         ctx.Notebook.Params["model"] = "Qwen/Qwen3-0.6B";
