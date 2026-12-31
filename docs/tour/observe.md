@@ -47,7 +47,7 @@ A real run: 16 agents against vLLM on an RTX 3070, recorded with **● Record** 
   - Four agents arriving just after another client's 12,000-token prompt: head-of-line blocking (528 ms to a first
     token, 6 to 8× later than with nothing ahead).
   - The same run with `--long-prefill-token-threshold 1024`: what the cap trades for it.
-  - Sixteen agents and four long answers in a KV cache cut to 6,000 tokens: 8 preemptions.
+  - Sixteen agents and four long answers in a KV cache cut to 6,000 tokens: 6 preemptions.
 
   A story is a session file plus a `.story.json` beside it in `content/observe/recordings/`.
 - **● GIF**, during a replay, records the scene as an animated GIF in `runs/observe/sessions/gifs/`, for a README, a

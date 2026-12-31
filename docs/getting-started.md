@@ -116,13 +116,21 @@ Open **Observe**. With no server it runs its simulator and says SIMULATED.
 ### Moving to another machine
 
 On **Start here**, **Export progress…** saves your progress in one `.zip`: every lab's notebook (predictions,
-answers, the stations you've marked) and runs, the Calculator's state and Observe's recordings. Setup's results, the
-card you picked and the logs stay behind, because they describe this machine; Setup checks the new one. The export
-refuses to write a file that holds a key, and names the file to clean.
+answers, the stations you've marked) and runs, the Calculator's state and Observe's recordings. The runs bring their
+console and server logs, which can show this machine's paths and your user name. Setup's results, the card you picked
+and the app's error log stay behind, because they describe this machine; Setup checks the new one. The export refuses
+to write a file that holds a key (in its text or its name), and names the file to clean.
 
-On the other machine, **Import progress…** shows what the file would change, lab by lab, before anything does. Each
-lab in the file replaces that lab's notebook; labs it doesn't hold stay as they are. What was there first is saved in
-`runs/backups/`. Stop running steps before importing.
+On the other machine, **Import progress…** shows what the file would change, lab by lab, before anything does:
+- A lab in the file takes the file's notebook and runs. The runs already there stay on disk, but leave the lab's
+  record. The card warns when the file has less of a lab done than this machine.
+- Labs the file doesn't hold stay as they are.
+- Commands you edited by hand come with the file and run when you press **Run**, so import only files you trust.
+
+What the import replaces is saved first in `runs/backups/`, with a list of what it adds. If anything fails part-way,
+everything is put back as it was. Afterwards, **Undo…** shows what the backup would put back and remove, and
+**Restore** does it. **Import progress…** with a backup from `runs/backups/` does the same later. Stop running steps
+before importing. Until the import ends, the other pages wait, and so does closing the window.
 
 ## 10. When something goes wrong
 

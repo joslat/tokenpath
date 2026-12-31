@@ -219,8 +219,9 @@ holds that order.
   `content/observe/scenarios.json`. Each changes the simulated server (KV capacity, prefix caching, token budget,
   sequence limit), sets the agents and other traffic, and opens with a card saying what to watch; Narrate turns on.
   - KV cache pressure and preemption: the KV cache cut to 6,000 tokens for 16 agents, while another client keeps 4
-    requests with 600-token answers going. vLLM admits a request only when its prompt fits, so short answers queue
-    rather than preempt; the long answers, which need a block every 16 tokens, are what run out of room.
+    requests with 600-token answers going. vLLM starts a waiting request only when free blocks can hold the prompt
+    tokens it computes in that step. So new calls queue, and preemption comes from running requests growing: a long
+    answer needs a block every 16 tokens.
   - Prefix caching off: 16 agents with the same system prompt, prefilled 16 times.
   - One long prompt: another client's 12,000-token prompt ahead of 4 agents.
   - A burst: 16 agents and 48 other requests at once; run it again on a bigger card.
@@ -239,11 +240,14 @@ holds that order.
   - Both are recorded on a busy GPU. An idle RTX 3070 drops its clocks after about 2 s, and a first recording that
     started from idle measured 807 ms and 1.45 s: the clocks coming back up, not the scheduler.
   - The third is the "KV cache pressure" scenario for real, with vLLM's KV cache cut to 375 blocks
-    (`--num-gpu-blocks-override 375`). With the 16 agents alone, the card queued up to 12 requests and preempted none.
-    With the other client's four long answers it preempted 8 times, queued up to 14, and the first tokens came after
-    2.1 s at the median and 3.7 s at most; the run took 7.7 s. The simulator's run of the scenario preempts 3 to 5
-    times, queues up to 16–19, and takes 6.9–7.1 s. It counts about 4% more tokens than Qwen3's tokenizer for these
-    prompts, so in a cache this small it also preempts a little without the long answers.
+    (`--num-gpu-blocks-override 375`). In one run of the 16 agents alone, the card queued up to 12 requests and
+    preempted none.
+  - With the other client's four long answers running first, it preempted 6 times and queued up to 14. The first
+    tokens came after 2.8 s at the median and 3.6 s at most, and the run took 7.5 s.
+  - The simulator's run of the scenario preempts 3 to 5 times, queues up to 16–19, and takes 6.9–7.1 s.
+  - Two differences remain. The simulator gives a request blocks for its whole prompt when it starts it, where vLLM
+    gives blocks for each chunk as it prefills. And its stand-in tokenizer counts about 4% more tokens than Qwen3's for
+    these prompts, so in a cache this small it also preempts a little without the long answers.
   - Tests check that every card of every bundled story shows, in order, when its recording plays, and recompute from
     the recordings the numbers the long-prompt cards quote.
   - `tools/observe/story_timeline.py` prints a recording's timeline in the time a card's `clock_s` reads (polls with
@@ -253,8 +257,8 @@ holds that order.
 - **The chat path (built):** the stories showed a 2,200-token chat call spending about 45 ms outside vLLM's engine,
   where the simulator allowed 8 ms, Lab 11's figure for prompts sent as token ids. The guess was the chat template and
   tokenizing. Measured on the 3070 (vLLM 0.19.1, Qwen3-0.6B, the same cached prompt sent as chat and as token ids,
-  back to back, twelve pairs per length), they add only 3.2 ms + 1.37 µs a token: 3.4 ms at 206 tokens, 11.7 ms at
-  5,426, about 6 ms at 2,200. The simulator now adds that to chat requests: the agents', and the other client's,
+  back to back, twelve pairs per length), they add only 2.9 ms + 1.58 µs a token (the fit to the median gaps, within
+  5% of each): 3.4 ms at 206 tokens, 11.7 ms at 5,426, about 6 ms at 2,200. The simulator now adds that to chat requests: the agents', and the other client's,
   which AIPerf sends as chat as the labs run it. The rest of the 45 ms comes with load: with four agent streams
   running alongside, the chat path's extra grew to about 12 ms (median, with a wide spread) and the whole first token
   took 45 ms as chat and 34 ms as token ids. The simulator models the waiting for the engine, not the API server's
@@ -391,13 +395,21 @@ The order follows demand and testers: whoever has the card and runs the labs mak
 ## 12. Learning features
 
 - **Progress export and import (built):** **Export progress…** on Start here writes one `.zip` with every lab's
-  notebook and runs, the Calculator's state and Observe's recordings, and a manifest. Setup's results, the card picked
-  by hand, logs and backups stay on the machine, and the export refuses a file that holds something shaped like a key
-  (or the value of one set in the environment), naming the file. **Import progress…** checks the whole file first
-  (names that would leave `runs/`, sizes, the format), lists what it would replace lab by lab, saves what's there in
-  `runs/backups/`, unpacks into a folder of its own and only then moves the files in. A notebook's run folders are
-  renamed for the new machine. It refuses while a step runs, and the pages that held the old notebooks open again
-  from the imported ones.
+  notebook and runs (with their logs), the Calculator's state and Observe's recordings, and a manifest. Setup's
+  results, the card picked by hand, the app's error log and backups stay on the machine.
+  - The export refuses a file that holds something shaped like a key (or the value of one set in the environment), in
+    its text or its name, naming the file. It checks again as it writes, so a key a running step writes later is
+    caught too.
+  - **Import progress…** checks the whole file first: names that would leave `runs/` or that Windows can't make,
+    duplicates, sizes, free space, the format. Then it lists what it would replace, lab by lab, and warns when the
+    file has less of a lab done.
+  - The import unpacks into a folder of its own. It saves the files it will replace in `runs/backups/`, with a list of
+    what it adds. It moves those files aside, and only then moves the new ones in. A file in use, or any other
+    failure, puts everything back.
+  - A notebook's run folders are renamed for the new machine.
+  - **Undo…**, or importing a backup, restores exactly what was there.
+  - It refuses while a step runs. No other page opens until it ends, and the pages that held the old notebooks open
+    again from the imported ones.
 - Next: spaced repetition of the explain-it-back questions across labs.
 - More Recall-mode cards in the Calculator.
 

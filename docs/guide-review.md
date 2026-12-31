@@ -1075,3 +1075,55 @@ tools step with stand-in `curl` and `grep` serving small stand-in programs: on n
 (`OK`) and installed; with `~/.local/bin` not writable it stops at `install`; with wrong checksums nothing is
 installed and the step stops at `kind version`; in WSL kubectl isn't downloaded and the step stops at its bubble. No
 temporary folder is left in any of the four.
+
+## Round 42: progress export and import, the chat path, the preemption story
+
+Two fresh reviewers: one on progress export and import (roadmap item 12), one on Observe's chat path and the
+preemption story. **Four high issues and five medium**, all fixed. The code fixes have tests; the checks at the end
+say which were also seen to fail without their fix.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R42-1 | high | An import that failed part-way (a notebook held open by an editor or a sync tool, which Windows won't move) left `runs/` half replaced, and open pages later wrote their old notebooks back over it. | The import saves what it will replace, moves those files aside, and only then moves the new ones in. Any failure puts everything back. Test: a notebook held open stops the import, and every file is as it was. |
+| R42-2 | high | A page opened while an import ran kept reading the old files and writing to a notebook the import then retired. Its steps were orphaned, and nothing stopped them when the window closed. | No page opens until the import ends; the sidebar is disabled, and closing the window waits for the end. A page on screen that the import dropped opens again from the new files. Dropped lab pages stop their timer and their app events. Test: Navigate does nothing during an import. |
+| R42-3 | high | The docs said the real run preempted 8 times; it was 7. The test read its starting count from a poll taken before the warm-up's own preemption, so it could also pass when only the warm-up had preempted. | Re-recorded: the test waits for a poll after the warm-up, and counts from a poll taken once the long answers run. The new recording has 6 preemptions, all in the run, and the docs say 6. |
+| R42-4 | high | The story's first card said the long answers had run for 0.3 s before the agents; the recording showed nothing running until the agents started. The other client's first requests were slow to start, and the test waited a fixed 0.3 s. | The test starts the agents only once the server's metrics show the 4 long answers running (4 running, KV cache 24% at the first card). The card says what the meter shows. |
+| R42-5 | medium | The narrator fix in a87a84f stopped counting preemptions before a run started. With AIPerf alone on Live, or only the simulator's other client, the preemption card and Assist's line never showed. | Reverted. Preemptions count from narration on until a run starts, then from each run's start. With the new recording nothing is preempted before the run, so the story's cards are in order. A test covers both cases. |
+| R42-6 | medium | The story, the scenario and the roadmap said vLLM admits a request only when its whole prompt fits. vLLM 0.19.1's scheduler caps a new request at the step's token budget and allocates blocks for that chunk only, so later chunks can preempt too. | The text says vLLM starts a request when free blocks can hold the prompt tokens it computes in that step, and that running requests grow by chunks and by answer tokens. The roadmap notes that the simulator gives a whole prompt's blocks at once. |
+| R42-7 | medium | A damaged entry passed the preview, then stopped the import with the generic "Something went wrong". A file dated before 1980 stopped both the export and the import's backup. | A damaged entry is refused with "This progress file is damaged…", before anything changes. Dates outside a zip's range (1980–2107) become the nearest one it can hold. |
+| R42-8 | medium | The preview said "The file's notebook replaces this one; its runs are added", which reads like a merge, and gave no warning when the file had less progress than the machine. | It says the lab takes the file's notebook and runs, and that the runs here stay on disk but leave its record. It warns when the file has less of a lab done. |
+| R42-9 | medium | The backup couldn't undo an import: importing it left what the import had added. Each import also wrote a full copy of `runs/` to a disk that is short of space. | A backup holds only what the import replaces, with a list of what it adds. Importing it, or **Undo…** after the import, restores what was there, and its own backup redoes the import. Test: import, undo and redo give back exactly each state. |
+
+Lows fixed:
+- Keys:
+  - The export checks again as it writes, so a key a running step writes after the first check is still caught.
+  - It checks file names.
+  - It finds `hf_` tokens right after a letter, as in a URL's `token%3D`.
+  - It also looks for the values of key variables set for your Windows account after Tokenpath started.
+- Other progress-file fixes:
+  - The export tooltip and docs say the runs' console and server logs travel; they can show paths and a user name.
+  - The preview refuses names Windows keeps for devices (`NUL`, `COM1.txt`), and names that differ only in case, as the import does.
+  - Observe's recording count leaves out `.story.json` files.
+  - A notebook over 16 MB is refused, and so is an import the disk can't hold.
+  - The card notes commands edited by hand, which run when you press **Run**.
+- Observe:
+  - The chat path's fit, 3.2 ms + 1.37 µs per token, came from the difference of the medians, while the docs quoted the median of the paired differences, so it didn't reproduce the 11.7 ms beside it. The refit to the quoted medians, 2.9 ms + 1.58 µs, is within 5% of each.
+  - The last card says the simulator runs "similar" traffic: the recorded client sent token ids, the simulator's sends chat.
+  - The recording test's four client tasks share `Random.Shared` instead of one `Random`.
+
+Lows left as they are:
+- Key formats the export doesn't check:
+  - A key in a gzip file, or in UTF-16 text without a byte-order mark.
+  - Keys saved by the Keys dialog in `~/.inferencelabs.env`, which the app doesn't read.
+  - No lab writes any of these; the `nvapi-` and `hf_` shapes are what protect.
+- Names that Linux allows and Windows refuses:
+  - A Linux file name with `:`, or one ending in a dot or space, makes an import refuse the whole file.
+  - A backslash in a Linux file name becomes a folder.
+  - No lab writes such names.
+- An entry that claims to be smaller than it is gets cut to its claimed size by .NET rather than refused. The 4 GB cap still holds.
+
+Checks after the fixes:
+- Tests: InferenceLabs 267 (4 skipped without WSL), Observatory 271 (3 skipped without a server), InferenceSizer 73.
+- The content checks pass.
+- Each new test fails when its fix is taken out: put-back, the page lock, the write-time key check and undo's removals.
+- The story was re-recorded on the 3070 with the server's cache at 375 blocks. Its replay shows the five cards in order, ending with "preempted 6 times".

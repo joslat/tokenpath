@@ -129,8 +129,12 @@ public class ProgressArchiveTests
             Assert.False(preview.Calculator);
 
             var r = ProgressArchive.Import(zip, b.Dir);
-            Assert.Null(r.Backup); // nothing was here to back up
             Assert.Equal(3, r.Files);
+            // Nothing was here to replace, but the backup still says what the import added, so that it can be undone.
+            var undo = ProgressArchive.Inspect(r.Backup!).Undo!;
+            Assert.Equal(0, ProgressArchive.Inspect(r.Backup!).Files);
+            Assert.Contains("lab1/notebook.json", undo.Remove);
+            Assert.Contains("lab1", undo.Folders);
             var nb = Notebook.Load("lab1");
             Assert.Equal("300", nb.Predictions["ttft"]);
             // The run folder was named for the other machine's runs folder: it now points at this one's.
@@ -169,19 +173,226 @@ public class ProgressArchiveTests
             Assert.Contains("file", File.ReadAllText(Path.Combine(b.Dir, "calculator", "last-workload.json")));
             Assert.Contains("machine", File.ReadAllText(Path.Combine(b.Dir, "setup.json")));
 
-            // The backup holds what was here, and is never exported again.
+            // The backup holds what the import replaced (only that), and is never exported again.
             Assert.NotNull(r.Backup);
             Assert.StartsWith(Path.Combine(b.Dir, "backups", "before-import-"), r.Backup);
             using (var bz = ZipFile.OpenRead(r.Backup!))
             {
                 using var s = new StreamReader(bz.GetEntry("lab1/notebook.json")!.Open());
                 Assert.Contains("here", s.ReadToEnd());
-                Assert.NotNull(bz.GetEntry("lab2/notebook.json"));
+                Assert.NotNull(bz.GetEntry("calculator/last-workload.json"));
+                Assert.Null(bz.GetEntry("lab2/notebook.json"));
                 Assert.Null(bz.GetEntry("setup.json"));
             }
             Assert.DoesNotContain(ProgressArchive.Collect(b.Dir), i => i.Name.StartsWith("backups/", StringComparison.Ordinal));
         }
         finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_notebook_in_use_stops_the_import_and_everything_is_put_back()
+    {
+        // Windows refuses to move a file another program holds open without delete sharing (an editor, a sync tool).
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Linux moves a file that is open");
+        var zip = TempFile("export.zip");
+        using (var a = new TempRuns())
+        {
+            Lab(a.Dir, "lab1", "file 1");
+            Lab(a.Dir, "lab2", "file 2");
+            Lab(a.Dir, "lab3", "file 3");
+            ProgressArchive.Export(a.Dir, zip, secrets: []);
+        }
+        using var b = new TempRuns();
+        try
+        {
+            Lab(b.Dir, "lab1", "here 1");
+            Lab(b.Dir, "lab2", "here 2");
+            ProgressArchive.ArchiveException e;
+            using (new FileStream(Path.Combine(b.Dir, "lab2", "notebook.json"), FileMode.Open, FileAccess.Read, FileShare.Read))
+                e = Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Import(zip, b.Dir));
+            Assert.StartsWith("Nothing was imported: runs/lab2/notebook.json couldn't be moved", e.Message);
+            Assert.Contains("put back as it was", e.Message);
+            Assert.False(e.Changed);
+            // Lab 1 had been moved aside already: it is back, and Lab 3, which the file would have added, isn't there.
+            Assert.Equal("here 1", Notebook.Load("lab1").Predictions["ttft"]);
+            Assert.Equal("here 2", Notebook.Load("lab2").Predictions["ttft"]);
+            Assert.False(Directory.Exists(Path.Combine(b.Dir, "lab3")));
+            Assert.Empty(Directory.GetDirectories(b.Dir, ".import-*"));
+            Assert.Empty(Directory.Exists(Path.Combine(b.Dir, "backups")) ? Directory.GetFiles(Path.Combine(b.Dir, "backups")) : []);
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void Importing_the_backup_undoes_the_import_and_its_own_backup_redoes_it()
+    {
+        var zip = TempFile("export.zip");
+        using (var a = new TempRuns())
+        {
+            Lab(a.Dir, "lab1", "from the file");
+            Lab(a.Dir, "lab3", "new lab");
+            Put(a.Dir, "calculator/last-workload.json", "{\"from\": \"file\"}");
+            Put(a.Dir, "observe/sessions/s1.jsonl", "{}");
+            ProgressArchive.Export(a.Dir, zip, secrets: []);
+        }
+        using var b = new TempRuns();
+        try
+        {
+            Lab(b.Dir, "lab1", "here");
+            Put(b.Dir, "lab1/other/" + Ts + "/kept.txt");
+            Put(b.Dir, "calculator/last-workload.json", "{\"from\": \"here\"}");
+            string Snapshot() => string.Join("\n", Directory.GetFiles(b.Dir, "*", SearchOption.AllDirectories)
+                .Where(f => !Path.GetRelativePath(b.Dir, f).StartsWith("backups", StringComparison.Ordinal))
+                .Select(f => Path.GetRelativePath(b.Dir, f) + "=" + File.ReadAllText(f)).Order(StringComparer.Ordinal))
+                + "\n" + string.Join("\n", Directory.GetDirectories(b.Dir, "*", SearchOption.AllDirectories)
+                .Where(d => !Path.GetRelativePath(b.Dir, d).StartsWith("backups", StringComparison.Ordinal))
+                .Select(d => Path.GetRelativePath(b.Dir, d)).Order(StringComparer.Ordinal));
+            var before = Snapshot();
+
+            var r = ProgressArchive.Import(zip, b.Dir, nowUtc: new DateTime(2026, 12, 31, 10, 0, 0, DateTimeKind.Utc));
+            var after = Snapshot();
+            Assert.NotEqual(before, after);
+            var preview = ProgressArchive.Inspect(r.Backup!);
+            Assert.NotNull(preview.Undo);
+
+            var undo = ProgressArchive.Import(r.Backup!, b.Dir, nowUtc: new DateTime(2026, 12, 31, 10, 1, 0, DateTimeKind.Utc));
+            Assert.True(undo.Restored);
+            Assert.True(undo.Removed > 0);
+            Assert.Equal(before, Snapshot());                        // exactly as it was: lab3 and the recording gone too
+            Assert.StartsWith(Path.Combine(b.Dir, "backups", "before-undo-"), undo.Backup);
+
+            ProgressArchive.Import(undo.Backup!, b.Dir, nowUtc: new DateTime(2026, 12, 31, 10, 2, 0, DateTimeKind.Utc));
+            Assert.Equal(after, Snapshot());                         // and the undo undone
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_damaged_entry_is_refused_before_anything_changes()
+    {
+        var zip = TempFile("export.zip");
+        using (var a = new TempRuns())
+        {
+            Lab(a.Dir, "lab1", "from the file");
+            Put(a.Dir, "lab1/floor/" + Ts + "/console.log", string.Concat(Enumerable.Repeat("a line of output\n", 2000)));
+            ProgressArchive.Export(a.Dir, zip, secrets: []);
+        }
+        // Break the console log's local header: the zip's directory still lists it, so only unpacking finds out.
+        var bytes = File.ReadAllBytes(zip);
+        var name = System.Text.Encoding.UTF8.GetBytes("lab1/floor/" + Ts + "/console.log");
+        int at = bytes.AsSpan().IndexOf(name) - 30;
+        Assert.True(at >= 0 && bytes[at] == (byte)'P' && bytes[at + 1] == (byte)'K');
+        bytes[at] = bytes[at + 1] = 0;
+        File.WriteAllBytes(zip, bytes);
+        using var b = new TempRuns();
+        try
+        {
+            Lab(b.Dir, "lab1", "here");
+            ProgressArchive.Inspect(zip);                            // the preview can't tell
+            var e = Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Import(zip, b.Dir));
+            Assert.Contains("is damaged", e.Message);
+            Assert.Equal("here", Notebook.Load("lab1").Predictions["ttft"]);
+            Assert.Empty(Directory.GetDirectories(b.Dir, ".import-*"));
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_file_dated_before_1980_still_exports()
+    {
+        var zip = TempFile("export.zip");
+        using var a = new TempRuns();
+        try
+        {
+            Lab(a.Dir, "lab1", "300");
+            File.SetLastWriteTime(Path.Combine(a.Dir, "lab1", "notebook.json"), new DateTime(1975, 6, 1));
+            ProgressArchive.Export(a.Dir, zip, secrets: []);
+            Assert.Equal("300", ProgressArchive.Inspect(zip).Notebooks["lab1"].Predictions["ttft"]);
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Theory]
+    [InlineData("lab1/NUL")]
+    [InlineData("lab1/x/nul.json")]
+    [InlineData("lab1/COM1.txt")]
+    [InlineData("lab1/aux/file")]
+    public void A_name_Windows_keeps_for_a_device_is_refused_by_the_preview_too(string name)
+    {
+        var zip = Zip((name, "x"));
+        try
+        {
+            var e = Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Inspect(zip));
+            Assert.Contains("holds a file it shouldn't", e.Message);
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void Two_names_that_differ_only_in_case_are_refused()
+    {
+        var zip = Zip(("lab1/notebook.json", "{}"), ("lab1/NOTEBOOK.json", "{}"));
+        try { Assert.Contains("twice", Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Inspect(zip)).Message); }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_key_in_a_file_s_name_in_a_url_or_written_after_the_check_is_never_exported()
+    {
+        string hf = "hf_" + new string('k', 34);
+        using var a = new TempRuns();
+        Lab(a.Dir, "lab1", "300");
+        // In a name: only the name is reported, never the key.
+        Put(a.Dir, $"lab1/floor/{Ts}/nvapi-{new string('n', 40)}.txt");
+        var hit = ProgressArchive.FindKey(ProgressArchive.Collect(a.Dir), []);
+        Assert.NotNull(hit);
+        Assert.Contains("NVIDIA", hit.Value.What);
+        File.Delete(Path.Combine(a.Dir, "lab1", "floor", Ts, $"nvapi-{new string('n', 40)}.txt"));
+
+        // Right after a letter, as in a URL's query.
+        Put(a.Dir, $"lab1/floor/{Ts}/console.log", "GET /resolve?token%3D" + hf);
+        Assert.Contains("Hugging Face", ProgressArchive.FindKey(ProgressArchive.Collect(a.Dir), [])!.Value.What);
+
+        // Written after the check: the write checks again, and leaves no file.
+        Put(a.Dir, $"lab1/floor/{Ts}/console.log", "clean");
+        var items = ProgressArchive.Collect(a.Dir);
+        Assert.Null(ProgressArchive.FindKey(items, []));
+        Put(a.Dir, $"lab1/floor/{Ts}/console.log", "later: " + hf);
+        var zip = TempFile("export.zip");
+        var e = Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.WriteTo(items, zip, []));
+        Assert.DoesNotContain(hf, e.Message);
+        Assert.False(File.Exists(zip));
+        Assert.False(File.Exists(zip + ".tmp"));
+    }
+
+    [Fact]
+    public void Run_folders_named_from_the_repo_root_are_named_for_this_machine_s_root()
+    {
+        var zip = TempFile("export.zip");
+        var root = Paths.Root;
+        try
+        {
+            using (var a = new TempRuns())
+            {
+                Paths.SetRoot(Path.GetDirectoryName(a.Dir)!);    // the runs folder inside the "repo": names are relative
+                Lab(a.Dir, "lab1", "300");
+                var stored = Notebook.Load("lab1").Runs.Single().RunDir;
+                Assert.False(Path.IsPathRooted(stored), stored);
+                ProgressArchive.Export(a.Dir, zip, secrets: []);
+            }
+            using var b = new TempRuns();
+            Paths.SetRoot(Path.GetDirectoryName(b.Dir)!);
+            ProgressArchive.Import(zip, b.Dir);
+            var nb = Notebook.Load("lab1");
+            var run = nb.Runs.Single().RunDir;
+            Assert.Equal($"{Path.GetFileName(b.Dir)}/lab1/floor/{Ts}", run);
+            Assert.True(File.Exists(Path.Combine(Paths.ResolveRunDir(run), "profile_export_aiperf.json")));
+        }
+        finally
+        {
+            Paths.SetRoot(root);
+            File.Delete(zip);
+        }
     }
 
     /// <summary>A zip with the manifest and the given entries.</summary>
@@ -293,18 +504,26 @@ public class ProgressArchiveTests
             _ = start.PreviewImport(zip, "export.zip");
             Assert.True(PumpUntil(() => Texts(start).Any(t => t.StartsWith("Import export.zip, made ", StringComparison.Ordinal)), 5000), "no preview");
             var lines = Texts(start).ToList();
-            Assert.Contains(lines, t => t.StartsWith("• Lab 1: ", StringComparison.Ordinal) && t.Contains("steps in the file") && t.Contains("replaces this one"));
+            Assert.Contains(lines, t => t.StartsWith("• Lab 1: ", StringComparison.Ordinal) && t.Contains("steps done in the file") && t.Contains("takes the file's notebook"));
             Assert.Contains("• 1 Observe recording: added.", lines);
             Assert.Equal("here", Notebook.Load("lab1").Predictions["ttft"]); // nothing changed yet
 
             var go = start.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Single(x => x.Content as string == "Import");
             go.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
             Assert.True(PumpUntil(() => Texts(start).Any(t => t.StartsWith("Imported 1 lab, ", StringComparison.Ordinal)), 5000), "no 'Imported' note");
-            var note = Texts(start).First(t => t.StartsWith("Imported", StringComparison.Ordinal));
-            Assert.Contains("saved as runs/backups/before-import-", note);
             Assert.Equal("from the file", Notebook.Load("lab1").Predictions["ttft"]);
             Assert.Single(Directory.GetFiles(Path.Combine(b.Dir, "backups"), "before-import-*.zip"));
             Assert.Contains("Export progress…", start.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Select(x => x.Content as string));
+
+            // Undo… shows what the backup puts back and removes, then Restore puts it back.
+            Click(start, "Undo…");
+            Assert.True(PumpUntil(() => Texts(start).Any(t => t.StartsWith("Restore the backup before-import-", StringComparison.Ordinal)), 5000), "no restore card");
+            Assert.Contains(Texts(start), t => t.StartsWith("• Lab 1: ", StringComparison.Ordinal) && t.Contains("as it was before that import"));
+            Assert.Contains(Texts(start), t => t.Contains("that import added: removed"));
+            Click(start, "Restore");
+            Assert.True(PumpUntil(() => Texts(start).Any(t => t.StartsWith("Restored ", StringComparison.Ordinal)), 5000), "no 'Restored' note");
+            Assert.Equal("here", Notebook.Load("lab1").Predictions["ttft"]);
+            Assert.False(File.Exists(Path.Combine(b.Dir, "observe", "sessions", "s1.json")), "the recording the import added is gone");
 
             // A file that isn't a progress file says so where the card was, and changes nothing.
             var bad = TempFile("bad.zip");
@@ -313,12 +532,39 @@ public class ProgressArchiveTests
             {
                 _ = start.PreviewImport(bad, "bad.zip");
                 Assert.True(PumpUntil(() => Texts(start).Any(t => t.Contains("can't be read as a zip")), 5000), "no error note");
-                Assert.Equal("from the file", Notebook.Load("lab1").Predictions["ttft"]);
+                Assert.Equal("here", Notebook.Load("lab1").Predictions["ttft"]);   // as the restore left it
             }
             finally { File.Delete(bad); }
             w.Close();
         }
         finally { File.Delete(zip); }
+    }
+
+    static void Click(Avalonia.Visual root, string label)
+    {
+        var b = root.GetVisualDescendants().OfType<Avalonia.Controls.Button>().Single(x => x.Content as string == label);
+        b.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
+    }
+
+    [AvaloniaFact]
+    public void While_an_import_runs_no_other_page_opens()
+    {
+        using var b = new TempRuns();
+        var w = new MainWindow(new CliOptions { SnapshotPath = "unused.png", Lab = "start", Width = 1400, Height = 900 }) { Width = 1400, Height = 900 };
+        w.Show();
+        Pump(400);
+        var start = w.GetVisualDescendants().OfType<StartView>().Single();
+        var app = (AppState)typeof(StartView).GetField("_app", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(start)!;
+        app.Importing = true;
+        app.Navigate!.Invoke("lab1", null);
+        Pump(200);
+        Assert.Empty(w.GetVisualDescendants().OfType<LabView>());
+        Assert.False(w.GetVisualDescendants().OfType<Avalonia.Controls.ListBox>().Single(l => l.Name == "TourNav").IsEnabled);
+        app.Importing = false;
+        app.Navigate!.Invoke("lab1", null);
+        Pump(400);
+        Assert.Single(w.GetVisualDescendants().OfType<LabView>());
+        w.Close();
     }
 
     [AvaloniaFact]

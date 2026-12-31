@@ -97,6 +97,11 @@ public sealed class MainWindow : Window
         _app.ProgressChanged += PaintNav;
         _app.SaveOpenPages = () => { foreach (var c in _views.Values.OfType<CalculatorView>()) c.Save(); };
         _app.ProgressImported = ReopenAfterImport;
+        _app.ImportingChanged += () =>
+        {
+            _nav.IsEnabled = !_app.Importing;
+            if (!_app.Importing && _closeAfterImport) Close();
+        };
         _app.UseInCalculator = (rps, source) =>
         {
             Navigate("calculator", null);
@@ -383,7 +388,13 @@ public sealed class MainWindow : Window
         return g;
     }
 
+    /// <summary>The page the sidebar picked; none opens while an import runs.</summary>
     void Show(int index)
+    {
+        if (_app?.Importing != true) ShowPage(index);
+    }
+
+    void ShowPage(int index)
     {
         if (_app == null || index < 0 || index >= _pages.Count) return;
         var id = _pages[index];
@@ -573,7 +584,7 @@ public sealed class MainWindow : Window
     void Navigate(string page, string? step)
     {
         int idx = _pages.IndexOf(page);
-        if (idx < 0) return;
+        if (idx < 0 || _app?.Importing == true) return;
         _nav.SelectedIndex = idx;
         Show(idx);
         if (_views.GetValueOrDefault(page) is LabView lv)
@@ -615,17 +626,29 @@ public sealed class MainWindow : Window
         {
             if (view is LabView lv)
             {
+                lv.Detach();
                 lv.Ctx.Notebook.Retire();
                 _app.OpenLabs.Remove(lv.Ctx);
                 _views.Remove(id);
             }
             else if (view is CalculatorView) _views.Remove(id);
         }
+        // The page on screen may be one just dropped: it opens again, from the files now there.
+        if (CurrentPage is { } shown && !_views.ContainsKey(shown)) ShowPage(_nav.SelectedIndex);
         _app.RaiseProgressChanged();
     }
 
+    bool _closeAfterImport;
+
     protected override void OnClosing(WindowClosingEventArgs e)
     {
+        // An import moves files under runs/ for a few seconds: the window closes when it is done, not half-way.
+        if (_app?.Importing == true)
+        {
+            e.Cancel = true;
+            _closeAfterImport = true;
+            return;
+        }
         foreach (var c in _views.Values.OfType<CalculatorView>()) c.Save();
         foreach (var o in _views.Values.OfType<ObservatoryView>()) o.Dispose();
         // A server still up stops with the app: its record says so, for the reports' check of which server answered.

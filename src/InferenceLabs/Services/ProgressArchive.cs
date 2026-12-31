@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Compression;
 using System.Reflection;
 using System.Text;
@@ -9,9 +10,9 @@ namespace InferenceLabs;
 
 /// <summary>
 /// Your progress in one file, to carry on on another machine. It holds everything the app keeps under runs/: each
-/// lab's notebook (predictions, gaps, answers, stations) and its runs, the Calculator's last workload and recall, and
-/// Observe's recordings. Three things stay behind because they describe this machine rather than your progress:
-/// Setup's results (setup.json), the card picked by hand (gpu.json), and the logs. Backups stay behind too.
+/// lab's notebook (predictions, gaps, answers, stations) and its runs, with their console and server logs, the
+/// Calculator's last workload and recall, and Observe's recordings. What describes this machine stays behind: Setup's
+/// results (setup.json), the card picked by hand (gpu.json), the app's own error log, and the backups.
 /// </summary>
 public static class ProgressArchive
 {
@@ -25,31 +26,49 @@ public static class ProgressArchive
     // An import refuses anything bigger: a progress file is megabytes, not gigabytes.
     const long MaxBytes = 4L << 30;
     const int MaxEntries = 200_000;
+    // A manifest or a notebook is kilobytes: one this big isn't either, and isn't read into memory.
+    const long MaxJson = 16L << 20;
 
     static readonly Regex TopFolder = new(@"^(lab\d{1,3}|calculator|observe)$", RegexOptions.CultureInvariant);
+    // Names Windows keeps for devices, with or without an extension: such a file can't be made there.
+    static readonly Regex Reserved = new(@"^(con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³])(\..*)?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     /// <summary>The key shapes an export refuses to carry. A key is never written into a file that leaves the machine.</summary>
     static readonly (Regex Shape, string What)[] KeyShapes =
     {
         (new Regex(@"nvapi-[A-Za-z0-9_\-]{20,}", RegexOptions.CultureInvariant), "an NVIDIA API key (nvapi-…)"),
-        (new Regex(@"\bhf_[A-Za-z0-9]{30,}", RegexOptions.CultureInvariant), "a Hugging Face token (hf_…)"),
+        // No word boundary before it: "token%3Dhf_…" in a URL is still a token.
+        (new Regex(@"hf_[A-Za-z0-9]{30,}", RegexOptions.CultureInvariant), "a Hugging Face token (hf_…)"),
     };
 
     /// <summary>The environment variables whose values an export also looks for.</summary>
     public static readonly string[] KeyVariables =
         { "NVIDIA_API_KEY", "NGC_API_KEY", "HF_TOKEN", "HUGGING_FACE_INFERENCE_LABS_READ", "HUGGING_FACE_HUB_TOKEN" };
 
-    public sealed class ArchiveException(string message) : Exception(message);
+    /// <param name="changed">Files under runs/ changed before it stopped, so pages holding the old ones must be dropped.</param>
+    public sealed class ArchiveException(string message, bool changed = false) : Exception(message)
+    {
+        public bool Changed { get; } = changed;
+    }
 
     /// <summary>One file to export: its path inside the archive (with /) and on disk.</summary>
     public sealed record Item(string Name, string FullPath, long Bytes);
 
+    /// <summary>What a backup undoes: restoring it puts its files back and removes these, which the import added.</summary>
+    /// <param name="Folders">Folders the import made, removed once nothing else is in them.</param>
+    public sealed record UndoPlan(IReadOnlyList<string> Remove, IReadOnlyList<string> Folders);
+
     /// <summary>What an archive holds, read before importing it.</summary>
     /// <param name="Notebooks">Each lab's notebook in the file, by lab id.</param>
+    /// <param name="Undo">Set when the file is a backup an import made: importing it undoes that import.</param>
     public sealed record Preview(DateTime? Created, string? App, IReadOnlyDictionary<string, Notebook> Notebooks,
-        IReadOnlyList<string> Labs, bool Calculator, int Recordings, int Files, long Bytes);
+        IReadOnlyList<string> Labs, bool Calculator, int Recordings, int Files, long Bytes, UndoPlan? Undo = null);
 
-    public sealed record Imported(IReadOnlyList<string> Labs, int Files, string? Backup);
+    /// <param name="Backup">What was here before, with what to remove to undo it: importing it undoes this import.</param>
+    /// <param name="Removed">Files a restore removed (the ones the undone import had added).</param>
+    public sealed record Imported(IReadOnlyList<string> Labs, int Files, string? Backup, bool Restored = false, int Removed = 0);
+
+    static StringComparer Names => OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal;
 
     // ------------------------------------------------------------------ export
 
@@ -74,84 +93,93 @@ public static class ProgressArchive
         return items;
     }
 
-    /// <summary>The values of the keys set in this process's environment, long enough to be keys.</summary>
-    public static IEnumerable<string> EnvironmentKeys() =>
-        KeyVariables.Select(Environment.GetEnvironmentVariable).OfType<string>().Select(v => v.Trim()).Where(v => v.Length >= 12).Distinct();
+    /// <summary>The values of the keys set in the environment, long enough to be keys: this process's, and on Windows
+    /// your account's too (set after Tokenpath started, they reach its steps but not its own environment).</summary>
+    public static IEnumerable<string> EnvironmentKeys()
+    {
+        var all = KeyVariables.Select(Environment.GetEnvironmentVariable);
+        if (OperatingSystem.IsWindows())
+            all = all.Concat(KeyVariables.Select(v => Environment.GetEnvironmentVariable(v, EnvironmentVariableTarget.User)));
+        return all.OfType<string>().Select(v => v.Trim()).Where(v => v.Length >= 12).Distinct().ToList();
+    }
 
     /// <summary>
     /// The first file that holds something shaped like a key, or one of <paramref name="secrets"/> (by default the keys
-    /// in the environment), with what it looks like; null when none does. Only the file's name is ever reported.
+    /// in the environment), in its contents or its name, with what it looks like; null when none does. Only the file's
+    /// name is ever reported.
     /// </summary>
     public static (string File, string What)? FindKey(IEnumerable<Item> items, IEnumerable<string>? secrets = null)
     {
-        var values = (secrets ?? EnvironmentKeys()).Where(s => s.Length > 0).ToList();
-        int overlap = Math.Max(200, values.Count == 0 ? 0 : values.Max(v => v.Length));
+        var scan = new KeyScanner(secrets ?? EnvironmentKeys());
         foreach (var item in items)
-        {
-            // Read in chunks that overlap, so a key across a chunk's edge is still found and a large file isn't read at once.
-            using var reader = new StreamReader(item.FullPath, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
-            var buf = new char[1 << 20];
-            string carry = "";
-            int n;
-            while ((n = reader.Read(buf, 0, buf.Length)) > 0)
-            {
-                var text = carry + new string(buf, 0, n);
-                foreach (var (shape, what) in KeyShapes)
-                    if (shape.IsMatch(text)) return (item.Name, what);
-                foreach (var v in values)
-                    if (text.Contains(v, StringComparison.Ordinal)) return (item.Name, "a key set in your environment");
-                carry = text.Length > overlap ? text[^overlap..] : text;
-            }
-        }
+            if ((scan.Match(item.Name) ?? Copy(item.FullPath, scan, null)) is { } what) return (item.Name, what);
         return null;
     }
 
-    /// <summary>Writes <paramref name="items"/> and the manifest as a zip into <paramref name="output"/>.</summary>
-    public static void Write(IReadOnlyList<Item> items, Stream output, DateTime? createdUtc = null)
+    /// <summary>
+    /// Writes <paramref name="items"/> and the manifest as a zip into <paramref name="output"/>, checking each file for a
+    /// key as it is written (it may have changed since it was checked): a key stops it with an <see cref="ArchiveException"/>,
+    /// and what was written is then no progress file. <see cref="WriteTo"/> leaves nothing behind when that happens.
+    /// </summary>
+    public static void Write(IReadOnlyList<Item> items, Stream output, DateTime? createdUtc = null, IEnumerable<string>? secrets = null) =>
+        Write(items, output, Manifest(items, createdUtc ?? DateTime.UtcNow), new KeyScanner(secrets ?? EnvironmentKeys()));
+
+    static JsonObject Manifest(IReadOnlyList<Item> items, DateTime createdUtc) => new()
+    {
+        ["format"] = Format,
+        ["app"] = AppVersion,
+        ["created"] = createdUtc.ToUniversalTime().ToString("O"),
+        ["labs"] = new JsonArray(items.Select(i => i.Name.Split('/')[0]).Where(t => t.StartsWith("lab", StringComparison.Ordinal)).Distinct()
+            .Select(l => (JsonNode)l).ToArray()),
+        ["files"] = items.Count,
+    };
+
+    /// <param name="scan">Null for a backup, which stays on this machine and may keep whatever the runs hold.</param>
+    static void Write(IReadOnlyList<Item> items, Stream output, JsonObject manifest, KeyScanner? scan)
     {
         using var zip = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true);
-        var labs = items.Select(i => i.Name.Split('/')[0]).Where(t => t.StartsWith("lab", StringComparison.Ordinal)).Distinct().ToList();
-        var manifest = new JsonObject
-        {
-            ["format"] = Format,
-            ["app"] = AppVersion,
-            ["created"] = (createdUtc ?? DateTime.UtcNow).ToString("O"),
-            ["labs"] = new JsonArray(labs.Select(l => (JsonNode)l).ToArray()),
-            ["files"] = items.Count,
-        };
         using (var s = zip.CreateEntry(ManifestName, CompressionLevel.Optimal).Open())
             JsonSerializer.Serialize(s, manifest, new JsonSerializerOptions { WriteIndented = true });
         foreach (var item in items)
         {
+            if (scan?.Match(item.Name) is { } inName) throw new ArchiveException(KeyMessage((item.Name, inName)));
             var entry = zip.CreateEntry(item.Name, CompressionLevel.Optimal);
-            entry.LastWriteTime = File.GetLastWriteTime(item.FullPath);
-            using var src = File.OpenRead(item.FullPath);
+            entry.LastWriteTime = ZipTime(File.GetLastWriteTime(item.FullPath));
             using var dst = entry.Open();
-            src.CopyTo(dst);
+            if (Copy(item.FullPath, scan, dst) is { } what) throw new ArchiveException(KeyMessage((item.Name, what)));
         }
     }
+
+    // A zip keeps times from 1980 to 2107; a file dated outside them (a restored or copied one can be) gets the nearest.
+    static DateTimeOffset ZipTime(DateTime t) =>
+        t.Year < 1980 ? new DateTime(1980, 1, 1, 0, 0, 0, DateTimeKind.Local) : t.Year > 2107 ? new DateTime(2107, 12, 31, 0, 0, 0, DateTimeKind.Local) : t;
 
     /// <summary>Exports <paramref name="runs"/> to the file <paramref name="zipPath"/>. Throws an
     /// <see cref="ArchiveException"/>, and writes nothing, when a file holds a key.</summary>
     public static int Export(string runs, string zipPath, IEnumerable<string>? secrets = null)
     {
         var items = Collect(runs);
-        if (FindKey(items, secrets) is { } hit) throw new ArchiveException(KeyMessage(hit));
-        WriteTo(items, zipPath);
+        var keys = (secrets ?? EnvironmentKeys()).ToList();
+        if (FindKey(items, keys) is { } hit) throw new ArchiveException(KeyMessage(hit));
+        WriteTo(items, zipPath, keys);
         return items.Count;
     }
 
     public static string KeyMessage((string File, string What) hit) =>
         $"Not exported: {hit.File} holds what looks like {hit.What}. Keys never go into a progress file: remove it from that file (or delete the file), then export again.";
 
-    /// <summary>Writes the archive to a file, through a temporary one beside it: a failed write leaves no half file.</summary>
-    public static void WriteTo(IReadOnlyList<Item> items, string zipPath)
+    /// <summary>Writes the archive to a file, through a temporary one beside it: a failed write, or a key found while
+    /// writing, leaves no half file.</summary>
+    public static void WriteTo(IReadOnlyList<Item> items, string zipPath, IEnumerable<string>? secrets = null) =>
+        WriteTo(zipPath, s => Write(items, s, DateTime.UtcNow, secrets));
+
+    static void WriteTo(string zipPath, Action<Stream> write)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(zipPath))!);
         var tmp = zipPath + ".tmp";
         try
         {
-            using (var f = File.Create(tmp)) Write(items, f);
+            using (var f = File.Create(tmp)) write(f);
             File.Move(tmp, zipPath, overwrite: true);
         }
         finally { try { File.Delete(tmp); } catch { } }
@@ -160,75 +188,167 @@ public static class ProgressArchive
     static string AppVersion =>
         typeof(ProgressArchive).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "";
 
+    // ------------------------------------------------------------------ keys
+
+    /// <summary>
+    /// Reads a file in chunks, giving each to <paramref name="copyTo"/> and checking it for keys; what the key found
+    /// looks like, or null. A file a step is still writing can be read: others may write and delete while it is open.
+    /// </summary>
+    static string? Copy(string path, KeyScanner? scan, Stream? copyTo)
+    {
+        using var src = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        const int Chunk = 1 << 20;
+        var buf = ArrayPool<byte>.Shared.Rent(Chunk);
+        var chars = scan == null ? null : ArrayPool<char>.Shared.Rent(Encoding.UTF8.GetMaxCharCount(Chunk));
+        try
+        {
+            Decoder? decoder = null;
+            scan?.Start();
+            int n;
+            while ((n = src.Read(buf, 0, Chunk)) > 0)
+            {
+                copyTo?.Write(buf, 0, n);
+                if (scan == null) continue;
+                int skip = 0;
+                if (decoder == null)
+                {
+                    // Text as the app and its tools write it: UTF-8, or UTF-16 with its byte-order mark.
+                    var enc = n >= 2 && buf[0] == 0xFF && buf[1] == 0xFE ? Encoding.Unicode
+                            : n >= 2 && buf[0] == 0xFE && buf[1] == 0xFF ? Encoding.BigEndianUnicode : Encoding.UTF8;
+                    if (enc != Encoding.UTF8) skip = 2;
+                    decoder = enc.GetDecoder();
+                }
+                int c = decoder.GetChars(buf, skip, n - skip, chars!, 0);
+                if (scan.Feed(chars.AsSpan(0, c)) is { } what) return what;
+            }
+            return null;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buf);
+            if (chars != null) ArrayPool<char>.Shared.Return(chars);
+        }
+    }
+
+    /// <summary>Finds keys in text read in pieces: the pieces overlap, so a key across two of them is still found.</summary>
+    sealed class KeyScanner(IEnumerable<string> values)
+    {
+        readonly List<string> _values = values.Where(s => s.Length > 0).ToList();
+        string _carry = "";
+        int Overlap => Math.Max(200, _values.Count == 0 ? 0 : _values.Max(v => v.Length));
+
+        public void Start() => _carry = "";
+
+        public string? Feed(ReadOnlySpan<char> chunk)
+        {
+            var text = _carry + new string(chunk);
+            var hit = Match(text);
+            _carry = text.Length > Overlap ? text[^Overlap..] : text;
+            return hit;
+        }
+
+        public string? Match(string text)
+        {
+            foreach (var (shape, what) in KeyShapes)
+                if (shape.IsMatch(text)) return what;
+            foreach (var v in _values)
+                if (text.Contains(v, StringComparison.Ordinal)) return "a key set in your environment";
+            return null;
+        }
+    }
+
     // ------------------------------------------------------------------ import
 
     /// <summary>Reads and checks an archive without changing anything. Throws an <see cref="ArchiveException"/> that says
     /// what is wrong when it isn't a progress file this app can import.</summary>
     public static Preview Inspect(string zipPath)
     {
-        try
-        {
-            using var zip = ZipFile.OpenRead(zipPath);
-            return Inspect(zip);
-        }
+        using var zip = Open(zipPath);
+        return Inspect(zip);
+    }
+
+    static ZipArchive Open(string zipPath)
+    {
+        try { return ZipFile.OpenRead(zipPath); }
         catch (InvalidDataException) { throw new ArchiveException("This isn't a progress file: it can't be read as a zip."); }
     }
+
+    static ArchiveException Damaged(string name) => new($"This progress file is damaged: {Shorten(name)} can't be unpacked, so nothing was imported.");
 
     static Preview Inspect(ZipArchive zip)
     {
         if (zip.Entries.Count > MaxEntries) throw new ArchiveException($"This file holds {zip.Entries.Count:N0} files, more than a progress file can.");
         var manifest = zip.GetEntry(ManifestName) ?? throw new ArchiveException($"This isn't a Tokenpath progress file: it has no {ManifestName}.");
+        if (manifest.Length > MaxJson) throw new ArchiveException($"This progress file's {ManifestName} is too large to be one.");
         JsonObject m;
         try { using var s = manifest.Open(); m = JsonNode.Parse(s) as JsonObject ?? throw new JsonException(); }
         catch (JsonException) { throw new ArchiveException($"This progress file's {ManifestName} can't be read."); }
+        catch (InvalidDataException) { throw Damaged(ManifestName); }
         int format = m["format"] is JsonValue fv && fv.TryGetValue<int>(out var f) ? f : 0;
         if (format < 1) throw new ArchiveException($"This progress file's {ManifestName} doesn't say its format.");
         if (format > Format) throw new ArchiveException("This progress file comes from a newer Tokenpath. Update this copy, then import it.");
         DateTime? created = DateTime.TryParse(Str(m["created"]), null, System.Globalization.DateTimeStyles.RoundtripKind, out var c) ? c : null;
+        var undo = Str(m["kind"]) == "backup" ? new UndoPlan(ToRemove(m["remove"], folders: false), ToRemove(m["removeFolders"], folders: true)) : null;
 
         long bytes = 0;
         int files = 0, recordings = 0;
         bool calculator = false;
         var labs = new SortedSet<string>(StringComparer.Ordinal);
         var notebooks = new Dictionary<string, Notebook>();
+        // Two names that differ only in case are one file on Windows: which one it got would depend on their order.
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var e in zip.Entries)
         {
             if (e.FullName == ManifestName) continue;
             var name = SafeName(e.FullName);
             if (name.EndsWith('/')) continue; // a folder
+            if (!seen.Add(name)) throw new ArchiveException($"This progress file holds \"{Shorten(name)}\" twice (or two names that differ only in case), so nothing was imported.");
             bytes += e.Length;
             if (bytes > MaxBytes) throw new ArchiveException("This file unpacks to more than 4 GB, more than a progress file can.");
             files++;
             var parts = name.Split('/');
             if (parts[0] == "calculator") calculator = true;
-            else if (parts[0] == "observe") { if (parts.Length == 3 && parts[1] == "sessions") recordings++; }
+            else if (parts[0] == "observe")
+            {
+                if (parts.Length == 3 && parts[1] == "sessions" && !name.EndsWith(".story.json", StringComparison.Ordinal)) recordings++;
+            }
             else
             {
                 labs.Add(parts[0]);
                 if (parts.Length == 2 && parts[1] == "notebook.json")
                 {
+                    if (e.Length > MaxJson) throw new ArchiveException($"{name} in this progress file is too large to be a notebook.");
                     try
                     {
                         using var s = e.Open();
                         notebooks[parts[0]] = JsonSerializer.Deserialize<Notebook>(s, ContentLoader.Json) ?? new Notebook();
                     }
                     catch (JsonException) { throw new ArchiveException($"{name} in this progress file can't be read."); }
+                    catch (InvalidDataException) { throw Damaged(name); }
                 }
             }
         }
-        return new Preview(created, Str(m["app"]), notebooks, labs.ToList(), calculator, recordings, files, bytes);
+        return new Preview(created, Str(m["app"]), notebooks, labs.ToList(), calculator, recordings, files, bytes, undo);
     }
 
     static string? Str(JsonNode? n) => n is JsonValue v && v.TryGetValue<string>(out var s) ? s : null;
 
-    /// <summary>An entry's name if it is safe to unpack under runs/ (relative, no "..", in one of the folders a progress
-    /// file holds), else an <see cref="ArchiveException"/>.</summary>
+    /// <summary>A backup's list of files or folders to remove, each checked as an entry's name is.</summary>
+    static List<string> ToRemove(JsonNode? node, bool folders) =>
+        node is not JsonArray a ? []
+            : a.Select(x => Str(x) ?? throw new ArchiveException("This backup's list of what to remove can't be read."))
+               .Select(s => folders ? SafeName(s.TrimEnd('/') + "/").TrimEnd('/') : SafeName(s))
+               .Where(s => folders || !s.EndsWith('/')).ToList();
+
+    /// <summary>An entry's name if it is safe to unpack under runs/ (relative, no "..", no name Windows can't make, in
+    /// one of the folders a progress file holds), else an <see cref="ArchiveException"/>.</summary>
     static string SafeName(string fullName)
     {
         var name = fullName.Replace('\\', '/');
         var parts = name.TrimEnd('/').Split('/');
         // Windows drops a name's trailing dots and spaces, so ".. " would climb out like "..": refused too.
-        bool bad = name.StartsWith('/') || name.Contains(':') || parts.Any(p => p is "" or "." or ".." || p.Any(char.IsControl) || p.EndsWith('.') || p.EndsWith(' '))
+        bool bad = name.StartsWith('/') || name.Contains(':')
+                   || parts.Any(p => p is "" or "." or ".." || p.Any(char.IsControl) || p.EndsWith('.') || p.EndsWith(' ') || Reserved.IsMatch(p))
                    || !TopFolder.IsMatch(parts[0]) || (parts.Length == 1 && !name.EndsWith('/'));
         if (bad) throw new ArchiveException($"This progress file holds a file it shouldn't (\"{Shorten(fullName)}\"), so nothing was imported.");
         return name;
@@ -241,70 +361,195 @@ public static class ProgressArchive
     }
 
     /// <summary>
-    /// Imports an archive into <paramref name="runs"/>. Each lab in the file replaces that lab's notebook here (its run
-    /// folders are added; the ones already here stay). The Calculator's state is replaced and Observe's recordings
-    /// added. Labs the file doesn't hold are left as they are. Before anything changes, what an export would take from
-    /// here is saved in runs/backups/; nothing changes at all when the file can't be read or checked.
+    /// Imports an archive into <paramref name="runs"/>. Each lab in a progress file replaces that lab's notebook here
+    /// (its run folders are added; the ones already here stay). The Calculator's state is replaced and Observe's
+    /// recordings added. Labs the file doesn't hold are left as they are. A backup (see <see cref="Preview.Undo"/>)
+    /// undoes the import that made it: its files come back and the ones that import added go.
+    /// Before anything changes, the files about to be replaced or removed are saved in runs/backups/, with what to
+    /// remove to undo it. Nothing changes when the file can't be read or checked, and when a step fails part-way,
+    /// everything is put back as it was.
     /// </summary>
     public static Imported Import(string zipPath, string runs, DateTime? nowUtc = null)
     {
-        Preview preview;
-        using var zip = OpenChecked(zipPath, out preview);
-
-        // Unpack everything into a folder of its own first: a file that fails half-way leaves runs/ as it was.
+        using var zip = Open(zipPath);
+        var preview = Inspect(zip);
+        var now = (nowUtc ?? DateTime.UtcNow).ToLocalTime();
+        RemoveStaleStages(runs);
         var stage = Path.Combine(runs, ".import-" + Guid.NewGuid().ToString("N")[..8]);
-        string? backup = null;
+        var fresh = Path.Combine(stage, "new");
+        var old = Path.Combine(stage, "old");
+        string Here(string n) => Path.Combine(runs, n.Replace('/', Path.DirectorySeparatorChar));
+        string Staged(string n) => Path.Combine(fresh, n.Replace('/', Path.DirectorySeparatorChar));
+
+        var names = new List<string>();
+        string? backup = null, doing = null;
+        var aside = new List<(string Here, string Away)>();
+        var placed = new List<(string From, string Here)>();
+        var made = new List<string>();
+        bool keepStage = false;
         try
         {
+            CheckRoom(runs, preview.Bytes);
+            // Unpack everything into a folder of its own first: a file that fails half-way leaves runs/ as it was.
             foreach (var e in zip.Entries)
             {
                 if (e.FullName == ManifestName) continue;
                 var name = SafeName(e.FullName);
                 if (name.EndsWith('/')) continue;
-                var dst = Path.GetFullPath(Path.Combine(stage, name.Replace('/', Path.DirectorySeparatorChar)));
-                if (!dst.StartsWith(Path.GetFullPath(stage) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+                var dst = Path.GetFullPath(Staged(name));
+                if (!dst.StartsWith(Path.GetFullPath(fresh) + Path.DirectorySeparatorChar, StringComparison.Ordinal))
                     throw new ArchiveException($"This progress file holds a file it shouldn't (\"{Shorten(e.FullName)}\"), so nothing was imported.");
                 Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-                using var src = e.Open();
-                using var f = File.Create(dst);
-                CopyAtMost(src, f, e.Length, name);
+                try
+                {
+                    using var src = e.Open();
+                    using var f = File.Create(dst);
+                    CopyAtMost(src, f, e.Length, name);
+                }
+                catch (InvalidDataException) { throw Damaged(name); }
+                names.Add(name);
+            }
+            // The file's notebooks name their run folders as the other machine did: named as this one does, before they move.
+            if (preview.Undo == null)
+                foreach (var lab in preview.Notebooks.Keys) FixRunDirs(Staged(lab + "/notebook.json"), fresh, runs, lab);
+
+            // What changes: files replaced, files added (and the folders they need), and for an undo, files removed.
+            var inFile = new HashSet<string>(names, Names);
+            var replace = names.Where(n => File.Exists(Here(n))).ToList();
+            var add = names.Where(n => !File.Exists(Here(n))).ToList();
+            var remove = (preview.Undo?.Remove ?? []).Where(n => !inFile.Contains(n) && File.Exists(Here(n))).Distinct(Names).ToList();
+            var folders = new List<string>(); // outermost first
+            foreach (var n in add)
+            {
+                if (Directory.Exists(Here(n))) throw new ArchiveException($"Nothing was imported: runs/{n} is a folder here, and the file holds a file by that name.");
+                var parts = n.Split('/');
+                for (int i = 1; i < parts.Length; i++)
+                {
+                    var dir = string.Join('/', parts[..i]);
+                    if (File.Exists(Here(dir))) throw new ArchiveException($"Nothing was imported: runs/{dir} is a file here, and the file holds a folder by that name.");
+                    if (!Directory.Exists(Here(dir)) && !folders.Contains(dir, Names)) folders.Add(dir);
+                }
             }
 
-            var here = Collect(runs);
-            if (here.Count > 0)
-            {
-                backup = Path.Combine(runs, BackupFolder, $"before-import-{(nowUtc ?? DateTime.UtcNow).ToLocalTime():yyyyMMdd-HHmmss}.zip");
-                WriteTo(here, backup); // a backup stays on this machine: it may keep whatever the runs hold
-            }
+            backup = BackupPath(runs, preview.Undo == null ? "before-import" : "before-undo", now);
+            WriteBackup(backup, runs, replace.Concat(remove).ToList(), add, folders, now);
 
-            // A lab in the file starts from the file's notebook (moved over the one here, which is in the backup).
-            int moved = 0;
-            foreach (var f in Directory.EnumerateFiles(stage, "*", SearchOption.AllDirectories))
+            // Out of the way first: a file here that is in use stops it at this point, and everything moves back.
+            foreach (var n in replace.Concat(remove))
             {
-                var dst = Path.Combine(runs, Path.GetRelativePath(stage, f));
-                Directory.CreateDirectory(Path.GetDirectoryName(dst)!);
-                File.Move(f, dst, overwrite: true);
-                moved++;
+                doing = n;
+                var away = Path.Combine(old, n.Replace('/', Path.DirectorySeparatorChar));
+                Directory.CreateDirectory(Path.GetDirectoryName(away)!);
+                File.Move(Here(n), away);
+                aside.Add((Here(n), away));
             }
-            foreach (var lab in preview.Notebooks.Keys) FixRunDirs(Path.Combine(runs, lab, "notebook.json"), runs, lab);
-            return new Imported(preview.Labs, moved, backup);
+            foreach (var dir in folders)
+            {
+                doing = dir;
+                Directory.CreateDirectory(Here(dir));
+                made.Add(Here(dir));
+            }
+            foreach (var n in names)
+            {
+                doing = n;
+                File.Move(Staged(n), Here(n));
+                placed.Add((Staged(n), Here(n)));
+            }
+            doing = null;
+            // An undo also takes away the folders the import made, once nothing else is in them.
+            foreach (var dir in (preview.Undo?.Folders ?? []).OrderByDescending(d => d.Length))
+                try { if (Directory.Exists(Here(dir)) && !Directory.EnumerateFileSystemEntries(Here(dir)).Any()) Directory.Delete(Here(dir)); }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+            return new Imported(preview.Labs, names.Count, backup, preview.Undo != null, remove.Count);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex) when (ex is not ArchiveException)
         {
-            throw new ArchiveException("The import stopped part-way: " + ex.Message +
-                                       (backup != null ? $" What was here before is in {Path.GetRelativePath(runs, backup).Replace('\\', '/')}." : " Nothing here was changed."));
+            var what = doing != null ? $"runs/{doing} couldn't be moved ({ex.Message.TrimEnd('.')})" : ex.Message.TrimEnd('.');
+            var hint = doing != null ? " Close what has it open (an editor, a sync or backup tool), then import again." : "";
+            if (aside.Count + placed.Count + made.Count == 0)
+            {
+                DeleteQuietly(backup);
+                throw new ArchiveException($"Nothing was imported: {what}.{hint}");
+            }
+            if (PutBack(aside, placed, made))
+            {
+                DeleteQuietly(backup);
+                throw new ArchiveException($"Nothing was imported: {what}, so everything was put back as it was.{hint}");
+            }
+            keepStage = true;
+            throw new ArchiveException($"The import stopped part-way: {what}, and not everything could be put back. " +
+                                       $"runs/{Rel(runs, backup!)} holds what was here: Import progress… with that file puts it back.", changed: true);
         }
-        finally { try { if (Directory.Exists(stage)) Directory.Delete(stage, recursive: true); } catch { } }
+        finally
+        {
+            if (!keepStage) try { if (Directory.Exists(stage)) Directory.Delete(stage, recursive: true); } catch { }
+        }
     }
 
-    static ZipArchive OpenChecked(string zipPath, out Preview preview)
+    static string Rel(string runs, string path) => Path.GetRelativePath(runs, path).Replace('\\', '/');
+
+    /// <summary>Moves back what an import moved, newest first; false when something couldn't be.</summary>
+    static bool PutBack(List<(string Here, string Away)> aside, List<(string From, string Here)> placed, List<string> made)
     {
-        ZipArchive zip;
-        try { zip = ZipFile.OpenRead(zipPath); }
-        catch (InvalidDataException) { throw new ArchiveException("This isn't a progress file: it can't be read as a zip."); }
-        try { preview = Inspect(zip); }
-        catch { zip.Dispose(); throw; }
-        return zip;
+        bool ok = true;
+        void Try(Action a)
+        {
+            try { a(); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { ok = false; }
+        }
+        for (int i = placed.Count - 1; i >= 0; i--) { var p = placed[i]; Try(() => File.Move(p.Here, p.From)); }
+        for (int i = made.Count - 1; i >= 0; i--) { var d = made[i]; Try(() => Directory.Delete(d)); } // empty again by now
+        for (int i = aside.Count - 1; i >= 0; i--) { var a = aside[i]; Try(() => File.Move(a.Away, a.Here)); }
+        return ok;
+    }
+
+    static void DeleteQuietly(string? path)
+    {
+        if (path != null) try { File.Delete(path); } catch { }
+    }
+
+    /// <summary>An import that stopped (the app closed, or the machine) leaves its folder behind: what it set aside is
+    /// in its backup.</summary>
+    static void RemoveStaleStages(string runs)
+    {
+        if (!Directory.Exists(runs)) return;
+        foreach (var d in Directory.EnumerateDirectories(runs, ".import-*"))
+            try { Directory.Delete(d, recursive: true); } catch { }
+    }
+
+    /// <summary>The disk holding runs/ needs room for the file unpacked once, and some to spare.</summary>
+    static void CheckRoom(string runs, long bytes)
+    {
+        long free;
+        try { free = new DriveInfo(Path.GetFullPath(runs)).AvailableFreeSpace; }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException) { return; }
+        if (free < bytes + (256L << 20))
+            throw new ArchiveException($"Nothing was imported: the file unpacks to {Mb(bytes)}, and the disk holding runs/ has {Mb(free)} free.");
+    }
+
+    static string Mb(long bytes) => bytes < 1 << 20 ? $"{Math.Max(1, bytes >> 10):N0} KB" : $"{bytes / 1048576.0:N0} MB";
+
+    static string BackupPath(string runs, string what, DateTime now)
+    {
+        var path = Path.Combine(runs, BackupFolder, $"{what}-{now:yyyyMMdd-HHmmss}.zip");
+        for (int i = 2; File.Exists(path); i++) path = Path.Combine(runs, BackupFolder, $"{what}-{now:yyyyMMdd-HHmmss}-{i}.zip");
+        return path;
+    }
+
+    /// <summary>A backup: the files about to be replaced or removed, as they are now, and what the import adds, so that
+    /// importing the backup removes it again.</summary>
+    static void WriteBackup(string path, string runs, IReadOnlyList<string> keep, IReadOnlyList<string> remove, IReadOnlyList<string> folders, DateTime now)
+    {
+        var items = keep.Select(n =>
+        {
+            var f = Path.Combine(runs, n.Replace('/', Path.DirectorySeparatorChar));
+            return new Item(n, f, new FileInfo(f).Length);
+        }).ToList();
+        var manifest = Manifest(items, now.ToUniversalTime());
+        manifest["kind"] = "backup";
+        manifest["remove"] = new JsonArray(remove.Select(n => (JsonNode)n).ToArray());
+        manifest["removeFolders"] = new JsonArray(folders.Select(n => (JsonNode)n).ToArray());
+        WriteTo(path, s => Write(items, s, manifest, scan: null));
     }
 
     /// <summary>Copies at most what the archive says the entry holds: a file that unpacks to more is refused.</summary>
@@ -323,10 +568,10 @@ public static class ProgressArchive
 
     /// <summary>
     /// A notebook names its run folders as the other machine saw them: relative to its repo, or an absolute path when
-    /// its runs lived elsewhere. Each is found by its last two parts (step and time) in this lab's folder, and named as
-    /// this machine names it.
+    /// its runs lived elsewhere. Each is found by its last two parts (step and time) in this lab's folder, in the file
+    /// (<paramref name="fresh"/>) or already here, and named as this machine names it under <paramref name="runs"/>.
     /// </summary>
-    static void FixRunDirs(string notebook, string runs, string lab)
+    static void FixRunDirs(string notebook, string fresh, string runs, string lab)
     {
         if (!File.Exists(notebook)) return;
         JsonNode? root;
@@ -343,9 +588,9 @@ public static class ProgressArchive
             var stored = r[key]!.GetValue<string>();
             var tail = stored.Replace('\\', '/').TrimEnd('/').Split('/');
             if (tail.Length < 2 || tail[^1] is "" or "." or ".." || tail[^2] is "" or "." or "..") continue;
-            // A run folder is runs/<lab>/<step>/<time>: the file's copy is now in this lab's folder.
+            // A run folder is runs/<lab>/<step>/<time>: the file's copy goes in this lab's folder here.
             var here = Path.Combine(runs, lab, tail[^2], tail[^1]);
-            if (!Directory.Exists(here)) continue;
+            if (!Directory.Exists(Path.Combine(fresh, lab, tail[^2], tail[^1])) && !Directory.Exists(here)) continue;
             var name = Paths.RunDirArg(here);
             if (name == stored) continue;
             r[key] = name;

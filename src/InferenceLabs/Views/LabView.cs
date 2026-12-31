@@ -93,6 +93,7 @@ public sealed class LabView : Grid
             }
             Ctx.RunCompleted += _ => Dispatcher.UIThread.Post(Recheck);
             Ctx.App.ProgressChanged += Recheck;
+            _detach += () => Ctx.App.ProgressChanged -= Recheck;
         }
         else _reportTab.Content = _report;
         _tabs.Classes.Add("lab");
@@ -108,6 +109,7 @@ public sealed class LabView : Grid
         tick.Tick += (_, _) => Tick();
         tick.Start();
         app.KeysChanged += Tick;
+        _detach += () => { tick.Stop(); app.KeysChanged -= Tick; };
         Tick();
         if (lab.HasStations)
         {
@@ -120,6 +122,15 @@ public sealed class LabView : Grid
 
     public LabGuideCard? GuideCard { get; private set; }
     readonly List<PointerCallout> _pointers = new();
+    Action? _detach;
+
+    /// <summary>The page is gone (an import dropped it): its timer stops, and the app's events no longer reach it.</summary>
+    public void Detach()
+    {
+        _detach?.Invoke();
+        _detach = null;
+        Ctx.Detach();
+    }
     readonly TabItem _reportTab = new() { Header = "Report", Name = "TourTabReport" };
     RecallPanel? _recall;
     (bool gating, bool results) _recallState;

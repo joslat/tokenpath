@@ -185,42 +185,28 @@ public class NarrationTests
         hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = running, Waiting = waiting, KvUsage = kv });
 
     [Fact]
-    public void Preemptions_count_from_the_run_s_start_and_none_before_a_run()
+    public void Preemptions_count_from_narration_on_until_a_run_starts_and_from_each_run_s_start_after()
     {
-        var narrator = new Narrator(Rules("""
+        static Narrator New() => new(Rules("""
             { "id": "pre", "when": "preemptions >= 1", "target": "TourKvMeter", "title": "t", "text": "{preemptions:0}" }
             """));
         var hub = new ObservatoryHub();
-        narrator.Reset(hub);
         void Pre(double total) => hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 1, Waiting = 0, KvUsage = 0.5, Preemptions = total });
-        Pre(0);
-        Assert.Empty(narrator.Evaluate(hub));
-        Pre(1);                                                    // a warm-up's preemption, before any run
-        Assert.Empty(narrator.Evaluate(hub));
-        Assert.Equal(0, narrator.Values["preemptions"]);
+
+        // No agent run at all (AIPerf alone on Live, or only the simulator's other client): what happens counts.
+        Pre(4);
+        var narrator = New();
+        narrator.Reset(hub);
+        Assert.Empty(narrator.Evaluate(hub));                     // the 4 from before narration was on don't
+        Pre(6);
+        Assert.Equal("2", Assert.Single(narrator.Evaluate(hub)).Text);
+
+        // A run starts the count over: the ones before it aren't the run's.
         hub.BeginBatch(16);
         Assert.Empty(narrator.Evaluate(hub));
-        Pre(1);
-        Assert.Empty(narrator.Evaluate(hub));
-        Pre(3);                                                    // two in this run
-        var fired = narrator.Evaluate(hub);
-        Assert.Equal("2", Assert.Single(fired).Text);
-
-        // A replay after that run starts over: the hub's run number isn't 0, yet no run of this replay has started.
-        var next = new ObservatoryHub();
-        next.BeginBatch(4);
-        next.EndBatch();                                           // an earlier run, over: its number carries over
-        var again = new Narrator(Rules("""
-            { "id": "pre", "when": "preemptions >= 1", "target": "TourKvMeter", "title": "t", "text": "{preemptions:0}" }
-            """));
-        hub = next;
-        again.Reset(hub);
-        Assert.True(hub.Progress().BatchId > 0);
-        Pre(5);
-        Assert.Empty(again.Evaluate(hub));
-        Pre(6);
-        Assert.Empty(again.Evaluate(hub));
-        Assert.Equal(0, again.Values["preemptions"]);
+        Assert.Equal(0, narrator.Values["preemptions"]);
+        Pre(7);
+        Assert.Equal("1", Assert.Single(narrator.Evaluate(hub)).Text);
     }
 
     [Fact]

@@ -7,8 +7,8 @@ The front door: what you'll learn, the route, and where you are on it.
 1. **Your next lab:** one button, always the next thing to do.
 2. **Progress:** labs and steps done, and the time left.
 3. **Another machine:** **Export progress…** puts your notebooks, runs, answers, the Calculator's state and Observe's
-   recordings in one `.zip`. **Import progress…** on the other machine lists what it would replace, saves what's there
-   in `runs/backups/`, then brings it in. Setup's results, the card you picked, logs and keys stay behind.
+   recordings in one `.zip`. **Import progress…** on the other machine lists what it would replace, saves that in
+   `runs/backups/`, then brings it in; **Undo…** puts it back. Setup's results, the card you picked and keys stay behind.
 
 ## The route
 

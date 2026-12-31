@@ -16,6 +16,8 @@ public sealed partial class StartView
     string? _transferNote;
     bool _transferBad, _transferBusy;
     PendingImport? _pending;
+    /// <summary>The backup the last import or restore made: opening it undoes that.</summary>
+    string? _undo;
 
     /// <param name="Temp">The file was copied to a temporary one to be read, and is deleted afterwards.</param>
     sealed record PendingImport(string File, string Shown, ProgressArchive.Preview Preview, bool Temp);
@@ -32,16 +34,30 @@ public sealed partial class StartView
             t.Margin = new Thickness(0, 0, 10, 0);
         }));
         var export = Small(Ui.Btn(_transferBusy ? "Working…" : "Export progress…", Export));
-        ToolTip.SetTip(export, "Your notebooks, runs and answers, the Calculator's state and Observe's recordings, in one .zip. " +
-                               "Setup's results, the card you picked, logs and keys stay on this machine.");
+        ToolTip.SetTip(export, "Your notebooks, answers and runs (with their console and server logs, which can show this machine's " +
+                               "paths and user name), the Calculator's state and Observe's recordings, in one .zip. Setup's results, " +
+                               "the card you picked, the app's error log and your keys stay on this machine.");
         var import = Small(Ui.Btn("Import progress…", Import));
-        ToolTip.SetTip(import, "Read a progress file. It shows what it would replace before anything changes, and keeps a backup of what's here.");
+        ToolTip.SetTip(import, "Read a progress file. It shows what it would replace before anything changes, and saves that first " +
+                               "in runs/backups/. A backup from there, imported, undoes the import that made it.");
         export.IsEnabled = import.IsEnabled = !_transferBusy;
         row.Children.Add(export);
         row.Children.Add(import);
         var box = Ui.V(6, row);
         if (_transferNote is { } note)
-            box.Children.Add(Wide(Ui.T(note, 13, _transferBad ? Skin.CriticalText : Skin.GoodText), 900));
+        {
+            var line = new WrapPanel { Orientation = Orientation.Horizontal };
+            line.Children.Add(Wide(Ui.T(note, 13, _transferBad ? Skin.CriticalText : Skin.GoodText), 900).Also(t => t.VerticalAlignment = VerticalAlignment.Center));
+            if (_undo is { } backup && !_transferBad && File.Exists(backup))
+            {
+                var undo = Small(Ui.Btn("Undo…", () => _ = PreviewImport(backup, "the backup " + Path.GetFileName(backup))));
+                undo.Margin = new Thickness(10, 0, 0, 0);
+                undo.IsEnabled = !_transferBusy;
+                ToolTip.SetTip(undo, "Shows what it would put back and remove, before anything changes.");
+                line.Children.Add(undo);
+            }
+            box.Children.Add(line);
+        }
         return Ui.Tour(box, "TourStartTransfer");
     }
 
@@ -78,6 +94,7 @@ public sealed partial class StartView
     async void Export()
     {
         if (_transferBusy || Notebook.ReadOnly) return;
+        _undo = null;
         _app.SaveOpenPages?.Invoke();
         var items = ProgressArchive.Collect(Paths.Runs);
         if (items.Count == 0)
@@ -114,14 +131,23 @@ public sealed partial class StartView
             }
             else
             {
-                await using var s = await file.OpenWriteAsync();
-                if (s.CanSeek) s.SetLength(0);
-                await Task.Run(() => ProgressArchive.Write(items, s));
+                // Written whole first: the check for keys runs as it is written, and a key found leaves nothing there.
+                var temp = Path.Combine(Path.GetTempPath(), "tokenpath-export-" + Guid.NewGuid().ToString("N")[..8] + ".zip");
+                try
+                {
+                    await Task.Run(() => ProgressArchive.WriteTo(items, temp));
+                    await using var s = await file.OpenWriteAsync();
+                    if (s.CanSeek) s.SetLength(0);
+                    await using var src = File.OpenRead(temp);
+                    await src.CopyToAsync(s);
+                }
+                finally { try { File.Delete(temp); } catch { } }
             }
             int labs = items.Select(i => i.Name.Split('/')[0]).Where(t => t.StartsWith("lab", StringComparison.Ordinal)).Distinct().Count();
             Note($"Exported {Count(labs, "lab")} ({Count(items.Count, "file")}, {Mb(items.Sum(i => i.Bytes))}) to {file.Name}. " +
                  "On the other machine: Start here → Import progress….", false);
         }
+        catch (ProgressArchive.ArchiveException ex) { Note(ex.Message, true); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Note("Not exported: " + ex.Message, true); }
         finally { Busy(false); }
     }
@@ -193,32 +219,44 @@ public sealed partial class StartView
     Control ImportCard(PendingImport p)
     {
         var list = Ui.V(3);
-        void Line(string s) => list.Children.Add(Ui.T("• " + s, 13.5, Skin.Soft));
+        void Line(string s, IBrush? ink = null) => list.Children.Add(Ui.T("• " + s, 13.5, ink ?? Skin.Soft));
+        bool undo = p.Preview.Undo != null;
+        var edited = new List<string>();
         foreach (var id in p.Preview.Labs.OrderBy(id => Lab(id)?.Number ?? int.MaxValue).ThenBy(id => id, StringComparer.Ordinal))
         {
             var lab = Lab(id);
             if (lab == null) { Line($"{id}: not a lab in this copy of Tokenpath; its files go to runs/{id}"); continue; }
             var name = $"Lab {lab.Number}: {lab.Title}";
-            if (p.Preview.Notebooks.TryGetValue(id, out var nb) && lab.IsReady)
+            p.Preview.Notebooks.TryGetValue(id, out var nb);
+            if (undo) Line(nb != null ? $"{name}: its notebook as it was before that import." : $"{name}: files as they were before that import.");
+            else if (nb != null && lab.IsReady)
             {
                 var (fd, ft) = nb.Progress(lab);
                 var (hd, _) = Route.Progress(_app, lab);
-                Line($"{name}: {fd} of {ft} steps in the file, {hd} here. The file's notebook replaces this one; its runs are added.");
+                // The notebook is the lab's record: the runs here stay on disk, but the lab shows the file's.
+                Line($"{name}: {fd} of {ft} steps done in the file, {hd} here. The lab takes the file's notebook and runs; the runs here stay on disk but leave its record.");
+                if (fd < hd) Line($"The file has less of Lab {lab.Number} done than this machine.", Skin.CriticalText);
             }
-            else if (p.Preview.Notebooks.ContainsKey(id)) Line($"{name}: the file's notebook replaces this one.");
+            else if (nb != null) Line($"{name}: the file's notebook replaces this one.");
             else Line($"{name}: runs only, added. The notebook here stays.");
+            if (!undo && nb != null && nb.Commands.Count + nb.Params.Count > 0) edited.Add($"Lab {lab.Number}: {nb.Commands.Count + nb.Params.Count}");
         }
-        if (p.Preview.Calculator) Line("The Calculator's last workload and recall: the file's replace these.");
-        if (p.Preview.Recordings > 0) Line($"{Count(p.Preview.Recordings, "Observe recording")}: added.");
+        if (p.Preview.Calculator) Line(undo ? "The Calculator's last workload and recall: back as they were." : "The Calculator's last workload and recall: the file's replace these.");
+        if (p.Preview.Recordings > 0) Line($"{Count(p.Preview.Recordings, "Observe recording")}: {(undo ? "back as they were" : "added")}.");
+        if (p.Preview.Undo is { Remove.Count: > 0 } u) Line($"{Count(u.Remove.Count, "file")} that import added: removed.");
+        if (edited.Count > 0)
+            Line($"Commands and values edited by hand come too ({string.Join(", ", edited)}). They go into what runs in Ubuntu when you press Run, so import only a file you trust.", Skin.Dim);
 
         var made = p.Preview.Created is { } c ? $", made {c.ToLocalTime().ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture)}" : "";
-        var go = Small(Ui.Btn(_transferBusy ? "Importing…" : "Import", () => DoImport(p), "nv"));
+        var go = Small(Ui.Btn(_transferBusy ? (undo ? "Restoring…" : "Importing…") : undo ? "Restore" : "Import", () => DoImport(p), "nv"));
         var cancel = Small(Ui.Btn("Cancel", () => { Forget(p); _pending = null; Note(null, false); }));
         go.IsEnabled = cancel.IsEnabled = !_transferBusy;
         var body = Ui.V(10,
-            Ui.T($"Import {p.Shown}{made}?", 15, Skin.Ink, FontWeight.SemiBold),
+            Ui.T(undo ? $"Restore {p.Shown}{made}?" : $"Import {p.Shown}{made}?", 15, Skin.Ink, FontWeight.SemiBold),
             list,
-            Wide(Ui.T("Labs the file doesn't hold stay as they are. What's here now is saved first, in runs/backups/.", 13, Skin.Dim), 900),
+            Wide(Ui.T(undo
+                ? "It puts back what that import replaced and removes what it added: what you did in those labs since is replaced too. What's here now is saved first, in runs/backups/."
+                : "Labs the file doesn't hold stay as they are. What this replaces is saved first, in runs/backups/, and Undo puts it back.", 13, Skin.Dim), 900),
             new WrapPanel { Orientation = Orientation.Horizontal, Children = { go, cancel } });
         if (_transferNote is { } note) body.Children.Add(Wide(Ui.T(note, 13, _transferBad ? Skin.CriticalText : Skin.GoodText), 900));
         return Ui.Tour(Ui.Card(body, 14, Skin.CardHi), "TourStartTransfer");
@@ -235,6 +273,8 @@ public sealed partial class StartView
         if (Running() is { } why) { Note(why, true); return; }
         _app.SaveOpenPages?.Invoke();
         Busy(true);
+        // Until it ends no other page opens and the window waits to close: a page opened now would hold the old files.
+        _app.Importing = true;
         try
         {
             var r = await Task.Run(() => ProgressArchive.Import(p.File, Paths.Runs));
@@ -242,17 +282,30 @@ public sealed partial class StartView
             Forget(p);
             _app.ProgressImported?.Invoke();
             var labs = r.Labs.Count > 0 ? Count(r.Labs.Count, "lab") + ", " : "";
-            _transferNote = $"Imported {labs}{Count(r.Files, "file")}." +
-                            (r.Backup is { } b ? $" What was here before is saved as runs/{Path.GetRelativePath(Paths.Runs, b).Replace('\\', '/')}." : "");
+            _transferNote = r.Restored
+                ? $"Restored {Count(r.Files, "file")}" + (r.Removed > 0 ? $" and removed {Count(r.Removed, "file")} the import had added." : ".")
+                : $"Imported {labs}{Count(r.Files, "file")}.";
             _transferBad = false;
+            _undo = r.Backup;
         }
         catch (ProgressArchive.ArchiveException ex)
         {
             _pending = null;
             Forget(p);
+            if (ex.Changed) _app.ProgressImported?.Invoke();
             _transferNote = ex.Message;
             _transferBad = true;
+            _undo = null;
         }
-        finally { Busy(false); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            _transferNote = "Nothing was imported: " + ex.Message;
+            _transferBad = true;
+        }
+        finally
+        {
+            _app.Importing = false;
+            Busy(false);
+        }
     }
 }

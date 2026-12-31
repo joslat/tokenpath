@@ -16,8 +16,6 @@ public sealed class Narrator
     int _batch = -1, _sent, _firstTokens, _tools, _finished;
     bool _running;
     double _preemptBase = double.NaN;
-    /// <summary>No run has started since the last reset: "preemptions since this run started" has no run yet.</summary>
-    bool _beforeRun = true;
 
     public Narrator(NarrationScript script)
     {
@@ -39,7 +37,6 @@ public sealed class Narrator
         _batch = p.BatchId; _running = p.Running;
         _sent = p.Sent; _firstTokens = p.FirstTokens; _tools = p.ToolsStarted; _finished = p.AgentsFinished;
         _preemptBase = hub.Metrics?.Preemptions ?? double.NaN;
-        _beforeRun = !p.Running;
         Array.Clear(_was);
         Array.Clear(_fired);
     }
@@ -74,7 +71,6 @@ public sealed class Narrator
             _sent = _firstTokens = _tools = _finished = 0;
             _running = p.BatchId > 0;          // it ran since the last tick, even if it is over already
             _preemptBase = hub.Metrics?.Preemptions ?? double.NaN;
-            _beforeRun = false;
             Array.Clear(_fired);
         }
         if (p.Sent > 0 && _sent == 0) _events.Add("first_request");
@@ -95,9 +91,7 @@ public sealed class Narrator
         _values["tokps"] = w?.GenerationTokensPerSecond ?? double.NaN;
         _values["prefill_tokps"] = w?.PromptTokensPerSecond ?? double.NaN;
         _values["inflight"] = hub.InFlight;
-        // "Since this run started": until a run starts there is none, so the base follows the counter and a preemption
-        // left over from earlier traffic (a warm-up, another client) counts nothing.
-        if ((double.IsNaN(_preemptBase) || _beforeRun) && m?.Preemptions is double first) _preemptBase = first;
+        if (double.IsNaN(_preemptBase) && m?.Preemptions is double first) _preemptBase = first;
         _values["preemptions"] = m?.Preemptions is double pre && !double.IsNaN(_preemptBase) ? Math.Max(0, pre - _preemptBase) : double.NaN;
         _values["itl_ms"] = (w?.ItlMean ?? hub.LastItlMean) is double itl ? itl * 1000 : double.NaN;
         _values["ttft_ms"] = hub.LastClientTtft is double ttft ? ttft * 1000 : double.NaN;

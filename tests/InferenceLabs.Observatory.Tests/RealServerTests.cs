@@ -118,9 +118,10 @@ public class RealServerTests
     /// Records the story of the simulator's "KV cache pressure" scenario on the real card: opt in with OBSERVE_LIVE and
     /// OBSERVE_PREEMPT_TO (the session file to write). The server is Lab 5's, with its KV cache cut to 375 blocks of 16
     /// tokens, as the scenario cuts it: <c>vllm serve Qwen/Qwen3-0.6B --max-model-len 4096 --num-gpu-blocks-override
-    /// 375</c>. Another client keeps 4 requests in flight, each 300 random token ids in and 600 tokens out, and 16 agents
-    /// start 0.3 s later. Four agents run first, so the GPU is busy and the shared system prompt is in the prefix cache.
-    /// Fails when the server preempted nothing.
+    /// 375</c>. Four agents run first, so the GPU is busy and the shared system prompt is in the prefix cache. The
+    /// recording starts once the server is idle again. Another client then keeps 4 requests in flight, each 300 random
+    /// token ids in and 600 tokens out, and 16 agents start once the server's metrics show them running. Fails when
+    /// the server preempted nothing during the 16 agents' run.
     /// </summary>
     [Fact]
     public async Task RecordThePreemptionStory()
@@ -144,9 +145,13 @@ public class RealServerTests
         var warm = rig.Controller.RunAgentsAsync(4);
         Assert.True(rig.RunUntil(() => warm.IsCompleted, 180), "the warm-up agents never finished");
         await warm;
+        // A poll taken after the warm-up, with nothing left in the server: the counters the recording starts from.
+        double warmEnd = rig.Hub.Now;
+        Assert.True(rig.RunUntil(() => rig.Hub.Metrics is { } m && m.At > warmEnd && m.Running == 0 && m.Waiting == 0, 30),
+            "the warm-up's requests never left the server");
 
         string model = rig.Hub.Server.Model is { Length: > 0 } name ? name : throw new InvalidOperationException("the server named no model");
-        var rnd = new Random();
+        var rnd = Random.Shared;                                    // four tasks draw from it at once
         using var http = new HttpClient { BaseAddress = new Uri(endpoint), Timeout = TimeSpan.FromMinutes(2) };
         int longAnswers = 0;
         async Task OtherClient(CancellationToken stop)
@@ -163,10 +168,13 @@ public class RealServerTests
         }
 
         rig.Controller.StartRecording();
-        double before = rig.Hub.Metrics?.Preemptions ?? 0, maxWaiting = 0, maxKv = 0;
         using var stopOther = new CancellationTokenSource();
         var other = Enumerable.Range(0, 4).Select(_ => Task.Run(() => OtherClient(stopOther.Token), ct)).ToArray();
-        rig.RunFor(0.3);                                            // the long answers are running before the agents start
+        // The long answers are in the engine (a fresh poll says so) before the agents start: their first connection and
+        // request take a while, so a fixed wait isn't enough.
+        double sent = rig.Hub.Now;
+        Assert.True(rig.RunUntil(() => rig.Hub.Metrics is { } m && m.At > sent && m.Running >= 4, 30), "the long answers never ran");
+        double before = rig.Hub.Metrics!.Preemptions ?? 0, maxWaiting = 0, maxKv = 0;
         var run = rig.Controller.RunAgentsAsync(16);
         Assert.True(rig.RunUntil(() =>
         {
