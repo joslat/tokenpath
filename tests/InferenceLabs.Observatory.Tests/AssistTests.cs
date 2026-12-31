@@ -41,9 +41,10 @@ public class AssistTests
         a.Reset();   // a prefill under way, before the counter credits it
         Assert.StartsWith("Prefill: the engine is computing a prompt", a.Describe(V(("running", 4), ("prefill_now", 1), ("tokps", 300)), 1, 27));
         a.Reset();
+        // A server's counters give no rate of prompt tokens computed: the line quotes none.
         string prefill = a.Describe(V(("running", 4), ("prefill_tokps", 12000), ("hit", 75), ("tokps", 300)), 1, 30);
-        Assert.StartsWith("Prefill", prefill);
-        Assert.Contains("3,000 new prompt tokens/s", prefill);   // the cached three quarters aren't computed
+        Assert.StartsWith("Prefill: the engine is computing a prompt", prefill);
+        Assert.DoesNotContain("tokens/s", prefill);
         a.Reset();
         string decode = a.Describe(V(("running", 4), ("tokps", 900), ("itl_ms", 4.4), ("floor_ms", 2.68), ("bandwidth_gbs", 448), ("fixed_ms", 1.05)), 1, 40);
         Assert.Contains("4 sequences share each step", decode);
@@ -69,6 +70,7 @@ public class AssistTests
         (string, double)[] two = [("replicas", 2), ("tokps", 900), ("itl_ms", 4.4), ("floor_ms", 2.68), ("bandwidth_gbs", 448), ("fixed_ms", 1.05)];
         string decode = a.Describe(V([.. two, ("running", 7), ("replica_one_running", 4), ("replica_two_running", 3)]), 1, 0);
         Assert.StartsWith("Decode on two replicas, 4 and 3 sequences: each replica's step reads", decode);
+        Assert.EndsWith("so a sequence gets a token about every 4.4 ms.", decode);
         Assert.DoesNotContain("share each step", decode);
         a.Reset();
         string idle = a.Describe(V([.. two, ("running", 3), ("replica_one_running", 0), ("replica_two_running", 3)]), 1, 0);
@@ -107,9 +109,9 @@ public class AssistTests
     public void The_line_holds_its_numbers_for_a_moment_unless_the_situation_changes()
     {
         var a = new AssistNarrator();
-        string first = a.Describe(V(("running", 4), ("itl_ms", 4.4), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1, 0);
-        Assert.Equal(first, a.Describe(V(("running", 5), ("itl_ms", 4.9), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1.1, 1));
-        string second = a.Describe(V(("running", 5), ("itl_ms", 4.9), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1.2, AssistNarrator.HoldSeconds + 0.1);
+        string first = a.Describe(V(("running", 4), ("tokps", 900), ("itl_ms", 4.4), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1, 0);
+        Assert.Equal(first, a.Describe(V(("running", 5), ("tokps", 900), ("itl_ms", 4.9), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1.1, 1));
+        string second = a.Describe(V(("running", 5), ("tokps", 900), ("itl_ms", 4.9), ("floor_ms", 2.68), ("bandwidth_gbs", 448)), 1.2, AssistNarrator.HoldSeconds + 0.1);
         Assert.NotEqual(first, second);
         // Another situation waits until the line has been up long enough to read, so nothing flickers past.
         Assert.Equal(second, a.Describe(V(("running", 5), ("prefill_now", 1)), 1.3, AssistNarrator.HoldSeconds + 0.3));
@@ -127,25 +129,97 @@ public class AssistTests
         (string, double)[] model = [("floor_ms", 2.68), ("bandwidth_gbs", 448), ("fixed_ms", 1.05)];
         // Simulated: the engine's last step (decode only, or the line would be Prefill's), not a window that held prefill.
         string sim = a.Describe(V([.. model, ("running", 16), ("itl_ms", 92.1), ("step_ms", 13.1), ("prefill_now", 0), ("prefill_tokps", 9000), ("tokps", 900)]), 1, 0);
-        Assert.Contains("every one of them gets a token every 13.1 ms", sim);
+        Assert.Contains("every one of them gets a token per step, and the last step took 13.1 ms", sim);
         Assert.DoesNotContain("92.1", sim);
         a.Reset();
         // A real server: the last reading's mean. If its steps also computed prompts, it says so rather than blame KV reads.
         string mixed = a.Describe(V([.. model, ("running", 16), ("itl_ms", 92.1), ("prefill_tokps", 900), ("tokps", 1000)]), 1, 0);
-        Assert.Contains("also computed about 900 prompt tokens/s of new requests", mixed);
-        Assert.Contains("a token came every 92.1 ms, more than decode alone takes", mixed);
+        Assert.Contains("A prompt's prefill also ended during the last reading", mixed);
+        Assert.Contains("a token came every 92.1 ms over that reading", mixed);
+        Assert.DoesNotContain("tokens/s", mixed);
         Assert.DoesNotContain("gets a token every", mixed);
         a.Reset();
         Assert.Contains("gets a token every 4.4 ms", a.Describe(V([.. model, ("running", 16), ("itl_ms", 4.4), ("prefill_tokps", 0), ("tokps", 3600)]), 1, 0));
         a.Reset();
         // No pace read yet: no "0.0 ms".
-        string none = a.Describe(V([.. model, ("running", 4)]), 1, 0);
+        string none = a.Describe(V([.. model, ("running", 4), ("tokps", 900)]), 1, 0);
         Assert.DoesNotContain("0.0 ms", none);
         Assert.EndsWith("KV cache.", none);
         a.Reset();
         string slow = a.Describe(V([.. model, ("running", 16), ("step_ms", 26.9), ("prefill_now", 0)]), 1, 0);
         Assert.Equal(slow, a.Describe(V([.. model, ("running", 16), ("step_ms", 13.1), ("prefill_now", 0)]), 1.05, 0.5));     // up too briefly
-        Assert.Contains("every 13.1 ms", a.Describe(V([.. model, ("running", 16), ("step_ms", 13.1), ("prefill_now", 0)]), 1.1, AssistNarrator.MinSeconds + 0.1));
+        Assert.Contains("the last step took 13.1 ms", a.Describe(V([.. model, ("running", 16), ("step_ms", 13.1), ("prefill_now", 0)]), 1.1, AssistNarrator.MinSeconds + 0.1));
+    }
+
+    [Fact]
+    public void A_prompt_still_in_prefill_is_prefill_not_decode_and_no_rate_is_made_up()
+    {
+        var a = new AssistNarrator();
+        // A server: 12,000 prompt tokens admitted (queried in the prefix cache), not yet credited by the prompt counter.
+        string alone = a.Describe(V(("running", 1), ("tokps", 4), ("itl_ms", 7.6), ("prefill_pending", 12000)), 1, 0);
+        Assert.StartsWith("Prefill: 12,000 prompt tokens the server admitted haven't finished prefill.", alone);
+        Assert.Contains("Requests already decoding share those steps", alone);
+        a.Reset();
+        Assert.StartsWith("Prefill: 12,000 prompt tokens", a.Describe(V(("running", 5), ("tokps", 24), ("prefill_pending", 12000), ("prefill_tokps", 16000), ("hit", 99)), 1, 0));
+        a.Reset();
+        // Nothing decoded over the reading, though requests run: their steps are prefill.
+        string still = a.Describe(V(("running", 1), ("tokps", 0)), 1, 0);
+        Assert.StartsWith("Prefill: the engine is computing a prompt", still);
+        Assert.DoesNotContain("share those steps", still);
+        a.Reset();
+        // A first reading, with nothing to compare: neither is claimed.
+        Assert.StartsWith("1 request running on the server. Its next reading will show whether they are prefilling or decoding.", a.Describe(V(("running", 1), ("itl_ms", 7.6)), 1, 0));
+        a.Reset();
+        // The simulator knows its last step's prompt tokens.
+        Assert.StartsWith("Prefill: the last step computed 512 prompt tokens", a.Describe(V(("running", 2), ("prefill_now", 1), ("prefill_step_tokens", 512), ("now_running", 2), ("now_waiting", 0)), 1, 0));
+    }
+
+    [Fact]
+    public void The_hub_counts_prompt_tokens_admitted_whose_prefill_hasn_t_ended()
+    {
+        // Story 2's readings: a 12,000-token prompt admitted, four agents decoding beside it, then its prefill ends.
+        var hub = new ObservatoryHub();
+        void Read(double at, double running, double waiting, double prompt, double queries) =>
+            hub.OnMetrics(new MetricsSnapshot { At = at, Running = running, Waiting = waiting, PromptTokens = prompt, PrefixQueries = queries, PrefixHits = 0 });
+        Read(0.00, 1, 0, 145922, 145922);
+        Assert.Null(hub.PrefillPendingTokens);                       // one reading: nothing to compare
+        Read(0.35, 1, 0, 145922, 157922);
+        Assert.Equal(12000, hub.PrefillPendingTokens);
+        Read(0.85, 5, 0, 154170, 166170);
+        Assert.Equal(12000, hub.PrefillPendingTokens);               // the agents' prompts came and went beside it
+        Read(1.35, 2, 0, 166170, 166170);
+        Assert.Equal(0, hub.PrefillPendingTokens);
+        // Requests waiting are queried again at each try: the count can't be told then.
+        Read(1.85, 6, 3, 166170, 180000);
+        Assert.Null(hub.PrefillPendingTokens);
+        Read(2.35, 0, 0, 176000, 190000);
+        Assert.Null(hub.PrefillPendingTokens);
+        Read(2.85, 0, 0, 176000, 190000);
+        Assert.Equal(0, hub.PrefillPendingTokens);                   // idle: nothing can be in prefill
+    }
+
+    [Fact]
+    public void Moments_that_pass_give_way_at_once_and_a_fast_clock_moves_on_sooner()
+    {
+        var a = new AssistNarrator();
+        Assert.StartsWith("2 requests sent by the agents, on their way into the engine's queue", a.Describe(V(("running", 0), ("waiting", 0), ("now_running", 0), ("now_waiting", 0), ("inflight", 2)), 1, 0));
+        Assert.StartsWith("Prefill", a.Describe(V(("running", 0), ("now_running", 2), ("now_waiting", 0), ("prefill_now", 1)), 1.01, 0.05));
+        a.Reset();
+        (string, double)[] decode = [("running", 4), ("tokps", 900), ("itl_ms", 4.4)];
+        string held = a.Describe(V(decode), hubNow: 0, wall: 0);
+        Assert.Equal(held, a.Describe(V(("running", 4), ("prefill_now", 1)), hubNow: 0.5, wall: 0.5));      // 1×: held
+        Assert.StartsWith("Prefill", a.Describe(V(("running", 4), ("prefill_now", 1)), hubNow: 1.2, wall: 0.6));   // 2×: a second passed for it
+    }
+
+    [Fact]
+    public void A_new_preemption_refreshes_the_held_line_and_the_run_s_end_replaces_it()
+    {
+        var a = new AssistNarrator();
+        a.Describe(V(("preemptions", 0), ("running", 4), ("waiting", 2), ("kv", 100)), 10, 0);
+        Assert.Contains("2 requests waiting", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 2), ("kv", 100)), 10.1, 0.1));
+        Assert.Contains("2 requests waiting", a.Describe(V(("preemptions", 1), ("running", 4), ("waiting", 5), ("kv", 100)), 10.2, 0.5));   // held
+        Assert.Contains("5 requests waiting", a.Describe(V(("preemptions", 2), ("running", 4), ("waiting", 5), ("kv", 100)), 10.3, 1.2));  // a new one
+        Assert.StartsWith("The run is over", a.Describe(V(("preemptions", 2), ("running", 0), ("waiting", 0), ("agents", 4), ("lanes_done", 4)), 11.4, 2.3));
     }
 
     [Fact]
@@ -162,7 +236,7 @@ public class AssistTests
         var a = new AssistNarrator();
         Assert.StartsWith("16 requests sent by the agents, not yet in the server's last reading", a.Describe(V(("running", 0), ("waiting", 0), ("inflight", 16)), 1, 0));
         a.Reset();
-        Assert.StartsWith("16 requests in flight, but the server's metrics couldn't be read", a.Describe(V(("inflight", 16)), 1, 0));
+        Assert.StartsWith("16 requests in flight, but the server's metrics aren't available right now", a.Describe(V(("inflight", 16)), 1, 0));
         a.Reset();
         string replay = a.Describe(V(("running", 0), ("waiting", 0), ("replaying", 1)), 1, 0);
         Assert.StartsWith("Idle: nothing in flight at this point of the recording", replay);
@@ -227,6 +301,47 @@ public class AssistTests
         Assert.True(seen.Count >= 2, "lines seen: " + string.Join(" | ", seen));
         c.Assist = false;
         Assert.Null(c.AssistText);
+    }
+
+    [Fact]
+    public async Task A_replay_starts_Assist_over_rather_than_keep_the_last_mode_s_line()
+    {
+        using var c = new ObservatoryController(new ObservatoryOptions
+        {
+            UseNvidiaSmi = false, Mode = ObservatoryMode.Simulated, ContentFolder = NarrationTests.ContentFolder(),
+            MetricsInterval = TimeSpan.FromMilliseconds(100),
+            Agent = new DemoAgentOptions { ToolDelay = TimeSpan.FromMilliseconds(60) },
+        });
+        var ct = TestContext.Current.CancellationToken;
+        await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
+        c.Assist = true;
+        var run = c.RunAgentsAsync(8);
+        // A line that holds: the simulator's run in full swing.
+        string? sim = null;
+        for (int i = 0; i < 300 && sim is null; i++)
+        {
+            if (c.AssistText is { } t && (t.StartsWith("Decode", StringComparison.Ordinal) || t.StartsWith("Prefill", StringComparison.Ordinal))) sim = t;
+            else await Task.Delay(10, ct);
+        }
+        Assert.NotNull(sim);
+        var sample = c.ListSessions().First(s => Path.GetFileName(s.Path) == "sample-session.jsonl").Path;
+        await c.StartReplayAsync(sample, speed: 1, ct);
+        await Task.Delay(400, ct);       // well under the second a line holds
+        Assert.NotEqual(sim, c.AssistText);
+        try { await run; } catch (Exception) { }
+    }
+
+    [Fact]
+    public void In_Simulated_each_replica_s_running_count_is_this_moment_s()
+    {
+        var hub = new ObservatoryHub { SimReplicaRunning = [1, 3] };
+        hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 5, Waiting = 0 });
+        var narrator = new Narrator(NarrationTests.Rules("""
+            { "id": "x", "when": "replicas >= 2", "target": "TourKvMeter", "title": "t", "text": "x" }
+            """));
+        narrator.Evaluate(hub);
+        Assert.Equal(1, narrator.Values["replica_one_running"]);
+        Assert.Equal(3, narrator.Values["replica_two_running"]);
     }
 
     [Fact]

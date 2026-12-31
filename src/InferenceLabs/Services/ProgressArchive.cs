@@ -178,11 +178,29 @@ public static class ProgressArchive
     public static int Export(string runs, string zipPath, IEnumerable<string>? secrets = null)
     {
         var items = Collect(runs);
+        if (Untravelled(items) is { } name) throw new ArchiveException(NameMessage(name));
         var keys = (secrets ?? EnvironmentKeys()).ToList();
         if (FindKey(items, keys) is { } hit) throw new ArchiveException(KeyMessage(hit));
         WriteTo(items, zipPath, keys);
         return items.Count;
     }
+
+    /// <summary>The first file whose name an import refuses (a Windows short name, a device name, a trailing dot),
+    /// so the export names it here rather than the other machine refusing the whole file.</summary>
+    public static string? Untravelled(IEnumerable<Item> items)
+    {
+        foreach (var i in items)
+        {
+            try { SafeName(i.Name); }
+            catch (ArchiveException) { return i.Name; }
+            var parts = i.Name.Split('/');
+            if (parts.Length == 2 && parts[1] != "notebook.json" && parts[1].Equals("notebook.json", StringComparison.OrdinalIgnoreCase)) return i.Name;
+        }
+        return null;
+    }
+
+    public static string NameMessage(string name) =>
+        $"Not exported: runs/{name} has a name another machine's import refuses (one Windows uses for short names or devices, or another spelling of notebook.json). Rename or delete it, then export again.";
 
     public static string KeyMessage((string File, string What) hit) =>
         $"Not exported: {hit.File} holds what looks like {hit.What}. Keys never go into a progress file: remove it from that file (or delete the file), then export again.";
@@ -581,6 +599,29 @@ public static class ProgressArchive
             // Windows finds a file whatever the case of its name: one spelled otherwise here is another file to the
             // preview, which would replace this one unseen.
             if (OperatingSystem.IsWindows())
+            {
+                // The folders too: observe/Sessions/ would be observe/sessions/ here.
+                var checkedDirs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                foreach (var n in names)
+                {
+                    var parts = n.Split('/');
+                    string dir = runs;
+                    for (int i = 0; i < parts.Length - 1; i++)
+                    {
+                        var sub = Path.Combine(dir, parts[i]);
+                        if (!Directory.Exists(sub)) break;
+                        if (checkedDirs.Add(sub))
+                        {
+                            var real = new DirectoryInfo(dir).EnumerateDirectories()
+                                .FirstOrDefault(d => string.Equals(d.Name, parts[i], StringComparison.OrdinalIgnoreCase))?.Name;
+                            if (real != null && real != parts[i])
+                                throw new ArchiveException($"This progress file holds \"{Shorten(n)}\", whose folder {parts[i]} is another spelling of {real} here, so nothing was imported.");
+                        }
+                        dir = sub;
+                    }
+                }
+            }
+            if (OperatingSystem.IsWindows())
                 foreach (var n in replace)
                 {
                     var here = Here(n);
@@ -622,8 +663,8 @@ public static class ProgressArchive
                 : ("before-undo", "restore");
             // Room for the backup too: on a full disk it would fail half-written, and a recovery is tried only once.
             CheckRoom(runs, replace.Concat(remove).Sum(n => new FileInfo(Here(n)).Length), "the backup of what it replaces needs up to");
-            backup = BackupPath(runs, kind, now);
-            backup = WriteBackup(backup, runs, replace.Concat(remove).ToList(), add, folders, now, tag, recovery ? preview.Undo?.Before : null);
+            // Only what was written is this import's backup: a name planned and taken by another window isn't.
+            backup = WriteBackup(BackupPath(runs, kind, now), runs, replace.Concat(remove).ToList(), add, folders, now, tag, recovery ? preview.Undo?.Before : null);
             // From here files move: the mark names the backup, so an import cut off (the app closed, the machine
             // stopped) is undone the next time Tokenpath starts.
             if (!recovery) WriteMark(Path.Combine(stage, StageMark), Rel(runs, backup));
@@ -759,8 +800,11 @@ public static class ProgressArchive
                     }
                     said.Add("An import or restore was cut off before it finished (Tokenpath closed, or the machine stopped). What was there before it is back." +
                              (done.Backup != null ? $" What it had brought so far is in runs/{Rel(runs, done.Backup)}." : ""));
-                    // Emptied while still held, so a start that finds it after sees nothing to do.
+                    // Emptied while still held, so a start that finds it after sees nothing to do. A mark that won't go
+                    // (read-only, or held open) is retired, so it is never applied again over work done since.
                     try { File.Delete(mark); } catch { }
+                    if (File.Exists(mark)) try { File.SetAttributes(mark, FileAttributes.Normal); File.Delete(mark); } catch { }
+                    if (File.Exists(mark)) try { File.Move(mark, Path.Combine(stage, StoppedMark)); } catch { }
                     foreach (var sub in new[] { "new", "old" }) try { Directory.Delete(Path.Combine(stage, sub), recursive: true); } catch { }
                     held.Dispose();
                     try { Directory.Delete(stage, recursive: true); } catch { }
@@ -771,11 +815,16 @@ public static class ProgressArchive
                     try { File.Move(mark, Path.Combine(stage, StoppedMark)); } catch { }
                     held.Dispose();   // a folder holding an open file can't move
                     var kept = KeepStage(runs, stage, now);
-                    var newest = path != null && File.Exists(path) ? null : NewestBackup(runs);
-                    said.Add($"An import or restore was cut off before it finished, and putting back what was there didn't work ({ex.Message.TrimEnd('.')}). " +
-                             (path != null && File.Exists(path) ? $"runs/{backup} holds it: Import progress… with that file puts it back. "
-                              : newest != null ? $"The newest backup, runs/{Rel(runs, newest)}, was most likely made just before it: Import progress… with that file puts it back. " : "") +
-                             $"What the import had moved aside is in runs/{Rel(runs, kept)}/old.");
+                    bool readable = path != null && Readable(path);
+                    var newest = readable ? null : NewestBackup(runs, except: path);
+                    var why = ex.Message.TrimEnd('.');
+                    if (why.StartsWith("Nothing was imported: ", StringComparison.Ordinal)) why = why["Nothing was imported: ".Length..];
+                    said.Add($"An import or restore was cut off before it finished, and putting back what was there didn't work ({why}). " +
+                             (readable ? $"runs/{backup} holds it: Import progress… with that file puts it back. "
+                              : path != null && File.Exists(path) ? $"Its backup, runs/{backup}, can't be read. "
+                              : "") +
+                             (newest != null ? $"The newest backup, runs/{Rel(runs, newest)}, was most likely made just before it: Import progress… with that file puts it back. " : "") +
+                             (HasFiles(Path.Combine(kept, "old")) ? $"What the import had moved aside is in runs/{Rel(runs, kept)}/old." : ""));
                 }
             }
             else
@@ -791,10 +840,20 @@ public static class ProgressArchive
         return said.Count == 0 ? null : (string.Join(" ", said), failed);
     }
 
-    static string? NewestBackup(string runs)
+    static string? NewestBackup(string runs, string? except = null)
     {
         var dir = Path.Combine(runs, BackupFolder);
-        return Directory.Exists(dir) ? Directory.GetFiles(dir, "before-*.zip").OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault() : null;
+        return Directory.Exists(dir)
+            ? Directory.GetFiles(dir, "before-*.zip").Where(f => except == null || !string.Equals(Path.GetFullPath(f), Path.GetFullPath(except), StringComparison.OrdinalIgnoreCase))
+                .Where(Readable).OrderByDescending(File.GetLastWriteTimeUtc).FirstOrDefault()
+            : null;
+    }
+
+    /// <summary>A backup that opens and reads: only such a file is offered as the way back.</summary>
+    static bool Readable(string path)
+    {
+        try { using var zip = Open(path); InspectChecked(zip); return true; }
+        catch (Exception ex) when (ex is ArchiveException or IOException or UnauthorizedAccessException or InvalidDataException) { return false; }
     }
 
     static bool HasFiles(string dir) => Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Any();

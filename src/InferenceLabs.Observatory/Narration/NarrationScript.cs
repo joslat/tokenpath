@@ -62,6 +62,8 @@ public static class NarrationNames
         ["now_waiting"] = "the simulator only: requests waiting at this moment (waiting is the last reading)",
         ["now_kv"] = "the simulator only: KV cache use at this moment, % (the fuller replica's)",
         ["replaying"] = "1 while a recording replays, else 0",
+        ["prefill_step_tokens"] = "the simulator only: prompt tokens its last step computed (both replicas)",
+        ["prefill_pending"] = "prompt tokens the server admitted whose prefill hasn't ended, from its counters; none while requests wait",
         ["fixed_ms"] = "the fixed cost per step in ms (kernel launches, sampling, scheduling): the simulator's, or Lab 2's 1.05 ms",
         ["floor_share"] = "the share of a one-user step spent reading the weights, 0-100: above 50 bandwidth sets the pace, below it the fixed cost",
         ["batch_s"] = "seconds since this run started (its length once it ended)",

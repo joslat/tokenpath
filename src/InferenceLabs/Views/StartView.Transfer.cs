@@ -106,6 +106,11 @@ public sealed partial class StartView
         Busy(true);
         try
         {
+            if (ProgressArchive.Untravelled(items) is { } name)
+            {
+                Note(ProgressArchive.NameMessage(name), true);
+                return;
+            }
             if (await Task.Run(() => ProgressArchive.FindKey(items)) is { } hit)
             {
                 Note(ProgressArchive.KeyMessage(hit), true);

@@ -55,6 +55,8 @@
     "now_waiting": "the simulator only: requests waiting at this moment (waiting is the last reading)",
     "now_kv": "the simulator only: KV cache use at this moment, % (the fuller replica's)",
     "replaying": "1 while a recording replays, else 0",
+    "prefill_step_tokens": "the simulator only: prompt tokens its last step computed (both replicas)",
+    "prefill_pending": "prompt tokens the server admitted whose prefill hasn't ended, from its counters; none while requests wait",
     "batch_s": "seconds since this run started (its length once it ended)",
     "queue_pct": "share of the agents' time spent before a first token (queue + prefill), 0-100",
     "decode_pct": "share of the agents' time spent decoding, 0-100",

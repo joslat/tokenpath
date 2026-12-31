@@ -9,10 +9,12 @@ namespace InferenceLabs.Observatory.Narration;
 /// </summary>
 public sealed class AssistNarrator
 {
-    /// <summary>Wall seconds a line stays before it is refreshed with new numbers, and a preemption's line stays up.</summary>
+    /// <summary>Seconds a line stays before it is refreshed with new numbers, and a preemption's line stays up: wall
+    /// seconds, or the clock's when it runs faster (a fast replay moves on sooner).</summary>
     public const double HoldSeconds = 2.5;
-    /// <summary>Wall seconds any line stays before another replaces it (a preemption's excepted), or before its numbers
-    /// are refreshed when they moved a lot: no line flickers past unread.</summary>
+    /// <summary>Seconds any line stays before another replaces it, or before its numbers are refreshed when they moved a
+    /// lot, counted as <see cref="HoldSeconds"/> are: no line flickers past unread. A preemption, and a line about a
+    /// moment that passes (nothing happening, requests on their way), give way at once.</summary>
     public const double MinSeconds = 1.0;
     /// <summary>Hub seconds a preemption counts as "now" (it is an instant); its line then holds for <see cref="HoldSeconds"/>.</summary>
     public const double PreemptionSeconds = 0.75;
@@ -20,14 +22,14 @@ public sealed class AssistNarrator
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     string? _kind, _text;
-    double _shownAt = double.NegativeInfinity, _main = double.NaN, _shownPreemptedAt = double.NegativeInfinity;
+    double _shownAt = double.NegativeInfinity, _shownHub = double.NegativeInfinity, _main = double.NaN, _shownPreemptedAt = double.NegativeInfinity;
     double _preemptions = double.NaN, _preemptedAt = double.NegativeInfinity;
 
     /// <summary>Forget the last line and the preemption count (a new run, a replay, another mode).</summary>
     public void Reset()
     {
         _kind = _text = null;
-        _shownAt = _shownPreemptedAt = _preemptedAt = double.NegativeInfinity;
+        _shownAt = _shownHub = _shownPreemptedAt = _preemptedAt = double.NegativeInfinity;
         _main = _preemptions = double.NaN;
     }
 
@@ -46,24 +48,27 @@ public sealed class AssistNarrator
             _preemptions = pre;
         }
         var (kind, text, main) = Situation(V, Raw, hubNow - _preemptedAt < PreemptionSeconds);
-        double up = wall - _shownAt;
+        bool Up(double s) => wall - _shownAt >= s || hubNow - _shownHub >= s;
         bool show = _kind == null
             // A preemption is an instant: its line shows at once, and holds with the numbers of that moment.
-            || (kind == "preempt" && (_kind != "preempt" || (_preemptedAt > _shownPreemptedAt && up >= MinSeconds)))
-            || (_kind == "preempt" ? kind != "preempt" && up >= HoldSeconds
-                // A line saying nothing is happening gives way at once: what starts is worth showing.
-                : kind != _kind ? up >= MinSeconds || _kind is "idle" or "done" or "noread"
-                : up >= HoldSeconds || (up >= MinSeconds && Moved(main, _main)));
+            || (kind == "preempt" && (_kind != "preempt" || (_preemptedAt > _shownPreemptedAt && Up(MinSeconds))))
+            || (_kind == "preempt" ? kind != "preempt" && (Up(HoldSeconds) || (kind is "idle" or "done" && Up(MinSeconds)))
+                : kind != _kind ? Up(MinSeconds) || Passing(_kind)
+                : Up(HoldSeconds) || (Up(MinSeconds) && Moved(main, _main)));
         if (show)
         {
             _kind = kind;
             _text = text;
             _main = main;
             _shownAt = wall;
+            _shownHub = hubNow;
             _shownPreemptedAt = _preemptedAt;
         }
         return _text!;
     }
+
+    /// <summary>A line about a moment that passes: what comes next shows at once.</summary>
+    static bool Passing(string kind) => kind is "idle" or "done" or "noread" or "sent" or "wait-arrived" or "running";
 
     /// <summary>The line's main number moved by more than a quarter: worth showing before the hold ends.</summary>
     static bool Moved(double now, double shown) =>
@@ -82,12 +87,18 @@ public sealed class AssistNarrator
         // Two replicas: running and waiting are both replicas' sums, the KV figure is the fuller cache, and the wait
         // reason is the longer queue's. Each replica steps on its own GPU, so the lines say so instead of "one step".
         bool two = v("replicas") >= 2;
-        // Prompt tokens counted per second include the ones found in the prefix cache: only the rest are computed.
-        // The counter credits a prompt when its prefill ends, so it lags; the simulator says what the step is doing.
-        double prefill = v("prefill_tokps") * (1 - Math.Clamp(v("hit"), 0, 100) / 100);
-        double prefillNow = values("prefill_now"), why = values("wait_reason");
+        // Which steps prefill. The simulator says. A server's prompt counter credits a prompt only when its prefill
+        // ends, and its prefix cache is queried when the prompt is admitted: tokens queried and not yet credited are a
+        // prefill under way (prefill_pending; unknown while requests wait, as a waiting one is queried at each try).
+        // Neither gives a rate of prompt tokens computed, so a server's lines quote none.
+        double prefillNow = values("prefill_now"), why = values("wait_reason"), pending = values("prefill_pending"), gen = values("tokps");
         bool known = !double.IsNaN(why);
-        bool prefilling = !double.IsNaN(prefillNow) ? prefillNow > 0 : prefill > Math.Max(200, 2 * tokps);
+        bool stepsKnown = double.IsFinite(gen);                    // two readings to compare
+        bool credited = v("prefill_tokps") > 0;                    // a prefill ended during the last reading
+        bool sim = !double.IsNaN(prefillNow);
+        bool prefilling = sim ? prefillNow > 0
+            : pending > 0 || (running > 0 && stepsKnown && gen < 0.5)
+              || (double.IsNaN(pending) && v("prefill_tokps") * (1 - Math.Clamp(v("hit"), 0, 100) / 100) > Math.Max(200, 2 * tokps));
         // A model Observe can't size has no floor (V reads it as 0): say what a step reads, without a number.
         string weights = floor > 0 ? $"all the weights ({N(floor, "0.00")} ms at {N(bandwidth, "#,0")} GB/s)" : "all the weights";
         string cost = fixedMs > 0 ? $"{weights} plus about {N(fixedMs, "0.0")} ms of fixed cost per step" : weights;
@@ -98,20 +109,26 @@ public sealed class AssistNarrator
         double stepMs = values("step_ms");
         bool stepNow = double.IsFinite(stepMs) && stepMs > 0;
         double pace = stepNow ? stepMs : itl;
-        bool mixed = !stepNow && prefill > 0 && pace > 0;
-        string Every(string each) => pace > 0 ? $", so {each} gets a token every {N(pace, "0.0")} ms." : ".";
-        string MixedNote() => $" The last reading's steps also computed about {N(prefill, "#,0")} prompt tokens/s of new requests, which lengthens them: a token came every {N(pace, "0.0")} ms, more than decode alone takes.";
-        string Decode(string lead, string each) => mixed ? lead + "." + MixedNote() : lead + Every(each);
+        bool mixed = !stepNow && pace > 0 && credited;
+        string Every(string subject, bool about = false) =>
+            pace <= 0 ? "."
+            : stepNow ? $", so {subject} gets a token per step, and the last step took {N(pace, "0.0")} ms."
+            : $", so {subject} gets a token {(about ? "about " : "")}every {N(pace, "0.0")} ms.";
+        string MixedNote() => $" A prompt's prefill also ended during the last reading, so some of its steps computed prompt chunks too, which lengthens them: a token came every {N(pace, "0.0")} ms over that reading.";
+        string Decode(string lead, string subject, bool about = false) => mixed ? lead + "." + MixedNote() : lead + Every(subject, about);
+        // A server's first reading has nothing to compare with: running requests may be prefilling or decoding.
+        bool unsure = running > 0 && !sim && !stepsKnown && !(pending > 0);
+        (string, string, double) Unsure() => ("running", $"{Req(running)} running on the server. Its next reading will show whether they are prefilling or decoding.", running);
 
         if (!reading)
         {
             if (inflight > 0)
-                return ("noread", $"{Req(inflight)} in flight, but the server's metrics couldn't be read just now, so what it is doing isn't shown.", inflight);
+                return ("noread", $"{Req(inflight)} in flight, but the server's metrics aren't available right now, so what it is doing isn't shown.", inflight);
             if (tool > 0)
                 return ("tool", $"{(tool == 1 ? "1 agent is" : N(tool) + " agents are")} running a tool: they have nothing in flight, so the GPU waits for their next request.", tool);
             if (agents > 0 && done >= agents)
                 return ("done", "The run is over. Where the agents' time went, bottom left, splits it into queue and prefill, decode, and the tool.", double.NaN);
-            return ("noread", "No reading from the server just now: its metrics couldn't be read.", double.NaN);
+            return ("noread", "No reading from the server: its metrics aren't available right now.", double.NaN);
         }
         if (two)
         {
@@ -130,6 +147,7 @@ public sealed class AssistNarrator
             if (waiting > 0)
                 return ("wait-either", $"{Req(waiting)} waiting on the two replicas, the fuller replica's KV cache {N(kv)}% full at the last reading: either a replica's step budget is taken by prompts being prefilled, or its cache lacks free blocks for the next request. "
                     + (values("simulated") == 1 ? "This recording didn't keep which." : "The server's metrics don't say which."), waiting);
+            if (unsure && !prefilling && waiting == 0) return Unsure();
             if (running >= 2 && !prefilling)
             {
                 double r1 = values("replica_one_running"), r2 = values("replica_two_running");
@@ -138,7 +156,7 @@ public sealed class AssistNarrator
                 if (both && (r1 == 0 || r2 == 0))
                     return ("decode", Decode($"Decode: all {N(running)} sequences on replica {(r1 > 0 ? 1 : 2)}, the other idle. Its step reads {cost}, plus each sequence's KV cache", "every one of them"), pace);
                 string split = both ? $", {N(r1)} and {N(r2)} sequences" : $", {N(running)} sequences in all";
-                return ("decode", Decode($"Decode on two replicas{split}: each replica's step reads {cost} on its own GPU, plus each of its sequences' KV cache", "a sequence about"), pace);
+                return ("decode", Decode($"Decode on two replicas{split}: each replica's step reads {cost} on its own GPU, plus each of its sequences' KV cache", "a sequence", about: true), pace);
             }
         }
         if (preemptedJustNow)
@@ -162,18 +180,29 @@ public sealed class AssistNarrator
             return ("wait-either", $"{Req(waiting)} waiting, the KV cache {N(kv)}% full at the last reading: either each step's token budget is taken by prompts being prefilled, or the cache lacks free blocks for the next request. "
                 + (values("simulated") == 1 ? "This recording didn't keep which." : "The server's metrics don't say which."), waiting);
         if (running > 0 && prefilling)
-            return ("prefill", prefill > 0
-                ? $"Prefill: the engine computes about {N(prefill, "#,0")} new prompt tokens/s (cached ones are skipped), a chunk per step. A request gets its first token once its whole prompt is in."
-                : "Prefill: the engine is computing a prompt, a chunk per step. A request gets its first token once its whole prompt is in.", prefill);
+        {
+            double stepTokens = values("prefill_step_tokens");
+            if (sim && double.IsFinite(stepTokens) && stepTokens > 0)
+                return ("prefill", $"Prefill: the last step computed {N(stepTokens, "#,0")} prompt tokens, a chunk of each prompt being prefilled (tokens found in the prefix cache are skipped). A request gets its first token once its whole prompt is in.", stepTokens);
+            // Others decoding in the same steps: tokens came during the reading.
+            string shared = !sim && stepsKnown && gen >= 0.5 ? " Requests already decoding share those steps, so their tokens come slower." : "";
+            return ("prefill", pending > 0
+                ? $"Prefill: {N(pending, "#,0")} prompt tokens the server admitted haven't finished prefill. It computes them a chunk per step, skipping any found in the prefix cache, and a request gets its first token once its whole prompt is in.{shared}"
+                : $"Prefill: the engine is computing a prompt, a chunk per step. A request gets its first token once its whole prompt is in.{shared}", pending);
+        }
+        if (unsure) return Unsure();
         if (running >= 2)
             return ("decode", Decode($"Decode: {N(running)} sequences share each step. A step reads {cost}, plus each sequence's KV cache", "every one of them"), pace);
         if (running == 1)
             return ("alone", mixed
                 ? $"One sequence decoding: each step reads {cost} for a single token.{MixedNote()} More users would share that cost."
                 : $"One sequence decoding: each step reads {cost} for a single token{(pace > 0 ? $": {N(pace, "0.0")} ms per token" : "")}. More users would share that cost.", pace);
-        // Sent but not yet in the server's counts: its metrics are read a poll behind what the agents send.
+        // Sent but not yet counted: a server's metrics are read a poll behind what the agents send; the simulator's
+        // counts are this moment's, so there the requests are still on their way into the engine.
         if (inflight > 0)
-            return ("sent", $"{Req(inflight)} sent by the agents, not yet in the server's last reading.", inflight);
+            return ("sent", double.IsFinite(values("now_running"))
+                ? $"{Req(inflight)} sent by the agents, on their way into the engine's queue."
+                : $"{Req(inflight)} sent by the agents, not yet in the server's last reading.", inflight);
         if (tool > 0)
             return ("tool", $"{(tool == 1 ? "1 agent is" : N(tool) + " agents are")} running a tool: they have nothing in flight, so the GPU waits for their next request.", tool);
         if (agents > 0 && done >= agents)

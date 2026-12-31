@@ -128,13 +128,17 @@ public sealed class Narrator
         _values["now_waiting"] = hub.SimWaiting ?? double.NaN;
         _values["now_kv"] = hub.SimKv is double kvNow ? kvNow * 100 : double.NaN;
         _values["replaying"] = hub.Replay is not null ? 1 : 0;
+        _values["prefill_step_tokens"] = hub.SimPrefillTokens ?? double.NaN;
+        _values["prefill_pending"] = hub.PrefillPendingTokens ?? double.NaN;
         // Two replicas behind a router: each replica's own hit rate so far, from its engine's series.
         var engines = m?.Engines;
         _values["replicas"] = hub.Server.Replicas;
         _values["replica_one_hit"] = engines is { Count: >= 1 } && engines[0].PrefixHitRate is double h1 ? h1 * 100 : double.NaN;
         _values["replica_two_hit"] = engines is { Count: >= 2 } && engines[1].PrefixHitRate is double h2 ? h2 * 100 : double.NaN;
-        _values["replica_one_running"] = engines is { Count: >= 1 } && engines[0].Running is double r1 ? r1 : double.NaN;
-        _values["replica_two_running"] = engines is { Count: >= 2 } && engines[1].Running is double r2 ? r2 : double.NaN;
+        // In Simulated this moment's, like now_running, so a line never splits one moment's total by another's.
+        var each = hub.SimReplicaRunning;
+        _values["replica_one_running"] = each is { Length: >= 1 } ? each[0] : engines is { Count: >= 1 } && engines[0].Running is double r1 ? r1 : double.NaN;
+        _values["replica_two_running"] = each is { Length: >= 2 } ? each[1] : engines is { Count: >= 2 } && engines[1].Running is double r2 ? r2 : double.NaN;
         // AIPerf beside the server: both over the same seconds, from when Observe found the run.
         var ap = hub.Aiperf;
         var cmp = hub.CompareAiperf();

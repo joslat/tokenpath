@@ -927,6 +927,75 @@ public class ProgressArchiveTests
     }
 
     [Fact]
+    public void An_export_names_a_file_the_other_machine_would_refuse()
+    {
+        using var a = new TempRuns();
+        var zip = TempFile("names.zip");
+        try
+        {
+            Lab(a.Dir, "lab1", "here");
+            Put(a.Dir, "lab1/notes~1.txt", "mine");
+            var e = Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Export(a.Dir, zip, secrets: []));
+            Assert.Contains("runs/lab1/notes~1.txt", e.Message);
+            Assert.False(File.Exists(zip));
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_folder_spelled_otherwise_than_the_one_here_is_refused_on_Windows()
+    {
+        if (!OperatingSystem.IsWindows()) Assert.Skip("Linux folder names are case-sensitive: two spellings are two folders");
+        var zip = ExportOf(d => Put(d, "observe/Sessions/s1.jsonl", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            Put(b.Dir, "observe/sessions/s1.jsonl", "mine");
+            var e = Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Import(zip, b.Dir));
+            Assert.Contains("whose folder Sessions is another spelling of sessions here", e.Message);
+            Assert.Equal("mine", File.ReadAllText(Path.Combine(b.Dir, "observe", "sessions", "s1.jsonl")));
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_recovered_stage_whose_mark_won_t_go_is_never_applied_again()
+    {
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            CutOff(b.Dir, zip, ".import-cut00007");
+            var mark = Path.Combine(b.Dir, ".import-cut00007", "import.json");
+            File.SetAttributes(mark, FileAttributes.ReadOnly);
+            Assert.False(ProgressArchive.Recover(b.Dir)!.Value.Failed);
+            Lab(b.Dir, "lab1", "my work since");
+            Assert.Null(ProgressArchive.Recover(b.Dir));
+            Assert.Equal("my work since", Notebook.Load("lab1").Predictions["ttft"]);
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_failed_recovery_offers_only_a_backup_that_can_be_read_and_a_folder_that_holds_files()
+    {
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            var (_, backup) = CutOff(b.Dir, zip, ".import-cut00008");
+            File.WriteAllText(backup, "not a zip");                      // the backup itself is damaged
+            Directory.Delete(Path.Combine(b.Dir, ".import-cut00008", "old"), recursive: true);   // nothing set aside
+            var said = ProgressArchive.Recover(b.Dir)!.Value;
+            Assert.True(said.Failed);
+            Assert.Contains($"Its backup, runs/backups/{Path.GetFileName(backup)}, can't be read.", said.Text);
+            Assert.DoesNotContain("puts it back", said.Text);
+            Assert.DoesNotContain("/old", said.Text);
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
     public void A_message_never_shows_a_key_whole()
     {
         var nv = "nvapi-" + new string('n', 40);

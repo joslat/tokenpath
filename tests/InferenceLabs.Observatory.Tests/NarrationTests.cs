@@ -178,7 +178,7 @@ public class NarrationTests
         Assert.Throws<NarrationException>(() => NarrationTemplate.Parse("{kv:0;bad}"));
     }
 
-    static NarrationScript Rules(string cues) => NarrationScript.Parse("{ \"cues\": [ " + cues + " ] }");
+    internal static NarrationScript Rules(string cues) => NarrationScript.Parse("{ \"cues\": [ " + cues + " ] }");
 
     /// <summary>A hub in a run of <paramref name="agents"/> with a metrics snapshot that says <paramref name="waiting"/> wait.</summary>
     static void Metrics(ObservatoryHub hub, double running, double waiting, double kv = 0.1) =>

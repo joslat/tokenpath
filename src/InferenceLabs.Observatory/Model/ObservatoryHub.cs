@@ -227,6 +227,17 @@ public sealed class ObservatoryHub
     public double? SimRunning { get; set; }
     public double? SimWaiting { get; set; }
     public double? SimKv { get; set; }
+    /// <summary>The simulator: prompt tokens its last steps computed (both replicas), and each replica's running count.</summary>
+    public double? SimPrefillTokens { get; set; }
+    public double[]? SimReplicaRunning { get; set; }
+
+    /// <summary>
+    /// Prompt tokens the server admitted whose prefill hasn't ended, from its counters: the prefix cache is queried when
+    /// a prompt is admitted, and the prompt counter credited when its prefill ends. Null when the counters are missing,
+    /// or while requests wait (a waiting request is queried again at each try, so the count would grow by those).
+    /// </summary>
+    public double? PrefillPendingTokens => double.IsNaN(_prefillPending) ? null : _prefillPending;
+    double _prefillPending = double.NaN;
 
     public string GpuStatus
     {
@@ -611,6 +622,7 @@ public sealed class ObservatoryHub
         SeriesGeneration++;
         _startPreemptions = double.NaN;
         _lastPreemptions = double.NaN;
+        _prefillPending = double.NaN;
         lock (_aiperfLock) { _aiperf = null; _aiperfBase = null; _serverHistory.Clear(); _gapHistory.Clear(); }
         LastTtftMean = null; LastTtftAt = null; LastTtftP50 = null; LastTtftP50Bucket = null;
         LastItlMean = null; LastItlAt = null; LastHitRate = null; LastHitAt = null;
@@ -647,6 +659,13 @@ public sealed class ObservatoryHub
         var prev = _metrics;
         var window = MetricsWindow.Between(prev, snapshot);
         _metrics = snapshot;
+        if (prev is { PrefixQueries: double q0, PromptTokens: double p0, Waiting: double w0 }
+            && snapshot is { PrefixQueries: double q1, PromptTokens: double p1, Waiting: double w1, Running: double r1 }
+            && q1 >= q0 && p1 >= p0)
+            _prefillPending = w0 > 0 || w1 > 0 ? double.NaN
+                : r1 == 0 ? 0
+                : Math.Max(0, (double.IsNaN(_prefillPending) ? 0 : _prefillPending) + (q1 - q0) - (p1 - p0));
+        else _prefillPending = double.NaN;
         if (snapshot.Preemptions is double pre) _lastPreemptions = pre;
         // AIPerf was found before the server's first reading: the server's side starts now.
         lock (_aiperfLock)

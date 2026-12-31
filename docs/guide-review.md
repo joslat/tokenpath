@@ -1347,3 +1347,51 @@ Checks after the fixes:
     hold, this moment's counts, the refresh on a big move, the old full-cache claim;
   - the import: short names, `notebook.json`'s spelling, a file spelled otherwise here, the recovery's stage lock,
     a cut-off undo's label, the notebook's encoding.
+
+## Round 48: Assist over every recording, and the import's new checks
+
+Two fresh reviewers: one replayed all four bundled recordings and ran Simulated with Assist on, logging each line
+beside the engine's state; one read the import design with round 47's checks. They found **one high issue and one
+medium**, both in Assist, and both fixed. The import had none. Each fix has a test, and each of those tests fails when
+its fix is taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R48-1 | high | Stories 1 and 2: while the 12,000-token prompt prefilled, Assist said "One sequence decoding … 7.6 ms per token", beside a card saying the server was prefilling it. It then said the steps computed "about 197 prompt tokens/s" (story 2: 81), when they computed thousands. vLLM's prompt counter credits a prompt only when its prefill ends, and the window's hit rate belonged to other requests. | The hub counts the prompt tokens admitted whose prefill hasn't ended: the prefix cache is queried at admission, the prompt counter credited at the end. In the recordings this is 12,000 exactly while the long prompt prefills, and 0 after. While requests wait it is unknown, since each try queries again (story 3). Steps that decoded nothing are prefill too. A server's lines quote no prompt rate; the simulator's quote its last step's prompt tokens. A server's first reading claims neither prefill nor decode. Tests: Assist over stories 1 and 2 says Prefill all through the long prompt's prefill; the hub's count over story 2's readings. |
+| R48-2 | medium | Lines about a moment that passes ("4 requests sent…", "the next just arrived") were held a full second: past the moment, and at ¼× past whole short calls. In replays a held line outlasted the recording's state; a 2× replay held each line two recorded seconds. | Those lines give way at once. A line's hold counts in wall seconds, or the clock's when it runs faster. In Simulated, requests on their way are "on their way into the engine's queue", not "not yet in the server's last reading". Tests. |
+
+Lows fixed:
+- "so a sequence about gets a token every…" is "a sequence gets a token about every…" again.
+- In Simulated each replica's running count is this moment's, like the total, so a line never splits one moment's
+  total by another moment's counts.
+- Assist starts over when the source changes (a replay, its end, a connect), so the last mode's line, or a
+  preemption from it, never carries over. Test.
+- In Simulated the pace says what it is: "the last step took X ms", not a per-token figure that can differ from the
+  page's ITL mean.
+- A preemption's line gives way to the run's end after 1 s.
+- "couldn't be read just now" is "aren't available right now", true also for a server that never reports.
+- The replay test's check for the old full-cache claim couldn't fail, since that text no longer exists. It is gone,
+  and a unit test checks the wording that replaced it. The test now reads the line and the requests in flight
+  together, and counts samples instead of summing wall time.
+- A held preemption line refreshed by a new preemption, now tested.
+- Import:
+  - A recovered stage whose mark couldn't be deleted (read-only, or held) was applied again at the next start, over
+    work done since. The mark is now retired. Test.
+  - A folder spelled otherwise (`observe/Sessions/`) still replaced a file on Windows. Each existing folder in a
+    path is checked now. Test.
+  - A file of the learner's named like a short name exported fine, then made the other machine refuse the whole
+    file. The export now names it. Test.
+  - A failed recovery's message offered a damaged backup as the way back, and named an empty `old` folder. It now
+    offers only a backup that reads, and names `old` only when it holds files. Test.
+  - A failed backup write no longer deletes a file another window wrote under the planned name. Not tested: there
+    is no hook for that instant.
+
+Checks after the fixes:
+- Tests: InferenceLabs 296 (4 skipped without WSL), Observatory 292 (3 skipped without a server), InferenceSizer 73.
+- The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
+- Taking out each fix fails its test. Checked for:
+  - Assist: the pending-prompt signal, steps that decoded nothing, the first reading's line, the passing moments,
+    the clock's hold, the run's end after a preemption, the hub's count while requests wait, the reset on a new
+    source, the simulator's per-replica counts, a quoted prompt rate;
+  - the import: the export's name check, folder spellings, the retired mark, the readable backup, the `old`
+    folder.

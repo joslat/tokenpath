@@ -269,6 +269,8 @@ public sealed class SimEngine
     public int WaitingCount => _waiting.Count;
     public double BusySeconds { get; private set; }
     public double LastStepSeconds { get; private set; }
+    /// <summary>Prompt tokens the last step computed, over all the prompts it prefilled a chunk of.</summary>
+    public int PrefillTokensLastStep { get; private set; }
     public long Steps { get; private set; }
     public double GenerationTokens => _generationTokens;
     public double PromptTokensTotal => _promptTokens;
@@ -408,6 +410,7 @@ public sealed class SimEngine
             : budget <= 0 ? WaitReason.Budget
             : WaitReason.Blocks;                                   // TryAdmit found too few free blocks
         PrefilledLastStep = step.Prefills.Count > 0;
+        PrefillTokensLastStep = step.Prefills.Sum(p => p.Item2);
 
         if (step.Decoders.Count == 0 && step.Prefills.Count == 0)
         {

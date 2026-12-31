@@ -248,9 +248,12 @@ public class StoryTests
     /// <summary>Assist over real recordings: never "Idle" while the agents' requests are out, never a claim the
     /// story's own cards contradict, and a preemption explained when one happens.</summary>
     [Theory]
-    [InlineData("sample-session.jsonl", 3.0)]
-    [InlineData("story-3-kv-pressure.jsonl", double.PositiveInfinity)]
-    public async Task Assist_over_a_recording_says_what_was_true_at_each_moment(string file, double until)
+    [InlineData("sample-session.jsonl", 3.0, 0.0, 0.0)]
+    // The long prompt prefills from the reading at 0.49 s (story 1) or 0.35 s (story 2) until the one after its end.
+    [InlineData("story-1-long-prompt.jsonl", double.PositiveInfinity, 0.6, 0.95)]
+    [InlineData("story-2-long-prompt-capped.jsonl", double.PositiveInfinity, 0.45, 1.3)]
+    [InlineData("story-3-kv-pressure.jsonl", double.PositiveInfinity, 0.0, 0.0)]
+    public async Task Assist_over_a_recording_says_what_was_true_at_each_moment(string file, double until, double prefillFrom, double prefillTo)
     {
         var ct = TestContext.Current.CancellationToken;
         using var c = new ObservatoryController(ReplayTests.Sim(ReplayTests.TempFolder(), content: NarrationTests.ContentFolder()));
@@ -259,26 +262,30 @@ public class StoryTests
         c.Assist = true;
         var player = c.Player!;
         var lines = new List<string>();
-        var wall = System.Diagnostics.Stopwatch.StartNew();
-        double idleWhileOut = 0, last = 0;
+        int idleWhileOut = 0;
+        var notPrefill = new List<string>();
         var deadline = DateTime.UtcNow.AddSeconds(90);
         while (!player.Completion.IsCompleted && !(c.Hub.Replay is { } r && r.RecordedTime(c.Hub.Now) >= until))
         {
             Assert.True(DateTime.UtcNow < deadline);
             if (c.CurrentCue is { Pause: true }) c.ContinueAfterCue();
-            double now = wall.Elapsed.TotalSeconds;
-            if (c.AssistText is { } text)
+            double at = c.Hub.Replay is { } rr ? rr.RecordedTime(c.Hub.Now) : 0;
+            var (text, inFlight) = c.AssistNow();      // one moment's line and requests, read together
+            if (text is not null)
             {
                 if (lines.Count == 0 || lines[^1] != text) lines.Add(text);
-                if (text.StartsWith("Idle", StringComparison.Ordinal) && c.Hub.InFlight > 0) idleWhileOut += now - last;
+                if (text.StartsWith("Idle", StringComparison.Ordinal) && inFlight > 0) idleWhileOut++;
+                if (at >= prefillFrom && at < prefillTo && !text.StartsWith("Prefill", StringComparison.Ordinal)) notPrefill.Add($"{at:0.00}: {text}");
             }
-            last = now;
             await Task.Delay(20, ct);
         }
         string all = string.Join("\n", lines);
-        Assert.True(idleWhileOut < 0.3, $"Idle for {idleWhileOut:0.00} s with requests in flight:\n{all}");
-        Assert.DoesNotContain(lines, l => l.Contains("can only start when a running one finishes", StringComparison.Ordinal));
+        Assert.True(idleWhileOut <= 3, $"Idle in {idleWhileOut} samples with requests in flight:\n{all}");
         Assert.Contains(lines, l => !l.StartsWith("Idle", StringComparison.Ordinal));
+        // While the long prompt prefills, the line says so; and no line quotes a prompt rate the counters can't give.
+        Assert.True(notPrefill.Count == 0, "not Prefill while the long prompt prefilled:\n" + string.Join("\n", notPrefill.Take(5)));
+        Assert.DoesNotContain(lines, l => l.Contains("prompt tokens/s", StringComparison.Ordinal));
+        if (prefillTo > 0) Assert.Contains(lines, l => l.StartsWith("Prefill: 12,000 prompt tokens the server admitted", StringComparison.Ordinal));
         if (file.StartsWith("story-3", StringComparison.Ordinal))
             Assert.Contains(lines, l => l.StartsWith("Preemption: the KV cache ran out of blocks", StringComparison.Ordinal));
     }
