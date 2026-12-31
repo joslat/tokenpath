@@ -41,6 +41,12 @@ public sealed class Narrator
         _preemptBase = (p.Running ? hub.PreemptionsAtBatchStart : null) ?? hub.Metrics?.Preemptions ?? double.NaN;
         Array.Clear(_was);
         Array.Clear(_fired);
+        // The run's count is for the numbers; a card on it doesn't fire now for preemptions that already happened. A
+        // cue on the count stays quiet for the rest of this run. One on what is true now (a queue) still shows.
+        Read(hub);
+        for (int i = 0; i < _script.Cues.Count; i++)
+            if (_script.Cues[i].When.Terms.Any(t => t.Name == "preemptions"))
+                _was[i] = _script.Cues[i].When.Evaluate(_values, _events);
     }
 
     /// <summary>Read the hub; returns the cues that fired on this tick, in file order.</summary>

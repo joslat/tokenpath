@@ -244,6 +244,46 @@ public class NarrationTests
     }
 
     [Fact]
+    public void Narration_on_mid_run_shows_what_is_true_now_but_no_card_for_preemptions_that_already_happened()
+    {
+        var hub = new ObservatoryHub();
+        void Poll(double total, int waiting) => hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 4, Waiting = waiting, KvUsage = 0.9, Preemptions = total });
+        var narrator = new Narrator(Rules("""
+            { "id": "pre", "when": "preemptions >= 1", "target": "TourKvMeter", "title": "t", "text": "{preemptions:0}" },
+            { "id": "queue", "when": "waiting > 0", "target": "TourQueue", "title": "q", "text": "{waiting:0}" }
+            """));
+        // A poll that failed just before the run doesn't lose the count the run starts from.
+        Poll(10, 0);
+        hub.OnMetricsMissing();
+        hub.BeginBatch(16);
+        Poll(13, 2);
+        narrator.Reset(hub);
+        Assert.Equal(["queue"], narrator.Evaluate(hub).Select(c => c.Id));   // a queue now: shown
+        Assert.Equal(3, narrator.Values["preemptions"]);                       // the run's, for the numbers
+        Poll(16, 2);
+        Assert.Empty(narrator.Evaluate(hub));                                 // no card for ones that already happened
+        Assert.Equal(6, narrator.Values["preemptions"]);
+    }
+
+    [Fact]
+    public async Task A_scenario_picked_after_a_run_doesn_t_narrate_the_run_that_is_over()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var c = new ObservatoryController(ReplayTests.Sim(ReplayTests.TempFolder(), content: ContentFolder()));
+        var cues = new List<ObserveCue>();
+        c.CueChanged += cue => { if (cue is not null) lock (cues) cues.Add(cue); };
+        await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
+        Assert.NotNull(c.Narration);                 // read, as Observe's page does when it opens
+        await c.RunAgentsAsync(4).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        Assert.True(await c.PrepareScenarioAsync(c.Scenarios.Single(s => s.Id == "kv-pressure"), ct));
+        for (int i = 0; i < 30; i++) { lock (cues) if (cues.Count > 0) break; await Task.Delay(100, ct); }
+        lock (cues) Assert.Equal("scenario:kv-pressure", Assert.Single(cues).Id);
+        c.ContinueAfterCue();                        // read: whatever queued behind it shows next
+        await Task.Delay(1500, ct);
+        lock (cues) Assert.DoesNotContain(cues, x => x.Id is "start" or "done");
+    }
+
+    [Fact]
     public async Task Assist_turned_on_after_a_run_doesn_t_narrate_the_run_that_is_over()
     {
         var ct = TestContext.Current.CancellationToken;

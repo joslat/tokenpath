@@ -219,6 +219,13 @@ public class ProgressArchiveTests
             Assert.False(Directory.Exists(Path.Combine(b.Dir, "lab3")));
             Assert.Empty(Directory.GetDirectories(b.Dir, ".import-*"));
             Assert.Empty(Directory.Exists(Path.Combine(b.Dir, "backups")) ? Directory.GetFiles(Path.Combine(b.Dir, "backups")) : []);
+
+            // Held with no sharing at all, it can't even be read to compare: the message still names it and says what to do.
+            using (new FileStream(Path.Combine(b.Dir, "lab2", "notebook.json"), FileMode.Open, FileAccess.Read, FileShare.None))
+                e = Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Import(zip, b.Dir));
+            Assert.StartsWith("Nothing was imported: runs/lab2/notebook.json couldn't be moved", e.Message);
+            Assert.Contains("Close what has it open", e.Message);
+            Assert.Equal("here 2", Notebook.Load("lab2").Predictions["ttft"]);
         }
         finally { File.Delete(zip); }
     }
@@ -463,6 +470,8 @@ public class ProgressArchiveTests
             Assert.Contains("What was there before it is back", said.Value.Text);
             Assert.Equal(before, Snapshot(b.Dir));
             Assert.False(Directory.Exists(stage));
+            // The recovery writes no backup or mark of its own: cut off in turn, the import's own mark does it again.
+            Assert.Equal(r.Backup, Assert.Single(Directory.GetFiles(Path.Combine(b.Dir, "backups"))));
 
             // A stage with no mark had moved nothing yet: it is only removed.
             Put(b.Dir, ".import-early001/new/lab1/notebook.json", "{}");
@@ -471,6 +480,122 @@ public class ProgressArchiveTests
             Assert.Empty(Directory.GetDirectories(b.Dir, ".import-*"));
         }
         finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void Undo_on_a_new_machine_removes_what_the_import_added_and_redo_brings_it_back()
+    {
+        var zip = ExportOf(d => { Lab(d, "lab1", "from the file"); Put(d, "calculator/last-workload.json", "{}"); Put(d, "observe/sessions/s1.jsonl", "{}"); });
+        using var b = new TempRuns();
+        try
+        {
+            var r = ProgressArchive.Import(zip, b.Dir, nowUtc: new DateTime(2026, 12, 31, 10, 0, 0, DateTimeKind.Utc));
+            var after = Snapshot(b.Dir);
+            // Everything was added: the backup holds no file, only what to remove.
+            var undo = ProgressArchive.Import(r.Backup!, b.Dir, nowUtc: new DateTime(2026, 12, 31, 10, 1, 0, DateTimeKind.Utc));
+            Assert.True(undo.Restored);
+            Assert.Equal("", Snapshot(b.Dir));
+            Assert.Equal(["backups"], Directory.GetDirectories(b.Dir).Select(Path.GetFileName));   // the folders it made are gone too
+            ProgressArchive.Import(undo.Backup!, b.Dir, nowUtc: new DateTime(2026, 12, 31, 10, 2, 0, DateTimeKind.Utc));
+            Assert.Equal(after, Snapshot(b.Dir));
+        }
+        finally { File.Delete(zip); }
+    }
+
+    /// <summary>runs/ cut off half-way through importing <paramref name="zip"/>: returns the state before and the backup.</summary>
+    static (string Before, string Backup) CutOff(string runs, string zip, string stageName)
+    {
+        Lab(runs, "lab1", "here");
+        Put(runs, "lab1/other/" + Ts + "/mine.txt", "mine");
+        var before = Snapshot(runs);
+        var r = ProgressArchive.Import(zip, runs);
+        var nb = Path.Combine(runs, "lab1", "notebook.json");
+        var stage = Path.Combine(runs, stageName);
+        Put(stage, "old/lab1/notebook.json", File.ReadAllText(nb));
+        File.Delete(nb);
+        File.WriteAllText(Path.Combine(stage, "import.json"),
+            JsonSerializer.Serialize(new { backup = Path.GetRelativePath(runs, r.Backup!).Replace('\\', '/') }));
+        return (before, r.Backup!);
+    }
+
+    [Fact]
+    public void A_recovery_cut_off_itself_is_done_again_and_what_it_had_moved_is_kept()
+    {
+        var zip = ExportOf(d => { Lab(d, "lab1", "from the file"); Put(d, "lab1/new/" + Ts + "/added.txt", "from the file"); });
+        using var b = new TempRuns();
+        try
+        {
+            var (before, _) = CutOff(b.Dir, zip, ".import-zzzz0001");
+            // The recovery's own stage, cut off after it moved the file's run aside: no mark of its own.
+            var own = Path.Combine(b.Dir, ".import-aaaa0001");
+            Put(own, "old/lab1/new/" + Ts + "/added.txt", "from the file");
+            File.Delete(Path.Combine(b.Dir, "lab1", "new", Ts, "added.txt"));
+
+            var said = ProgressArchive.Recover(b.Dir);
+            Assert.False(said!.Value.Failed, said.Value.Text);
+            Assert.Equal(before, Snapshot(b.Dir));
+            Assert.Empty(Directory.GetDirectories(b.Dir, ".import-*"));
+            Assert.Single(Directory.GetDirectories(Path.Combine(b.Dir, "backups"), "stopped-import-*"));   // kept, not deleted
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_recovery_that_fails_is_tried_once_and_never_undoes_work_done_since()
+    {
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            var (_, backup) = CutOff(b.Dir, zip, ".import-cut00001");
+            File.Delete(backup);                                     // gone: deleted by hand, or lost to a power cut
+            var said = ProgressArchive.Recover(b.Dir);
+            Assert.True(said!.Value.Failed);
+            Assert.Contains("its backup is missing", said.Value.Text);
+            Assert.DoesNotContain("puts it back", said.Value.Text);  // no backup to point to
+            Assert.Matches(@"runs/backups/stopped-import-[0-9-]+/old", said.Value.Text);
+            Assert.Empty(Directory.GetDirectories(b.Dir, ".import-*"));
+
+            // Work goes on; the next start leaves it alone.
+            Lab(b.Dir, "lab1", "my work since");
+            Assert.Null(ProgressArchive.Recover(b.Dir));
+            Assert.Equal("my work since", Notebook.Load("lab1").Predictions["ttft"]);
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_stage_another_window_holds_is_left_alone_and_a_second_import_waits()
+    {
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            CutOff(b.Dir, zip, ".import-live0001");
+            var live = Path.Combine(b.Dir, ".import-live0001");
+            var state = Snapshot(b.Dir);
+            using (new FileStream(Path.Combine(live, "lock"), FileMode.Create, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.Null(ProgressArchive.Recover(b.Dir));
+                Assert.True(Directory.Exists(live));
+                Assert.Contains("Another Tokenpath window", Assert.Throws<ProgressArchive.ArchiveException>(() => ProgressArchive.Import(zip, b.Dir)).Message);
+                Assert.Equal(state, Snapshot(b.Dir));
+            }
+            Assert.False(ProgressArchive.Recover(b.Dir)!.Value.Failed);   // let go: it was cut off, and is put back
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void A_message_never_shows_a_key_whole()
+    {
+        var nv = "nvapi-" + new string('n', 40);
+        var hf = "hf_" + new string('k', 34);
+        var e = new ProgressArchive.ArchiveException($"runs/lab1/{nv}.txt couldn't be moved (C:\\x\\{hf}.log)");
+        Assert.DoesNotContain(new string('n', 40), e.Message);
+        Assert.DoesNotContain(new string('k', 6), e.Message);
+        Assert.Contains("nvapi-….txt", e.Message);
+        Assert.Contains("hf_….log", e.Message);
     }
 
     [Fact]

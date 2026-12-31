@@ -219,8 +219,7 @@ public sealed class ObservatoryController : IDisposable
         if (!ReferenceEquals(_scenario, scenario) || _sim is null) return false;
         lock (_narration)
         {
-            _narrateLive = true;
-            EnsureScriptLocked();
+            NarrateLiveLocked();
             // Marked as pausing so a busy run can't drop it from the queue; outside a replay nothing pauses.
             _cues.Add(new ObserveCue("scenario:" + scenario.Id, scenario.Target, scenario.Title, scenario.Watch, Pause: true));
         }
@@ -855,6 +854,15 @@ public sealed class ObservatoryController : IDisposable
             }
             if (value) EnsureNarrationTimer();
         }
+    }
+
+    /// <summary>Live narration on, as a scenario turns it on: if it was off, what happened meanwhile doesn't fire now.</summary>
+    void NarrateLiveLocked()
+    {
+        bool was = _narrateLive;
+        _narrateLive = true;
+        EnsureScriptLocked();
+        if (!was) _narrator?.Reset(Hub);
     }
 
     /// <summary>Assist mode's line for this moment, or null when Assist is off or nothing was read yet.</summary>

@@ -244,15 +244,15 @@ holds that order.
     preempted none.
   - With the other client's four long answers running first, it preempted 6 times and queued up to 14. The first
     tokens came after 2.8 s at the median and 3.6 s at most, and the run took 7.5 s.
-  - Over 12 runs, the simulator's run of the scenario preempted 2 to 6 times (4 at the median), queued up to 16–19,
-    and took 6.8–7.1 s.
+  - The simulator's run of the scenario queues up to 16–19 and takes 6.8–7.1 s. How often it preempts varies more:
+    2 to 8 times over two sets of 12 runs, with a median of 3 or 4. The 8 came on the first run of a set.
   - Three differences remain:
     - The simulator gives a request blocks for its whole prompt when it starts it, where vLLM gives blocks for each
       chunk as it prefills.
     - Its stand-in tokenizer counts about 4% more tokens than Qwen3's for these prompts, so in a cache this small it
       also preempts a little without the long answers.
-    - It starts the other client and the agents together. In the recording, the long answers had run about 0.4 s
-      (some 40 tokens each) before the agents started.
+    - It starts the other client and the agents together. In the recording, the long answers had each written
+      about 40 tokens, some 0.2 s of decoding, before the agents started.
   - Tests check that every card of every bundled story shows, in order, when its recording plays, and recompute from
     the recordings the numbers the long-prompt cards quote.
   - `tools/observe/story_timeline.py` prints a recording's timeline in the time a card's `clock_s` reads (polls with

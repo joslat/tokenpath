@@ -131,7 +131,8 @@ What the import replaces is saved first in `runs/backups/`, with a list of what 
 byte, are left alone, so importing the same file twice changes nothing.
 
 - **Failures:** if anything fails part-way, everything is put back as it was. If Tokenpath is cut off mid-import (it
-  crashes, or the machine stops), it puts things back the next time it starts, and Start here says so.
+  crashes, or the machine stops), it puts things back the next time it starts, and Start here says so. If that fails
+  too, it says where the files it had set aside are, under `runs/backups/`, and never tries again by itself.
 - **Undo:** **Undo…** shows what the backup would put back and remove, and **Restore** does it. After a restore,
   **Undo…** offers to redo the import.
 - **Backups:** **Import progress…** with a backup does the same later, but only from this machine's `runs/backups/`.

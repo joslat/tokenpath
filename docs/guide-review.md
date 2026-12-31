@@ -1170,3 +1170,54 @@ Checks after the fixes:
 - Taking out each fix fails its test: the backup-place check, skipping identical files, the recovery, the masked name,
   checking before writing, the redo wording, the Undo… button after Cancel, Assist's reset, the run-start count and
   both counter re-bases.
+
+## Round 44: the round 43 fixes
+
+Two fresh reviewers read 65598c9. **Two high issues and five medium**, all from round 43's recovery and Assist fixes,
+all fixed. Each fix has a test, and each of those tests fails when its fix is taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R44-1 | high | Undo failed after an import that only added files, the usual case on a new machine: "Could not find a part of the path …\.import-…\import.json". The stage folder was made only by unpacking a file, and that backup holds none. Its Undo… button then disappeared. | The import makes and locks its stage folder before anything else. Test: on an empty `runs/`, import, undo (everything it added is gone, with its folders) and redo. |
+| R44-2 | high | A recovery that failed left its mark in place, so a later start could apply the old backup over work done since. The same happened to an import that stopped and couldn't put everything back. | Recovery is tried once. On failure the stage's mark is renamed and the stage moves to `runs/backups/stopped-import-…`, where nothing applies it. An import that stops part-way does the same at once. Test: a failed recovery says where the files went, and a later start leaves "my work since" alone. |
+| R44-3 | medium | Killing the app during a recovery could leave the half-imported state, with a message saying it had been undone. The recovery wrote a mark of its own, and the two marked stages could be processed in either order. | A recovery writes no backup and no mark. The import's own mark stays until the recovery has finished, so a recovery cut off is done again. An unmarked stage holding set-aside files is kept in `runs/backups/`, not deleted. Tests cover both stages, and check that no recovery backup is written. |
+| R44-4 | medium | Following the failure message ("Import progress… with that file puts it back") said "Nothing changed". The import ran the recovery first and dropped its result. | Imports no longer run the recovery; only start-up does. |
+| R44-5 | medium | When the backup a mark named was missing or damaged, the message still pointed to it and repeated at every start. Recovery also stopped at the first stage that failed. | The message points only to what exists: the backup if it's there, and the folder holding what was set aside. Every stage is handled. |
+| R44-6 | medium | A second Tokenpath window's recovery could delete or apply the first window's import while it ran. | An import holds a lock in its stage. Recovery leaves locked stages alone, and an import refuses while another window's import runs. Test: a held stage is left as it is and a second import is refused; once it's let go, it's recovered. |
+| R44-7 | medium | Picking a scenario turned narration on without resetting it, as Assist had done before R43-7. The cards of a run that was already over showed after the scenario's card. | Scenarios turn narration on the same way Assist does. Test: after a run with narration off, the scenario's card shows, then nothing from the old run. |
+
+Lows fixed:
+- **Keys:** every import and export message masks what looks like a key, including paths in errors from the system.
+  A Hugging Face token shows as `hf_…` with none of its characters.
+- **Locked files:**
+  - A file another program holds is opened before the backup is written. The message names it and says what to close.
+  - A file that can't be read to compare counts as changed.
+- **Backups:** each backup is flushed to disk before an import's mark names it.
+- **Wording:** the recovery message says "an import or restore".
+- **Narration turned on mid-run:**
+  - A card on the preemption count no longer fires for preemptions that already happened. It stays quiet for the
+    rest of that run. A card on what is true now, such as a queue, still shows.
+  - A failed poll just before a run no longer loses the count the run starts from.
+- **Roadmap:**
+  - The simulator's preemptions vary more than it said: 2 to 8 over two sets of 12 runs, median 3 or 4.
+  - The long answers' head start was about 40 tokens, some 0.2 s of decoding, not 0.4 s.
+
+Lows left as they are:
+- `runs/backups/` is compared by its full path, so a real backup reached through a junction, a link or `subst` is
+  refused. That fails safe: the app's own Undo… and recovery use the plain path.
+- Start-up recovery runs before the window shows, with nothing on screen while it works. A recovery killed in turn is
+  done again at the next start.
+- Killing the app in the moment after an import's last move and before it deletes its mark: unchanged from round 43.
+
+Checks after the fixes:
+- Tests: InferenceLabs 275 (4 skipped without WSL), Observatory 275 (3 skipped without a server), InferenceSizer 73.
+- The content checks pass.
+- Taking out each fix fails its test. Checked for:
+  - making the stage first;
+  - recovery's own backup;
+  - moving a failed recovery away, and not retrying it;
+  - the live-stage check, and the second-import refusal;
+  - masking;
+  - naming a locked file;
+  - the scenario's reset;
+  - the quiet preemption card, and the count kept across a failed poll.

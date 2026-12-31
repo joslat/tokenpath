@@ -46,9 +46,21 @@ public static class ProgressArchive
         { "NVIDIA_API_KEY", "NGC_API_KEY", "HF_TOKEN", "HUGGING_FACE_INFERENCE_LABS_READ", "HUGGING_FACE_HUB_TOKEN" };
 
     /// <param name="changed">Files under runs/ changed before it stopped, so pages holding the old ones must be dropped.</param>
-    public sealed class ArchiveException(string message, bool changed = false) : Exception(message)
+    /// <summary>What went wrong, said on Start here: anything in it that looks like a key (a file's name, a path in an
+    /// error from the system) is cut to its prefix first.</summary>
+    public sealed class ArchiveException(string message, bool changed = false) : Exception(Masked(message))
     {
         public bool Changed { get; } = changed;
+    }
+
+    /// <summary>Text with every key in it cut to its prefix: keys of the known shapes, and the values of key variables.</summary>
+    static string Masked(string text, IEnumerable<string>? values = null)
+    {
+        foreach (var (shape, _) in KeyShapes)
+            text = shape.Replace(text, m => m.Value.StartsWith("nvapi-", StringComparison.Ordinal) ? "nvapi-…" : "hf_…");
+        foreach (var v in values ?? EnvironmentKeys())
+            if (v.Length > 0) text = text.Replace(v, "…", StringComparison.Ordinal);
+        return text;
     }
 
     /// <summary>One file to export: its path inside the archive (with /) and on disk.</summary>
@@ -181,7 +193,11 @@ public static class ProgressArchive
         var tmp = zipPath + ".tmp";
         try
         {
-            using (var f = File.Create(tmp)) write(f);
+            using (var f = File.Create(tmp))
+            {
+                write(f);
+                f.Flush(flushToDisk: true); // on the disk before an import's mark names it
+            }
             File.Move(tmp, zipPath, overwrite: true);
         }
         finally { try { File.Delete(tmp); } catch { } }
@@ -260,12 +276,7 @@ public static class ProgressArchive
         }
 
         /// <summary>A file's name as it can be shown: what looks like a key cut to its first characters.</summary>
-        public string Mask(string text)
-        {
-            foreach (var (shape, _) in KeyShapes) text = shape.Replace(text, m => m.Value[..6] + "…");
-            foreach (var v in _values) text = text.Replace(v, "…", StringComparison.Ordinal);
-            return text;
-        }
+        public string Mask(string text) => Masked(text, _values);
     }
 
     // ------------------------------------------------------------------ import
@@ -404,18 +415,38 @@ public static class ProgressArchive
         var preview = Inspect(zip);
         CheckBackupPlace(preview, zipPath, runs);
         var now = (nowUtc ?? DateTime.UtcNow).ToLocalTime();
-        Recover(runs);
+        // Another Tokenpath importing into this folder at the same time would move the same files.
+        if (Directory.Exists(runs) && Directory.EnumerateDirectories(runs, ".import-*").Any(Live))
+            throw new ArchiveException("Another Tokenpath window is importing into this runs folder. Wait for it to finish, then import again.");
         return Apply(zip, preview, runs, now);
     }
 
     /// <summary>The file a stage keeps while an import moves files: it names the backup that undoes what has moved.</summary>
     const string StageMark = "import.json";
+    /// <summary>A mark that was tried and failed, or an import that stopped part-way: never applied by itself.</summary>
+    const string StoppedMark = "import.stopped.json";
+    /// <summary>Held open, unshared, while an import runs: a stage whose lock can't be had is another window's, live.</summary>
+    const string StageLock = "lock";
 
-    static Imported Apply(ZipArchive zip, Preview preview, string runs, DateTime now)
+    static bool Live(string stage)
+    {
+        var path = Path.Combine(stage, StageLock);
+        if (!File.Exists(path)) return false;
+        try { using var _ = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); return false; }
+        catch (IOException) { return true; }
+        catch (UnauthorizedAccessException) { return true; }
+    }
+
+    /// <param name="record">False for a recovery: no backup and no mark of its own. The stage it undoes keeps its
+    /// mark until it is done, so a recovery cut off is simply done again at the next start.</param>
+    static Imported Apply(ZipArchive zip, Preview preview, string runs, DateTime now, bool record = true)
     {
         var stage = Path.Combine(runs, ".import-" + Guid.NewGuid().ToString("N")[..8]);
         var fresh = Path.Combine(stage, "new");
         var old = Path.Combine(stage, "old");
+        // Made first, and locked: an import that only adds (a backup of nothing) still has its folder for the mark.
+        Directory.CreateDirectory(fresh);
+        FileStream? held = new(Path.Combine(stage, StageLock), FileMode.Create, FileAccess.ReadWrite, FileShare.None);
         string Here(string n) => Path.Combine(runs, n.Replace('/', Path.DirectorySeparatorChar));
         string Staged(string n) => Path.Combine(fresh, n.Replace('/', Path.DirectorySeparatorChar));
 
@@ -477,11 +508,21 @@ public static class ProgressArchive
                 RemoveFolders(runs, preview.Undo);
                 return new Imported(preview.Labs, 0, null, preview.Undo != null, 0);
             }
-            backup = BackupPath(runs, preview.Undo == null ? "before-import" : "before-undo", now);
-            WriteBackup(backup, runs, replace.Concat(remove).ToList(), add, folders, now, preview.Undo == null ? "import" : "restore");
-            // From here files move: the mark names the backup, so an import cut off (the app closed, the machine stopped)
-            // is undone the next time Tokenpath starts.
-            File.WriteAllText(Path.Combine(stage, StageMark), new JsonObject { ["backup"] = Rel(runs, backup) }.ToJsonString());
+            // Each file it will move, opened once first: one another program holds is named, before any backup is written.
+            foreach (var n in replace.Concat(remove))
+            {
+                doing = n;
+                using var _ = new FileStream(Here(n), FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            }
+            doing = null;
+            if (record)
+            {
+                backup = BackupPath(runs, preview.Undo == null ? "before-import" : "before-undo", now);
+                WriteBackup(backup, runs, replace.Concat(remove).ToList(), add, folders, now, preview.Undo == null ? "import" : "restore");
+                // From here files move: the mark names the backup, so an import cut off (the app closed, the machine
+                // stopped) is undone the next time Tokenpath starts.
+                File.WriteAllText(Path.Combine(stage, StageMark), new JsonObject { ["backup"] = Rel(runs, backup) }.ToJsonString());
+            }
 
             // Out of the way first: a file here that is in use stops it at this point, and everything moves back.
             foreach (var n in replace.Concat(remove))
@@ -505,7 +546,7 @@ public static class ProgressArchive
                 placed.Add((Staged(n), Here(n)));
             }
             doing = null;
-            File.Delete(Path.Combine(stage, StageMark)); // all moved: nothing to undo at the next start
+            if (record) File.Delete(Path.Combine(stage, StageMark)); // all moved: nothing to undo at the next start
             RemoveFolders(runs, preview.Undo);
             return new Imported(preview.Labs, names.Count, backup, preview.Undo != null, remove.Count);
         }
@@ -524,11 +565,17 @@ public static class ProgressArchive
                 throw new ArchiveException($"Nothing was imported: {what}, so everything was put back as it was.{hint}");
             }
             keepStage = true;
+            held.Dispose();
+            held = null;
+            // Kept, never applied by itself later: the learner goes on working, and a later start must not undo that.
+            var kept = KeepStage(runs, stage, now);
             throw new ArchiveException($"The import stopped part-way: {what}, and not everything could be put back. " +
-                                       $"runs/{Rel(runs, backup!)} holds what was here: Import progress… with that file puts it back.", changed: true);
+                                       (backup != null ? $"runs/{Rel(runs, backup)} holds what was here: Import progress… with that file puts it back. " : "") +
+                                       $"What it had moved aside is in runs/{Rel(runs, kept)}/old.", changed: true);
         }
         finally
         {
+            held?.Dispose();
             if (!keepStage) try { if (Directory.Exists(stage)) Directory.Delete(stage, recursive: true); } catch { }
         }
     }
@@ -556,44 +603,74 @@ public static class ProgressArchive
     }
 
     /// <summary>
-    /// An import cut off while it moved files (Tokenpath closed, or the machine stopped) leaves its stage behind, with a
-    /// mark naming its backup: restoring that backup puts back what was there. A stage without a mark had moved
-    /// nothing. Returns what it did, for the Start page, or null when there was nothing to do.
+    /// Run when Tokenpath starts, before any notebook is read. An import cut off while it moved files (Tokenpath closed,
+    /// or the machine stopped) leaves its stage behind with a mark naming its backup: restoring that backup puts back
+    /// what was there. It is tried once. If it fails, the stage goes to runs/backups/ with what it had moved aside, and is
+    /// never applied by itself later, over work done since. A stage without a mark had moved nothing, and is removed. A
+    /// stage another Tokenpath window holds is live, and left alone. Returns what it did, for the Start page, or null.
     /// </summary>
-    public static (string Text, bool Failed)? Recover(string runs)
+    public static (string Text, bool Failed)? Recover(string runs, DateTime? nowUtc = null)
     {
         if (!Directory.Exists(runs)) return null;
-        (string, bool)? said = null;
-        foreach (var stage in Directory.EnumerateDirectories(runs, ".import-*").ToList())
+        var now = (nowUtc ?? DateTime.UtcNow).ToLocalTime();
+        var said = new List<string>();
+        bool failed = false;
+        // Marked stages first: one whose recovery was itself cut off left an unmarked stage, cleared after.
+        var stages = Directory.EnumerateDirectories(runs, ".import-*").Where(d => !Live(d))
+            .OrderBy(d => File.Exists(Path.Combine(d, StageMark)) ? 0 : 1).ThenBy(d => d, StringComparer.Ordinal).ToList();
+        foreach (var stage in stages)
         {
-            string? backup = null;
-            try
+            var mark = Path.Combine(stage, StageMark);
+            if (File.Exists(mark))
             {
-                var mark = Path.Combine(stage, StageMark);
-                if (File.Exists(mark)) backup = Str(JsonNode.Parse(File.ReadAllText(mark))?["backup"]);
-            }
-            catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { }
-            if (backup != null)
-            {
-                var path = Path.Combine(runs, backup.Replace('/', Path.DirectorySeparatorChar));
+                string? backup = null;
+                try { backup = Str(JsonNode.Parse(File.ReadAllText(mark))?["backup"]); }
+                catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { }
+                var path = backup == null ? null : Path.Combine(runs, backup.Replace('/', Path.DirectorySeparatorChar));
                 try
                 {
-                    using var zip = Open(path);
-                    var preview = Inspect(zip);
-                    CheckBackupPlace(preview, path, runs);
-                    Apply(zip, preview, runs, DateTime.Now);
-                    said = ("An import was cut off before it finished (Tokenpath closed, or the machine stopped). What was there before it is back.", false);
+                    if (path == null || !File.Exists(path)) throw new ArchiveException("its backup is missing");
+                    using (var zip = Open(path))
+                    {
+                        var preview = Inspect(zip);
+                        CheckBackupPlace(preview, path, runs);
+                        Apply(zip, preview, runs, now, record: false);
+                    }
+                    said.Add("An import or restore was cut off before it finished (Tokenpath closed, or the machine stopped). What was there before it is back.");
+                    try { Directory.Delete(stage, recursive: true); } catch { }
                 }
-                catch (Exception ex) when (ex is ArchiveException or IOException or UnauthorizedAccessException)
+                catch (Exception ex) when (ex is ArchiveException or IOException or UnauthorizedAccessException or InvalidDataException)
                 {
-                    // The stage stays: what it set aside is in the backup too.
-                    return ($"An import was cut off before it finished, and putting back what was there didn't work ({ex.Message.TrimEnd('.')}). " +
-                            $"runs/{backup} holds it: Import progress… with that file puts it back.", true);
+                    failed = true;
+                    try { File.Move(mark, Path.Combine(stage, StoppedMark)); } catch { }
+                    var kept = KeepStage(runs, stage, now);
+                    said.Add($"An import or restore was cut off before it finished, and putting back what was there didn't work ({ex.Message.TrimEnd('.')}). " +
+                             (path != null && File.Exists(path) ? $"runs/{backup} holds it: Import progress… with that file puts it back. " : "") +
+                             $"What the import had moved aside is in runs/{Rel(runs, kept)}/old.");
                 }
             }
-            try { Directory.Delete(stage, recursive: true); } catch { }
+            else if (File.Exists(Path.Combine(stage, StoppedMark)) || HasFiles(Path.Combine(stage, "old")))
+                KeepStage(runs, stage, now); // set aside by an import that stopped, or a recovery cut off: kept, not applied
+            else
+                try { Directory.Delete(stage, recursive: true); } catch { }
         }
-        return said;
+        return said.Count == 0 ? null : (string.Join(" ", said), failed);
+    }
+
+    static bool HasFiles(string dir) => Directory.Exists(dir) && Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Any();
+
+    /// <summary>Moves a stage out of runs/ into backups/, where nothing applies it; returns where it is now.</summary>
+    static string KeepStage(string runs, string stage, DateTime now)
+    {
+        var to = Path.Combine(runs, BackupFolder, $"stopped-import-{now:yyyyMMdd-HHmmss}");
+        for (int i = 2; Directory.Exists(to); i++) to = Path.Combine(runs, BackupFolder, $"stopped-import-{now:yyyyMMdd-HHmmss}-{i}");
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(runs, BackupFolder));
+            Directory.Move(stage, to);
+            return to;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return stage; }
     }
 
     /// <summary>An undo also takes away the folders the import made, once nothing else is in them.</summary>
@@ -607,7 +684,14 @@ public static class ProgressArchive
         }
     }
 
+    /// <summary>False when either can't be read: the move that follows says which file, and what to close.</summary>
     static bool SameBytes(string a, string b)
+    {
+        try { return SameBytesOrThrow(a, b); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    static bool SameBytesOrThrow(string a, string b)
     {
         if (new FileInfo(a).Length != new FileInfo(b).Length) return false;
         using var sa = File.OpenRead(a);
