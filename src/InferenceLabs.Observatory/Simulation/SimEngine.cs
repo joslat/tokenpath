@@ -46,6 +46,19 @@ public sealed record SimSpec
     /// fixed cost too). Not counted as waiting: vLLM's queue doesn't hold the request yet.
     /// </summary>
     public double RequestOverheadSeconds { get; init; } = 0.008;
+    /// <summary>
+    /// What a chat request adds to <see cref="RequestOverheadSeconds"/>: the chat template and tokenizing the text in the
+    /// API server, which a prompt sent as token ids skips. Measured with vLLM 0.19.1 and Qwen3-0.6B on the RTX 3070, the
+    /// same cached prompt sent both ways, back to back: 3.2 ms + 1.37 µs per prompt token (206 to 5,426 tokens: 3.4 to
+    /// 11.7 ms). The agents and the other client's traffic are chat; Lab 11's prompts and the long prompt are token ids.
+    /// </summary>
+    public double ChatSeconds { get; init; } = 0.0032;
+    /// <inheritdoc cref="ChatSeconds"/>
+    public double ChatSecondsPerPromptToken { get; init; } = 1.37e-6;
+
+    /// <summary>From a request's arrival until the scheduler sees it.</summary>
+    public double ApiSeconds(int promptTokens, bool chat) =>
+        RequestOverheadSeconds + (chat ? ChatSeconds + ChatSecondsPerPromptToken * promptTokens : 0);
     public int MaxNumSeqs { get; init; } = 256;
     /// <summary>The scheduler's token budget per step (vLLM's max_num_batched_tokens; chunked prefill).</summary>
     public int MaxBatchedTokens { get; init; } = 2048;
@@ -161,13 +174,18 @@ public enum SimState { Waiting, Running, Done }
 /// <summary>One request inside the simulated engine.</summary>
 public sealed class SimRequest
 {
-    internal SimRequest(long id, int promptTokens, ulong[] blockHashes, int maxTokens, Func<int, string?> text, ISimSink sink, double at, bool external)
+    internal SimRequest(long id, int promptTokens, ulong[] blockHashes, int maxTokens, Func<int, string?> text, ISimSink sink, double at, bool external, bool chat, double apiSeconds)
     {
         Id = id; PromptTokens = promptTokens; BlockHashes = blockHashes; MaxTokens = maxTokens; Text = text; Sink = sink; ArrivedAt = at; External = external;
+        Chat = chat; ApiSeconds = apiSeconds;
     }
 
     public long Id { get; }
     public bool External { get; }
+    /// <summary>Sent as chat messages (templated and tokenized by the API server), not as token ids.</summary>
+    public bool Chat { get; }
+    /// <summary>Its time in the HTTP request and the API server, before the scheduler sees it.</summary>
+    public double ApiSeconds { get; }
     public int PromptTokens { get; }
     public int MaxTokens { get; }
     public double ArrivedAt { get; }
@@ -279,10 +297,11 @@ public sealed class SimEngine
 
     // ---- requests ------------------------------------------------------------------------------
 
-    public SimRequest Submit(int promptTokens, ulong[] blockHashes, int maxTokens, Func<int, string?> text, ISimSink sink, double at, bool external = false)
+    public SimRequest Submit(int promptTokens, ulong[] blockHashes, int maxTokens, Func<int, string?> text, ISimSink sink, double at, bool external = false, bool chat = false)
     {
         if (at > Now && _step is null) Now = at;
-        var r = new SimRequest(++_nextId, Math.Max(1, promptTokens), blockHashes, Math.Max(1, maxTokens), text, sink, at, external);
+        int tokens = Math.Max(1, promptTokens);
+        var r = new SimRequest(++_nextId, tokens, blockHashes, Math.Max(1, maxTokens), text, sink, at, external, chat, Spec.ApiSeconds(tokens, chat));
         _arriving.Add(r);
         _byId[r.Id] = r;
         return r;
@@ -317,7 +336,7 @@ public sealed class SimEngine
             if (_step is null)
             {
                 // Idle until the next request is past the API server, if that's before t: start there, not at t.
-                double next = _arriving.Count > 0 ? _arriving.Min(a => a.ArrivedAt) + Spec.RequestOverheadSeconds : double.MaxValue;
+                double next = _arriving.Count > 0 ? _arriving.Min(a => a.ArrivedAt + a.ApiSeconds) : double.MaxValue;
                 if (next > Now && next <= t) { Now = next; continue; }
                 if (t > Now) Now = t;
                 return;
@@ -331,7 +350,7 @@ public sealed class SimEngine
         for (int i = 0; i < _arriving.Count; i++)
         {
             var r = _arriving[i];
-            if (r.ArrivedAt + Spec.RequestOverheadSeconds > now + 1e-12) continue;
+            if (r.ArrivedAt + r.ApiSeconds > now + 1e-12) continue;
             _arriving.RemoveAt(i--);
             _waiting.Add(r);
         }
@@ -503,7 +522,7 @@ public sealed class SimEngine
         {
             r.AdmittedAt = now;
             r.CachedTokens = Math.Min(cached, r.PromptTokens);
-            _queue.Observe(Math.Max(0, now - r.ArrivedAt - Spec.RequestOverheadSeconds));   // vLLM times its queue from when it gets the request
+            _queue.Observe(Math.Max(0, now - r.ArrivedAt - r.ApiSeconds));   // vLLM times its queue from when it gets the request
         }
         return true;
     }

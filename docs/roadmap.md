@@ -241,9 +241,16 @@ holds that order.
   - `tools/observe/story_timeline.py` prints a recording's timeline in the time a card's `clock_s` reads (polls with
     prefix-cache hits, each call's TTFT and time per token, tools), and `--skeleton` writes a story file to fill in.
     CONTRIBUTING.md has the steps.
-  - Next: more stories (preemption on a real card, a burst). And a calibration the stories showed: a 2,200-token
-    chat call spends about 45 ms outside vLLM's engine (the chat template, tokenizing, HTTP), where the simulator
-    allows 8 ms, Lab 11's figure for prompts sent as token ids.
+  - Next: more stories (preemption on a real card, a burst).
+- **The chat path (built):** the stories showed a 2,200-token chat call spending about 45 ms outside vLLM's engine,
+  where the simulator allowed 8 ms, Lab 11's figure for prompts sent as token ids. The guess was the chat template and
+  tokenizing. Measured on the 3070 (vLLM 0.19.1, Qwen3-0.6B, the same cached prompt sent as chat and as token ids,
+  back to back, twelve pairs per length), they add only 3.2 ms + 1.37 µs a token: 3.4 ms at 206 tokens, 11.7 ms at
+  5,426, about 6 ms at 2,200. The simulator now adds that to chat requests: the agents', and the other client's,
+  which AIPerf sends as chat as the labs run it. The rest of the 45 ms comes with load: with four agent streams
+  running alongside, the chat path's extra grew to about 12 ms (median, with a wide spread) and the whole first token
+  took 45 ms as chat and 34 ms as token ids. The simulator models the waiting for the engine, not the API server's
+  extra under load.
 - **Assist mode (built):** **Assist** turns narration on, slows the simulator to ¼× (0.1×, ¼×, ½× and 1× are there
   in Simulated as well as in replays), and adds a **Now:** line under the buttons that explains the moment: a queue
   and its cause (KV cache full, or the token budget), a preemption, prefill, decode with its floor, a tool call. The
@@ -255,8 +262,8 @@ holds that order.
   the 3070: 29.7 µs a token through the weights, and attention, 3.12 ms per (1,000 tokens)², which grows with the
   square of the context and counts cached tokens too. Both scale with the card's BF16 compute. A request also spends
   8 ms in the HTTP request and vLLM's API server before the scheduler sees it, what Lab 11 measured beyond the
-  engine's steps; it isn't counted as waiting. A test checks the simulated TTFT against Lab 11's at 512, 2,048, 8,192
-  and 15,000 tokens.
+  engine's steps; it isn't counted as waiting. A chat request adds the chat path's time (below). A test checks the
+  simulated TTFT against Lab 11's at 512, 2,048, 8,192 and 15,000 tokens.
 - **Card-aware narration:** a card fires "Memory sets the pace" only where reading the weights is most of a step
   (the 3070, the L40S), and "The fixed cost sets the pace" where it isn't (A100 and up, for a 0.6B model).
 
