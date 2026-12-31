@@ -104,9 +104,15 @@ public sealed class Notebook
     /// <summary>Set by a headless snapshot that runs nothing: looking at a lab must never rewrite its notebook.</summary>
     public static bool ReadOnly { get; set; }
 
+    bool _retired;
+
+    /// <summary>An import replaced this lab's notebook on disk: this copy, still held by the page it was open in,
+    /// never writes again.</summary>
+    public void Retire() => _retired = true;
+
     public void Save()
     {
-        if (ReadOnly) return;
+        if (ReadOnly || _retired) return;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(_file)!);

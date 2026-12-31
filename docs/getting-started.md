@@ -113,6 +113,17 @@ Open **Observe**. With no server it runs its simulator and says SIMULATED.
 2. Pick 1, 4 or 16 agents and press **Run agents**. With 16, the queue forms: their prompts don't all fit in the KV cache at once.
 3. **Stop server** frees the GPU. A server started from any lab (Lab 2's, say) works too: press Live.
 
+### Moving to another machine
+
+On **Start here**, **Export progress…** saves your progress in one `.zip`: every lab's notebook (predictions,
+answers, the stations you've marked) and runs, the Calculator's state and Observe's recordings. Setup's results, the
+card you picked and the logs stay behind, because they describe this machine; Setup checks the new one. The export
+refuses to write a file that holds a key, and names the file to clean.
+
+On the other machine, **Import progress…** shows what the file would change, lab by lab, before anything does. Each
+lab in the file replaces that lab's notebook; labs it doesn't hold stay as they are. What was there first is saved in
+`runs/backups/`. Stop running steps before importing.
+
 ## 10. When something goes wrong
 
 | What you see | What it means | What to do |

@@ -123,6 +123,12 @@
         "target": "TourStartProgress",
         "label": "Progress",
         "at": "tr"
+      },
+      {
+        "n": 3,
+        "target": "TourStartTransfer",
+        "label": "Another machine",
+        "at": "tr"
       }
     ],
     "out": "docs/tour/img/start-hero.png"

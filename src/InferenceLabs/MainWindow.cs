@@ -95,6 +95,8 @@ public sealed class MainWindow : Window
         // The open lab's notebook is the live one; a lab that isn't open is read from disk.
         _app.NotebookFor = id => _views.GetValueOrDefault(id) is LabView v ? v.Ctx.Notebook : Notebook.Load(id);
         _app.ProgressChanged += PaintNav;
+        _app.SaveOpenPages = () => { foreach (var c in _views.Values.OfType<CalculatorView>()) c.Save(); };
+        _app.ProgressImported = ReopenAfterImport;
         _app.UseInCalculator = (rps, source) =>
         {
             Navigate("calculator", null);
@@ -599,6 +601,27 @@ public sealed class MainWindow : Window
     {
         if (_app == null) return;
         await new KeysDialog(_app).ShowDialog(this);
+    }
+
+    /// <summary>
+    /// An import replaced notebooks and the Calculator's state on disk. The pages that hold the old ones are dropped
+    /// (their notebooks retired, so nothing they still do can write over the import) and open again when shown. Nothing
+    /// was running: the import refuses while a step runs. Observe stays: it lists its recordings each time.
+    /// </summary>
+    void ReopenAfterImport()
+    {
+        if (_app == null) return;
+        foreach (var (id, view) in _views.ToList())
+        {
+            if (view is LabView lv)
+            {
+                lv.Ctx.Notebook.Retire();
+                _app.OpenLabs.Remove(lv.Ctx);
+                _views.Remove(id);
+            }
+            else if (view is CalculatorView) _views.Remove(id);
+        }
+        _app.RaiseProgressChanged();
     }
 
     protected override void OnClosing(WindowClosingEventArgs e)

@@ -19,7 +19,7 @@ welcome: the items marked **good first contribution** need no deep knowledge of 
 | 9 | [Share a card's results](#9-share-a-cards-results) | P2 | S | Community tables of decode floors, prefix caching and knees, card by card (built for Labs 2, 3 and 5) |
 | 10 | [AMD, Intel and Apple](#10-amd-intel-and-apple) | P3 | L | The vendor-neutral half of the labs on other GPUs |
 | 11 | [Native Linux and macOS, and releases](#11-native-linux-and-macos-and-releases) | P3 | M | No WSL on Linux; a download instead of a build (Linux and releases built) |
-| 12 | [Learning features](#12-learning-features) | P3 | S–M | Spaced repetition, progress export |
+| 12 | [Learning features](#12-learning-features) | P3 | S–M | Spaced repetition, progress export (export and import built) |
 | 13 | [Observe extras](#13-observe-extras) | P3 | M | Two runs side by side, a replay as a GIF, a router with two replicas (all three built) |
 | 14 | [Accessibility and polish](#14-accessibility-and-polish) | P3 | M | Keyboard-only use, screen readers, a light theme |
 
@@ -375,8 +375,15 @@ The order follows demand and testers: whoever has the card and runs the labs mak
 
 ## 12. Learning features
 
-- Spaced repetition of the explain-it-back questions across labs.
-- Export your progress and answers, to continue on another machine.
+- **Progress export and import (built):** **Export progress…** on Start here writes one `.zip` with every lab's
+  notebook and runs, the Calculator's state and Observe's recordings, and a manifest. Setup's results, the card picked
+  by hand, logs and backups stay on the machine, and the export refuses a file that holds something shaped like a key
+  (or the value of one set in the environment), naming the file. **Import progress…** checks the whole file first
+  (names that would leave `runs/`, sizes, the format), lists what it would replace lab by lab, saves what's there in
+  `runs/backups/`, unpacks into a folder of its own and only then moves the files in. A notebook's run folders are
+  renamed for the new machine. It refuses while a step runs, and the pages that held the old notebooks open again
+  from the imported ones.
+- Next: spaced repetition of the explain-it-back questions across labs.
 - More Recall-mode cards in the Calculator.
 
 ## 13. Observe extras

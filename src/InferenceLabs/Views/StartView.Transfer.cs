@@ -1,0 +1,258 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Platform.Storage;
+
+namespace InferenceLabs;
+
+/// <summary>
+/// Start here's "Moving to another machine?" line: your progress exported to one file, and imported from one, with
+/// what an import would replace shown before anything changes.
+/// </summary>
+public sealed partial class StartView
+{
+    string? _transferNote;
+    bool _transferBad, _transferBusy;
+    PendingImport? _pending;
+
+    /// <param name="Temp">The file was copied to a temporary one to be read, and is deleted afterwards.</param>
+    sealed record PendingImport(string File, string Shown, ProgressArchive.Preview Preview, bool Temp);
+
+    static readonly FilePickerFileType ProgressFile = new("Tokenpath progress") { Patterns = ["*.zip"] };
+
+    Control Transfer()
+    {
+        if (_pending is { } p) return ImportCard(p);
+        var row = new WrapPanel { Orientation = Orientation.Horizontal };
+        row.Children.Add(Ui.T("Moving to another machine?", 13, Skin.Dim, wrap: false).Also(t =>
+        {
+            t.VerticalAlignment = VerticalAlignment.Center;
+            t.Margin = new Thickness(0, 0, 10, 0);
+        }));
+        var export = Small(Ui.Btn(_transferBusy ? "Working…" : "Export progress…", Export));
+        ToolTip.SetTip(export, "Your notebooks, runs and answers, the Calculator's state and Observe's recordings, in one .zip. " +
+                               "Setup's results, the card you picked, logs and keys stay on this machine.");
+        var import = Small(Ui.Btn("Import progress…", Import));
+        ToolTip.SetTip(import, "Read a progress file. It shows what it would replace before anything changes, and keeps a backup of what's here.");
+        export.IsEnabled = import.IsEnabled = !_transferBusy;
+        row.Children.Add(export);
+        row.Children.Add(import);
+        var box = Ui.V(6, row);
+        if (_transferNote is { } note)
+            box.Children.Add(Wide(Ui.T(note, 13, _transferBad ? Skin.CriticalText : Skin.GoodText), 900));
+        return Ui.Tour(box, "TourStartTransfer");
+    }
+
+    static Button Small(Button b)
+    {
+        b.FontSize = 13;
+        b.MinHeight = 30;
+        b.Padding = new Thickness(12, 4);
+        b.Margin = new Thickness(0, 0, 8, 0);
+        return b;
+    }
+
+    void Note(string? text, bool bad)
+    {
+        _transferNote = text;
+        _transferBad = bad;
+        Changed();
+    }
+
+    void Busy(bool on)
+    {
+        _transferBusy = on;
+        Changed();
+    }
+
+    /// <summary>Why an import must wait, or null: a running step writes to its notebook.</summary>
+    string? Running() =>
+        _app.RunningSteps().FirstOrDefault() is ({ } lab, { } step)
+            ? $"Stop the steps that are running first (Lab {lab.Lab.Number}: {step.Title}). An import replaces notebooks, and a running step writes to its own."
+            : null;
+
+    static string Count(int n, string one) => n == 1 ? $"1 {one}" : $"{n:N0} {one}s";
+
+    async void Export()
+    {
+        if (_transferBusy || Notebook.ReadOnly) return;
+        _app.SaveOpenPages?.Invoke();
+        var items = ProgressArchive.Collect(Paths.Runs);
+        if (items.Count == 0)
+        {
+            Note("Nothing to export yet: your progress starts with your first prediction, answer or run.", false);
+            return;
+        }
+        Busy(true);
+        try
+        {
+            if (await Task.Run(() => ProgressArchive.FindKey(items)) is { } hit)
+            {
+                Note(ProgressArchive.KeyMessage(hit), true);
+                return;
+            }
+            if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+            var file = await storage.SaveFilePickerAsync(new FilePickerSaveOptions
+            {
+                Title = "Export your progress",
+                SuggestedFileName = $"tokenpath-progress-{DateTime.Now:yyyy-MM-dd}.zip",
+                DefaultExtension = "zip",
+                FileTypeChoices = [ProgressFile],
+            });
+            if (file == null) return;
+            if (file.TryGetLocalPath() is { } local)
+            {
+                // Inside runs/, the next export would carry this one too.
+                if (IsInside(local, Paths.Runs))
+                {
+                    Note("Not exported: pick a folder outside the runs folder, which the export reads.", true);
+                    return;
+                }
+                await Task.Run(() => ProgressArchive.WriteTo(items, local));
+            }
+            else
+            {
+                await using var s = await file.OpenWriteAsync();
+                if (s.CanSeek) s.SetLength(0);
+                await Task.Run(() => ProgressArchive.Write(items, s));
+            }
+            int labs = items.Select(i => i.Name.Split('/')[0]).Where(t => t.StartsWith("lab", StringComparison.Ordinal)).Distinct().Count();
+            Note($"Exported {Count(labs, "lab")} ({Count(items.Count, "file")}, {Mb(items.Sum(i => i.Bytes))}) to {file.Name}. " +
+                 "On the other machine: Start here → Import progress….", false);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Note("Not exported: " + ex.Message, true); }
+        finally { Busy(false); }
+    }
+
+    static bool IsInside(string path, string folder)
+    {
+        var f = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var cmp = OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal;
+        return Path.GetFullPath(path).StartsWith(f, cmp);
+    }
+
+    static string Mb(long bytes) => bytes < 1 << 20 ? $"{Math.Max(1, bytes >> 10):N0} KB" : $"{bytes / 1048576.0:0.#} MB";
+
+    async void Import()
+    {
+        if (_transferBusy || Notebook.ReadOnly) return;
+        if (Running() is { } why) { Note(why, true); return; }
+        if (TopLevel.GetTopLevel(this)?.StorageProvider is not { } storage) return;
+        var files = await storage.OpenFilePickerAsync(new FilePickerOpenOptions
+        {
+            Title = "Import your progress",
+            AllowMultiple = false,
+            FileTypeFilter = [ProgressFile],
+        });
+        if (files.Count == 0) return;
+        var picked = files[0];
+        if (picked.TryGetLocalPath() is { } local) { await PreviewImport(local, picked.Name); return; }
+        // Not a file on this machine's disk (a portal or a phone's storage): read through a temporary copy.
+        var temp = Path.Combine(Path.GetTempPath(), "tokenpath-import-" + Guid.NewGuid().ToString("N")[..8] + ".zip");
+        try
+        {
+            await using var src = await picked.OpenReadAsync();
+            await using var dst = File.Create(temp);
+            await src.CopyToAsync(dst);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            try { File.Delete(temp); } catch { }
+            Note("Can't read that file: " + ex.Message, true);
+            return;
+        }
+        await PreviewImport(temp, picked.Name, temp: true);
+    }
+
+    /// <summary>
+    /// What Import progress… does once a file is picked: reads and checks it, then shows what it would change, or why
+    /// it can't be imported. Nothing changes until Import is pressed. <paramref name="temp"/>: a copy, deleted when done.
+    /// </summary>
+    public async Task PreviewImport(string path, string shown, bool temp = false)
+    {
+        Busy(true);
+        try
+        {
+            var preview = await Task.Run(() => ProgressArchive.Inspect(path));
+            if (_pending is { } old && old.File != path) Forget(old);
+            _pending = new PendingImport(path, shown, preview, temp);
+            temp = false; // kept until the import is done or cancelled
+            _transferNote = null;
+        }
+        catch (ProgressArchive.ArchiveException ex) { _transferNote = ex.Message; _transferBad = true; }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { _transferNote = "Can't read that file: " + ex.Message; _transferBad = true; }
+        finally
+        {
+            if (temp) try { File.Delete(path); } catch { }
+            Busy(false);
+        }
+    }
+
+    Control ImportCard(PendingImport p)
+    {
+        var list = Ui.V(3);
+        void Line(string s) => list.Children.Add(Ui.T("• " + s, 13.5, Skin.Soft));
+        foreach (var id in p.Preview.Labs.OrderBy(id => Lab(id)?.Number ?? int.MaxValue).ThenBy(id => id, StringComparer.Ordinal))
+        {
+            var lab = Lab(id);
+            if (lab == null) { Line($"{id}: not a lab in this copy of Tokenpath; its files go to runs/{id}"); continue; }
+            var name = $"Lab {lab.Number}: {lab.Title}";
+            if (p.Preview.Notebooks.TryGetValue(id, out var nb) && lab.IsReady)
+            {
+                var (fd, ft) = nb.Progress(lab);
+                var (hd, _) = Route.Progress(_app, lab);
+                Line($"{name}: {fd} of {ft} steps in the file, {hd} here. The file's notebook replaces this one; its runs are added.");
+            }
+            else if (p.Preview.Notebooks.ContainsKey(id)) Line($"{name}: the file's notebook replaces this one.");
+            else Line($"{name}: runs only, added. The notebook here stays.");
+        }
+        if (p.Preview.Calculator) Line("The Calculator's last workload and recall: the file's replace these.");
+        if (p.Preview.Recordings > 0) Line($"{Count(p.Preview.Recordings, "Observe recording")}: added.");
+
+        var made = p.Preview.Created is { } c ? $", made {c.ToLocalTime().ToString("d MMM yyyy, HH:mm", CultureInfo.InvariantCulture)}" : "";
+        var go = Small(Ui.Btn(_transferBusy ? "Importing…" : "Import", () => DoImport(p), "nv"));
+        var cancel = Small(Ui.Btn("Cancel", () => { Forget(p); _pending = null; Note(null, false); }));
+        go.IsEnabled = cancel.IsEnabled = !_transferBusy;
+        var body = Ui.V(10,
+            Ui.T($"Import {p.Shown}{made}?", 15, Skin.Ink, FontWeight.SemiBold),
+            list,
+            Wide(Ui.T("Labs the file doesn't hold stay as they are. What's here now is saved first, in runs/backups/.", 13, Skin.Dim), 900),
+            new WrapPanel { Orientation = Orientation.Horizontal, Children = { go, cancel } });
+        if (_transferNote is { } note) body.Children.Add(Wide(Ui.T(note, 13, _transferBad ? Skin.CriticalText : Skin.GoodText), 900));
+        return Ui.Tour(Ui.Card(body, 14, Skin.CardHi), "TourStartTransfer");
+    }
+
+    static void Forget(PendingImport p)
+    {
+        if (p.Temp) try { File.Delete(p.File); } catch { }
+    }
+
+    async void DoImport(PendingImport p)
+    {
+        if (_transferBusy) return;
+        if (Running() is { } why) { Note(why, true); return; }
+        _app.SaveOpenPages?.Invoke();
+        Busy(true);
+        try
+        {
+            var r = await Task.Run(() => ProgressArchive.Import(p.File, Paths.Runs));
+            _pending = null;
+            Forget(p);
+            _app.ProgressImported?.Invoke();
+            var labs = r.Labs.Count > 0 ? Count(r.Labs.Count, "lab") + ", " : "";
+            _transferNote = $"Imported {labs}{Count(r.Files, "file")}." +
+                            (r.Backup is { } b ? $" What was here before is saved as runs/{Path.GetRelativePath(Paths.Runs, b).Replace('\\', '/')}." : "");
+            _transferBad = false;
+        }
+        catch (ProgressArchive.ArchiveException ex)
+        {
+            _pending = null;
+            Forget(p);
+            _transferNote = ex.Message;
+            _transferBad = true;
+        }
+        finally { Busy(false); }
+    }
+}

@@ -18,6 +18,16 @@ public sealed class AppState
     /// <summary>Every lab page opened so far: a server started in one keeps running when you leave it.</summary>
     public List<LabContext> OpenLabs { get; } = new();
 
+    /// <summary>Writes what open pages keep in memory (the Calculator saves on close), before an export or import.</summary>
+    public Action? SaveOpenPages { get; set; }
+
+    /// <summary>After an import: the pages that read the old notebooks open again from the imported ones.</summary>
+    public Action? ProgressImported { get; set; }
+
+    /// <summary>The steps running now, in every open lab: an import waits until they've stopped.</summary>
+    public IEnumerable<(LabContext Lab, StepView Step)> RunningSteps() =>
+        OpenLabs.SelectMany(l => l.Steps.Where(s => s.IsRunning).Select(s => (l, s)));
+
     /// <summary>A GPU step running in a lab other than this one, if any.</summary>
     public (LabContext Lab, StepView Step)? RunningGpuStep(LabContext except)
     {

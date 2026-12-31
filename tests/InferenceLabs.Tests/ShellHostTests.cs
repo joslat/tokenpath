@@ -158,13 +158,13 @@ public class ShellHostTests
     }
 
     [Fact]
-    public void The_runner_reports_a_host_it_cannot_start_in_the_hosts_words()
+    public async Task The_runner_reports_a_host_it_cannot_start_in_the_hosts_words()
     {
         var host = new MissingHost();
         var runner = new ShellRunner(host);
         var said = new List<string>();
         runner.Output += (s, _) => said.Add(s);
-        var code = runner.RunAsync("echo hi").GetAwaiter().GetResult();
+        var code = await runner.RunAsync("echo hi");
         Assert.Equal(-1, code);
         Assert.Contains(host.Unavailable + "\n", said);
         Assert.False(runner.IsRunning);
