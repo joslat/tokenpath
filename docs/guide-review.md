@@ -979,7 +979,7 @@ Lows fixed: the remaining WSL, Ubuntu and Windows wording on Linux (the keys pan
 the "setup" pill, the preamble's note, the dashboard's status, Observe's server rows and endpoint tooltip, Lab 2's
 memory tile, the guide's needs); Lab 5's check now fails on WSL 1 instead of passing with an error bubble; Lab 12's
 cleanup shows its free-space bubble on Linux; Lab 5's disk check on Linux asks Docker for its root folder; the
-commands that pick C: test `/proc/version` as well as `/mnt/c`; the host tests no longer assume Windows (round 39 fixed one more that did); the README's Linux
+commands that pick C: test `/proc/version` as well as `/mnt/c`; the host tests no longer assume Windows (rounds 39 and 40 fixed two more tests that did); the README's Linux
 steps say to change into the unpacked folder; the setup guide mentions the `docker` group. On Linux the check of what a
 new terminal sees now starts from a fresh login, not from the app's own environment.
 
@@ -1003,6 +1003,7 @@ medium, all fixed:**
   by SIGHUP closes it with exit code 0.
 - Lab 5's disk check on Linux stopped with no output when Docker couldn't answer (not installed, not running, or you
   not in the `docker` group), before its fallback to the root disk. It now carries on. Checked with a failing `docker`.
+  (Round 40 found it stopped two lines later, at `docker system df`, and fixed that.)
 - Lab 9 couldn't work on Linux: nothing installed kubectl, which Docker Desktop brings on Windows. Its first step now
   installs kubectl v1.37.0 (kind v0.33.0's default node is v1.37.0) when none is found, checked against its published
   SHA-256; the guide's need and the Linux notes say so. The download itself wasn't run here, where kubectl exists.
@@ -1022,3 +1023,32 @@ check on Linux; Setup's checks run a non-login shell while runs run a login one,
 Checks after the fixes: the content checks pass; the tests pass: InferenceLabs 237 (3 skipped without WSL); Observe's
 and the Calculator's code didn't change in this round (263 and 73 passed in round 38). In WSL: a signal burst, the
 launcher through a symlink with CDPATH set, its single-instance check, and the disk step with Docker failing.
+
+## Round 40: the round 39 fixes
+
+One fresh reviewer read round 39's fixes on both hosts. **No high or medium issue.** Five lows and one doubt, all
+fixed:
+
+- Lab 9 on Windows with Docker Desktop stopped (the doubt): its kubectl disappears with it, so the step would have
+  downloaded one into `~/.local/bin` that then shadowed Docker Desktop's. The download now runs on native Linux only;
+  in WSL the "No kubectl" bubble says to start Docker Desktop. The download goes into a private temporary folder,
+  removed afterwards, instead of a fixed `/tmp/kubectl`.
+- Lab 5's disk check, with Docker not answering on Linux, called the root disk "Docker's disk" and then stopped at
+  `docker system df`. It names the root disk, says Docker didn't answer, and runs to the end.
+- In the Linux `~/.bashrc` block, `~/.inferencelabs.env` won over a key the environment held under an alias name
+  (`HUGGING_FACE_HUB_TOKEN`, `NGC_API_KEY`), unlike the app's runs. The alias lines now come first.
+- The launchers' "already open" check read the folder's name as a regular expression and matched other users' copies.
+  It escapes the name and looks at your own processes only.
+- A dashboard test still assumed Windows paths; it now uses paths native to the system that runs it.
+
+Checks after the fixes: the content checks pass, and Labs 5 and 9 have an explanation for every chip; the tests pass:
+InferenceLabs 238 (4 skipped without WSL), including a new test of the `~/.bashrc` block's order and, with
+`TOKENPATH_WSL_TESTS=1`, one that runs it in WSL's bash with stand-in keys. In WSL, with the real commands from
+the generated labs and stand-in `docker`, `curl` and `grep`: the disk step with Docker not answering; kubectl with a
+good checksum (installed, `kubectl: OK`), a wrong one (not installed, the step goes on to its bubble) and in WSL (no
+download); its temporary folder is removed each time. The "already open" check, with stand-in programs in folders
+named `copy (1)`, `c++ [x]` and `a.b`: found while running, not before, and `a.b` doesn't match `axb`. With the
+real Linux build and the new release launcher: a second launch says the window is already open, and SIGTERM closes it.
+
+Seen once, not explained: in one of five launches in WSL the app exited within 7 s without a window, a message in
+`runs/tokenpath.log` or any file written; the four launches around it, including one right after closing, stayed up.

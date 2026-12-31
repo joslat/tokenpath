@@ -98,13 +98,13 @@ lab = {
                     "id": "disk",
                     "title": "Room for the image (on C: in Windows)",
                     "kind": "setup",
-                    "explain": "Docker keeps images in a virtual disk on C:, and that disk grows but doesn't shrink by itself. Check the free space before pulling about 11 GB (13 GB on disk).",
-                    "watch": "Free GB on C:, and what Docker's images already take.",
+                    "explain": "Docker keeps images in a virtual disk on C: (on Linux, in its own folder), and that disk grows but doesn't shrink by itself. Check the free space before pulling about 11 GB (13 GB on disk).",
+                    "watch": "Free GB on that drive, and what Docker's images already take.",
                     "command": ("if grep -qi microsoft /proc/version && [ -d /mnt/c ]; then D=/mnt/c; W=C:\n"
-                                "else D=$(docker info 2>/dev/null | awk -F': ' '/Docker Root Dir/ {print $2}' || true); W=\"Docker's disk\"; [ -d \"$D\" ] || D=/; fi\n"
+                                "else D=$(docker info 2>/dev/null | awk -F': ' '/Docker Root Dir/ {print $2}' || true); W=\"Docker's disk\"; [ -d \"$D\" ] || { D=/; W=\"The root disk\"; }; fi\n"
                                 "FREE=$(df -BG --output=avail \"$D\" | tail -1 | tr -dc '0-9')\n"
                                 "echo \"$W has $FREE GB free\"\n"
-                                "docker system df | sed -n 1,2p\n"
+                                "docker system df 2>/dev/null | sed -n 1,2p || echo \"Docker didn't answer: start it before pulling the NIM.\"\n"
                                 "[ \"$FREE\" -ge {{min_free_gb}} ] || { echo \"Less than {{min_free_gb}} GB free: free some space before pulling the NIM.\"; exit 1; }"),
                     "annotations": {
                         "if": "Pick the drive to check: run what follows then when the test succeeds, else what follows else.",
@@ -124,7 +124,8 @@ lab = {
                         "true)": "|| true: if Docker isn't installed, isn't running or won't answer you, carry on with an empty answer instead of stopping the step.",
                         "W=\"Docker's disk\"": "Call it that in the message.",
                         "-d \"$D\"": "Does that folder exist? If Docker isn't installed or running yet…",
-                        "D=/": "…check the root disk instead.",
+                        "D=/": "…check the root disk instead,",
+                        "W=\"The root disk\"": "and call it that.",
                         "fi": "End of the if.",
                         "FREE=$(df": "df reports disk space; $( ) captures it.",
                         "-BG": "In gigabytes.",
@@ -142,6 +143,7 @@ lab = {
                         "df": "Disk use by images, containers and volumes.",
                         "sed": "Stream editor.",
                         "-n 1,2p": "Print only the header and the Images line.",
+                        "\"Docker didn't answer: start it before pulling the NIM.\"": "Said instead when Docker isn't installed, isn't running or won't answer you; the free-space check still runs.",
                         "[": "Test a condition.",
                         "\"$FREE\"": "The free space…",
                         "-ge {{min_free_gb}}": "…is at least the minimum?",
@@ -153,6 +155,7 @@ lab = {
                     "bubbles": [
                         {"pattern": "^(.+) has (\\d+) GB free", "kind": "info", "title": "{2} GB free on {1}", "text": "The NIM image takes about 13 GB, plus its model cache."},
                         {"pattern": "Less than (\\d+) GB free", "kind": "error", "title": "Not enough room", "text": "Free some space on that drive, or skip the NIM: station 6's vLLM path needs no image."},
+                        {"pattern": "^Docker didn't answer", "kind": "warn", "title": "Docker isn't reachable", "text": "Start Docker (on Windows, Docker Desktop with WSL integration for Ubuntu; on Linux, the docker service, with you in the docker group), then run this again."},
                     ],
                 },
                 {

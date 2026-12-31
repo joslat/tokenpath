@@ -6,6 +6,40 @@ namespace InferenceLabs.Tests;
 /// <summary>Where the labs' bash runs: WSL on Windows, the machine's own bash on Linux. Only the host differs.</summary>
 public class ShellHostTests
 {
+    [Fact]
+    public void The_bashrc_block_names_aliases_first_then_reads_the_key_file_on_Linux_only()
+    {
+        var linux = Readiness.BashrcBlock(wsl: false, nvSrc: "NGC_API_KEY", hfSrc: "HUGGING_FACE_HUB_TOKEN");
+        int alias = linux.IndexOf("export HF_TOKEN=\"$HUGGING_FACE_HUB_TOKEN\"", StringComparison.Ordinal);
+        int file = linux.IndexOf(". \"$HOME/.inferencelabs.env\"", StringComparison.Ordinal);
+        int ngc = linux.IndexOf("export NGC_API_KEY=", StringComparison.Ordinal);
+        Assert.True(alias >= 0 && file > alias && ngc > file);    // an alias in the environment wins over the file, as in the runs
+        Assert.DoesNotContain("\r", linux);
+        var wsl = Readiness.BashrcBlock(wsl: true, nvSrc: null, hfSrc: "HUGGING_FACE_INFERENCE_LABS_READ");
+        Assert.DoesNotContain(".inferencelabs.env\"; then", wsl);          // in WSL the keys come from Windows alone
+        Assert.Contains("export HF_TOKEN=\"$HUGGING_FACE_INFERENCE_LABS_READ\"", wsl);
+    }
+
+    [Fact]
+    public void In_bash_the_block_keeps_an_environment_key_and_fills_a_missing_one_from_the_file()
+    {
+        if (Environment.GetEnvironmentVariable("TOKENPATH_WSL_TESTS") != "1") { Assert.Skip("set TOKENPATH_WSL_TESTS=1 to run the block in WSL's bash"); return; }
+        var block = Readiness.BashrcBlock(wsl: false, nvSrc: null, hfSrc: "HUGGING_FACE_HUB_TOKEN");
+        // Stand-in values in a scratch HOME: the file holds an older token and a key the environment lacks.
+        var script = "set -u; H=$(mktemp -d); trap 'rm -rf \"$H\"' EXIT; export HOME=$H\n" +
+            "printf 'export HF_TOKEN=old\\nexport NVIDIA_API_KEY=fromfile\\n' > \"$H/.inferencelabs.env\"\n" +
+            "unset HF_TOKEN NVIDIA_API_KEY NGC_API_KEY; export HUGGING_FACE_HUB_TOKEN=new\n" +
+            "eval \"$1\"\n" +
+            "echo \"hf=$HF_TOKEN nv=$NVIDIA_API_KEY ngc=$NGC_API_KEY left=${__il_nv-none}\"\n";
+        var psi = new System.Diagnostics.ProcessStartInfo("wsl.exe") { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
+        foreach (var a in new[] { "-d", "Ubuntu-24.04", "--exec", "bash", "-c", script, "block", block }) psi.ArgumentList.Add(a);
+        using var p = System.Diagnostics.Process.Start(psi)!;
+        string output = p.StandardOutput.ReadToEnd(), errors = p.StandardError.ReadToEnd();
+        p.WaitForExit(30000);
+        Assert.True(p.ExitCode == 0, errors);
+        Assert.Equal("hf=new nv=fromfile ngc=fromfile left=none", output.Trim());
+    }
+
     /// <summary>Runs a test with another host, then puts the machine's back (the tests don't run in parallel).</summary>
     static void With(ShellHost host, Action test)
     {

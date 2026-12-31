@@ -49,7 +49,7 @@ if defined PAGE (
   start "" "app\InferenceLabs.exe"
 )
 """
-LINUX_LAUNCHER = """#!/bin/sh
+LINUX_LAUNCHER = r"""#!/bin/sh
 # Tokenpath (LLM Inference Performance Lab), ready to run: no .NET install needed.
 #
 #   ./tokenpath.sh               opens Start here (Setup first while something blocks Lab 1)
@@ -62,7 +62,9 @@ LINUX_LAUNCHER = """#!/bin/sh
 # start, go to runs/tokenpath.log.
 here=$(dirname -- "$(readlink -f -- "$0")")
 app="$here/app/InferenceLabs"
-if pgrep -f -x -- "$app( .*)?" >/dev/null 2>&1; then
+# Already open, by you? (The folder's name is escaped: pgrep reads a regular expression.)
+pat=$(printf '%s' "$app" | sed 's/[][\.*^$(){}+?|]/\\&/g')
+if pgrep -u "$(id -u)" -f -x -- "$pat( .*)?" >/dev/null 2>&1; then
   echo "Tokenpath is already open: use that window."
   exit 0
 fi

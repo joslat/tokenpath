@@ -15,7 +15,9 @@ if ! dotnet --list-sdks 2>/dev/null | grep -q '^10\.'; then
 fi
 
 app=src/InferenceLabs/bin/Release/net10.0/InferenceLabs
-if pgrep -f -x -- "$(pwd)/$app( .*)?" >/dev/null 2>&1; then
+# Already open, by you? (The folder's name is escaped: pgrep reads a regular expression.)
+pat=$(printf '%s' "$(pwd)/$app" | sed 's/[][\.*^$(){}+?|]/\\&/g')
+if pgrep -u "$(id -u)" -f -x -- "$pat( .*)?" >/dev/null 2>&1; then
   echo "Tokenpath is already open: use that window, or close it and run start-labs.sh again"
   echo "so it can rebuild with any changes."
   exit 0

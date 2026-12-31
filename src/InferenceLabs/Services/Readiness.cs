@@ -278,20 +278,7 @@ public static class Readiness
             if (next != cur) Environment.SetEnvironmentVariable("WSLENV", next, EnvironmentVariableTarget.User);
         }
 
-        var lines = new StringBuilder();
-        lines.AppendLine("# " + Marker);
-        lines.AppendLine(wsl ? "# The keys live in Windows user environment variables and reach WSL through WSLENV."
-                             : "# The keys come from your environment, else from ~/.inferencelabs.env (what Set keys... saves).");
-        lines.AppendLine("# Here they also get the standard names the tools look for. No key values are stored in this file.");
-        if (!wsl)   // a key your environment already has wins, as in the app's runs
-            lines.AppendLine("if [ -f \"$HOME/.inferencelabs.env\" ]; then __il_nv=\"${NVIDIA_API_KEY:-}\"; __il_hf=\"${HF_TOKEN:-}\"; . \"$HOME/.inferencelabs.env\"; "
-                + "if [ -n \"$__il_nv\" ]; then export NVIDIA_API_KEY=\"$__il_nv\"; fi; if [ -n \"$__il_hf\" ]; then export HF_TOKEN=\"$__il_hf\"; fi; unset __il_nv __il_hf; fi");
-        if (hfSrc != null && hfSrc != "HF_TOKEN")
-            lines.AppendLine($"if [ -z \"${{HF_TOKEN:-}}\" ] && [ -n \"${{{hfSrc}:-}}\" ]; then export HF_TOKEN=\"${hfSrc}\"; fi");
-        if (nvSrc != null && nvSrc != "NVIDIA_API_KEY")
-            lines.AppendLine($"if [ -z \"${{NVIDIA_API_KEY:-}}\" ] && [ -n \"${{{nvSrc}:-}}\" ]; then export NVIDIA_API_KEY=\"${nvSrc}\"; fi");
-        lines.AppendLine("if [ -z \"${NGC_API_KEY:-}\" ] && [ -n \"${NVIDIA_API_KEY:-}\" ]; then export NGC_API_KEY=\"$NVIDIA_API_KEY\"; fi");
-        lines.AppendLine("# <<< inference-labs keys <<<");
+        var lines = BashrcBlock(wsl, nvSrc, hfSrc);
         var script =
             "f=\"$HOME/.bashrc\"\n" +
             $"if grep -q {ScriptBuilder.Quote(Marker)} \"$f\" 2>/dev/null; then echo present; exit 0; fi\n" +
@@ -300,6 +287,27 @@ public static class Readiness
             "echo added\n";
         var (code, stdout) = await ShellRunner.Capture(script, 15000);
         return code == 0 && (stdout.Contains("added") || stdout.Contains("present")) ? null : wsl ? "Couldn't update ~/.bashrc in WSL." : "Couldn't update ~/.bashrc.";
+    }
+
+    /// <summary>The block Fix it appends to ~/.bashrc: the standard names from aliases, on Linux the key file for what's
+    /// still missing (a key the environment has wins, as in the app's runs), then NGC_API_KEY. It holds no key values.</summary>
+    public static string BashrcBlock(bool wsl, string? nvSrc, string? hfSrc)
+    {
+        var lines = new StringBuilder();
+        lines.AppendLine("# " + Marker);
+        lines.AppendLine(wsl ? "# The keys live in Windows user environment variables and reach WSL through WSLENV."
+                             : "# The keys come from your environment, else from ~/.inferencelabs.env (what Set keys... saves).");
+        lines.AppendLine("# Here they also get the standard names the tools look for. No key values are stored in this file.");
+        if (hfSrc != null && hfSrc != "HF_TOKEN")
+            lines.AppendLine($"if [ -z \"${{HF_TOKEN:-}}\" ] && [ -n \"${{{hfSrc}:-}}\" ]; then export HF_TOKEN=\"${hfSrc}\"; fi");
+        if (nvSrc != null && nvSrc != "NVIDIA_API_KEY")
+            lines.AppendLine($"if [ -z \"${{NVIDIA_API_KEY:-}}\" ] && [ -n \"${{{nvSrc}:-}}\" ]; then export NVIDIA_API_KEY=\"${nvSrc}\"; fi");
+        if (!wsl)   // a key your environment already has (under its name or an alias, above) wins, as in the app's runs
+            lines.AppendLine("if [ -f \"$HOME/.inferencelabs.env\" ]; then __il_nv=\"${NVIDIA_API_KEY:-}\"; __il_hf=\"${HF_TOKEN:-}\"; . \"$HOME/.inferencelabs.env\"; "
+                + "if [ -n \"$__il_nv\" ]; then export NVIDIA_API_KEY=\"$__il_nv\"; fi; if [ -n \"$__il_hf\" ]; then export HF_TOKEN=\"$__il_hf\"; fi; unset __il_nv __il_hf; fi");
+        lines.AppendLine("if [ -z \"${NGC_API_KEY:-}\" ] && [ -n \"${NVIDIA_API_KEY:-}\" ]; then export NGC_API_KEY=\"$NVIDIA_API_KEY\"; fi");
+        lines.AppendLine("# <<< inference-labs keys <<<");
+        return lines.ToString().Replace("\r\n", "\n");
     }
 
     // ------------------------------------------------------------------ online
