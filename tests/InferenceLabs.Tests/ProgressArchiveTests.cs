@@ -998,7 +998,8 @@ public class ProgressArchiveTests
             Directory.Delete(Path.Combine(b.Dir, ".import-cut00008", "old"), recursive: true);   // nothing set aside
             var said = ProgressArchive.Recover(b.Dir)!.Value;
             Assert.True(said.Failed);
-            Assert.Contains($"Its backup, runs/backups/{Path.GetFileName(backup)}, can't be read.", said.Text);
+            Assert.Contains($"(its backup can't be read as a zip). That backup is runs/backups/{Path.GetFileName(backup)}.", said.Text);
+            Assert.DoesNotContain("backup it can't", said.Text);
             Assert.DoesNotContain("puts it back", said.Text);
             Assert.DoesNotContain("/old", said.Text);
         }
@@ -1112,6 +1113,64 @@ public class ProgressArchiveTests
         var why = ProgressArchive.WontTravel([new ProgressArchive.Item($"lab1/{key}.", "x", 1)]);
         Assert.NotNull(why);
         Assert.DoesNotContain(new string('k', 6), why);
+    }
+
+    [Fact]
+    public void With_the_mark_unreadable_and_the_newest_backup_damaged_no_earlier_backup_is_offered()
+    {
+        var zip2 = ExportOf(d => Lab(d, "lab2", "from the first file"));
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            Lab(b.Dir, "lab2", "here");
+            var earlier = ProgressArchive.Import(zip2, b.Dir).Backup!;
+            File.SetLastWriteTimeUtc(earlier, DateTime.UtcNow.AddMinutes(-5));
+            var (_, backup) = CutOff(b.Dir, zip, ".import-cut00013");
+            File.WriteAllText(backup, "not a zip");
+            File.WriteAllText(Path.Combine(b.Dir, ".import-cut00013", "import.json"), "[]");
+            var said = ProgressArchive.Recover(b.Dir)!.Value;
+            Assert.True(said.Failed);
+            Assert.DoesNotContain(Path.GetFileName(earlier), said.Text);
+            Assert.DoesNotContain("puts it back", said.Text);
+        }
+        finally { File.Delete(zip); File.Delete(zip2); }
+    }
+
+    [Fact]
+    public void Whatever_a_stage_throws_the_recovery_says_so_and_goes_on()
+    {
+        var zip = ExportOf(d => Lab(d, "lab1", "from the file"));
+        using var b = new TempRuns();
+        try
+        {
+            CutOff(b.Dir, zip, ".import-cut00014");
+            File.WriteAllText(Path.Combine(b.Dir, ".import-cut00014", "import.json"), "{ \"backup\": \"backups/a\\u0000b.zip\" }");
+            var said = ProgressArchive.Recover(b.Dir)!.Value;
+            Assert.True(said.Failed);
+            Assert.Contains("runs/backups/", said.Text);
+        }
+        finally { File.Delete(zip); }
+    }
+
+    [Fact]
+    public void The_export_s_name_checks_mask_before_they_cut_and_follow_the_import_s_rules()
+    {
+        var key = "hf_" + new string('k', 34);
+        var why = ProgressArchive.WontTravel([new ProgressArchive.Item("lab1/" + new string('a', 50) + key + ".", "x", 1)]);
+        Assert.NotNull(why);
+        Assert.DoesNotContain(new string('k', 6), why);
+        // The import checks notebook.json's spelling in lab folders only.
+        Assert.Null(ProgressArchive.WontTravel([new ProgressArchive.Item("calculator/Notebook.json", "x", 1), new ProgressArchive.Item("observe/Notebook.json", "x", 1)]));
+        // A notebook too large to import: said so, not "can't be read".
+        var big = ProgressArchive.WontTravel([new ProgressArchive.Item("lab1/notebook.json", "x", 17L << 20)]);
+        Assert.Contains("larger than a notebook can be (16 MB)", big);
+        // A damaged one: the advice that works (opening the lab writes nothing until a change).
+        using var a = new TempRuns();
+        Put(a.Dir, "lab2/notebook.json", "{ cut off");
+        var broken = ProgressArchive.WontTravel(ProgressArchive.Collect(a.Dir));
+        Assert.Contains("change anything in it", broken);
+        Assert.DoesNotContain("save it again", broken);
     }
 
     [Fact]

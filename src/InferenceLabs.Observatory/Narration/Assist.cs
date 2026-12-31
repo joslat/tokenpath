@@ -53,14 +53,20 @@ public sealed class AssistNarrator
             if (!double.IsNaN(_preemptions) && pre > _preemptions) _preemptedAt = hubNow;
             _preemptions = pre;
         }
-        var (kind, text, main) = Situation(V, Raw, hubNow - _preemptedAt < PreemptionSeconds);
+        // A preemption is "now" for a moment, or until its line has shown (a line it waited behind delays it): never lost.
+        bool unshown = _preemptedAt > _shownPreemptedAt && hubNow - _preemptedAt < MinSeconds + PreemptionSeconds;
+        bool preemptNow = hubNow - _preemptedAt < PreemptionSeconds || unshown;
+        // A preemption's line that has had its hold gives way to what the queue is doing, even while more come:
+        // the next one shows once that line has had its second.
+        if (_kind == "preempt" && !unshown && (wall - _kindAt >= HoldSeconds || hubNow - _kindHub >= HoldSeconds)) preemptNow = false;
+        var (kind, text, main) = Situation(V, Raw, preemptNow);
         double running = double.IsFinite(Raw("now_running")) ? Raw("now_running") : Raw("running");
         bool Up(double s) => wall - _shownAt >= s || hubNow - _shownHub >= s;
         bool KindUp(double s) => wall - _kindAt >= s || hubNow - _kindHub >= s;
         bool show = _kind == null
             // A preemption is an instant: its line shows at once (unless the line after the last one hasn't had its
             // second), and holds with the numbers of that moment.
-            || (kind == "preempt" && (_kind != "preempt" ? !_afterPreempt || Up(MinSeconds) || Passing(_kind)
+            || (kind == "preempt" && (_kind != "preempt" ? !_afterPreempt || KindUp(MinSeconds) || Passing(_kind)
                                                          : _preemptedAt > _shownPreemptedAt && Up(MinSeconds)))
             || (_kind == "preempt" ? kind != "preempt" && (KindUp(HoldSeconds) || (kind is "idle" or "done" && Up(MinSeconds)))
                 : kind != _kind ? Up(MinSeconds) || Passing(_kind)
@@ -180,7 +186,7 @@ public sealed class AssistNarrator
             }
         }
         if (preemptedJustNow)
-            return ("preempt", $"Preemption: the KV cache ran out of blocks, so vLLM paused a running request, freed its cache and recomputes it when there's room. {AfterPreempt("")}, KV cache {N(kv)}% full.", double.NaN);
+            return ("preempt", $"Preemption: the KV cache ran out of blocks, so vLLM paused a running request, freed its cache and recomputes it when there's room. {AfterPreempt("")}, KV cache {N(kv)}% full {(sim ? "now" : "at that reading")}.", double.NaN);
         if (waiting > 0 && known)
             return (int)why switch
             {
@@ -211,12 +217,16 @@ public sealed class AssistNarrator
                 : $"Prefill: the engine is computing a prompt, a chunk per step. A request gets its first token once its whole prompt is in.{shared}", pending);
         }
         if (unsure) return Unsure();
+        // A server's count of prompts in prefill unknown (a queue, a preemption or a nearly full cache since the last
+        // idle reading): a long prompt may share these steps without the line knowing.
+        string maybe = !sim && double.IsNaN(pending) && stepsKnown && !mixed
+            ? " The server's counters can't show a prompt in prefill just now (after a queue, a preemption or a nearly full cache), so one may share these steps." : "";
         if (running >= 2)
-            return ("decode", Decode($"Decode: {N(running)} sequences share each step. A step reads {cost}, plus each sequence's KV cache", "every one of them"), pace);
+            return ("decode", Decode($"Decode: {N(running)} sequences share each step. A step reads {cost}, plus each sequence's KV cache", "every one of them") + maybe, pace);
         if (running == 1)
             return ("alone", mixed
                 ? $"One sequence decoding: each step reads {cost} for a single token.{MixedNote()} More users would share that cost."
-                : $"One sequence decoding: each step reads {cost} for a single token{(pace > 0 ? $": {N(pace, "0.0")} ms per token" : "")}. More users would share that cost.", pace);
+                : $"One sequence decoding: each step reads {cost} for a single token{(pace > 0 ? $": {N(pace, "0.0")} ms per token" : "")}. More users would share that cost.{maybe}", pace);
         // Sent but not yet counted: a server's metrics are read a poll behind what the agents send; the simulator's
         // counts are this moment's, so there the requests are still on their way into the engine.
         if (inflight > 0)

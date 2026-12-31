@@ -1434,3 +1434,35 @@ Checks after the fixes:
 - Taking out each fix fails its test. Checked for:
   - Assist and the hub: the old fallback, re-anchoring when queries equal credits, the full cache, a preemption, the idle base, the running count, the preemption hold, the line after a preemption, the simulator's count, the "nothing waiting" wording;
   - the import: the earlier backup, the mark's shape (with the wider catch out too), deleting around a held mark, the recovered marker, the damaged file, the notebook check, the masked name.
+
+## Round 50: no high issue; a preemption that could vanish, and a count a stopped request inflated
+
+Two fresh reviewers. One drove Assist on a virtual clock over the 4 bundled recordings and the learner's own 6, at 1×
+and 4×, plus 7 Simulated scenarios through the controller. The other checked round 49's import change. **No high
+issue. Assist had two medium; the import had none.** All are fixed, each with a test that fails when its fix is
+taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R50-1 | medium | Round 49's gate could lose a preemption, a regression. The line after a preemption held its second, but a preemption counts as "now" for only 0.75 s, so one arriving early in that second never showed. Every refresh of the line restarted the gate. In Simulated burst at 1×, preemption 9 never reached the line. | A preemption stays due until its line has shown (at most 1.75 s), and the second counts from the line's first showing. A preemption line past its hold also gives way to the queue's line while preemptions keep coming, so a burst at ¼× no longer shows "Preemption" for 8 s straight. Tests. |
+| R50-2 | medium | A request stopped before its first token was queried at admission and never credited. The pending count kept that prompt, trusted, and said "12,000 prompt tokens… haven't finished prefill" while only AIPerf decoded. The simulator behaves so; for vLLM 0.19 it was suspected, since no recording has an abort. | An agent request that ends before its first token makes the count unknown until the next reading known to have nothing pending. A request another client stops isn't seen; the hub's comment says so. Test. |
+
+Lows fixed:
+- Assist:
+  - With the count unknown on a server (after a queue, a preemption or a nearly full cache), a decode line now adds that a prompt in prefill may share these steps, rather than claiming pure decode. Test.
+  - The cache level that makes the count unknown is 85%, not 90%. With the 3070's cache of about 20,000 tokens and 2,048-token chunks, a try can fail above about 90%; 85% leaves room. Test.
+  - "ran out of blocks… KV cache 15% full" now says "at that reading": the blocks may be freed by then. Test.
+- Import:
+  - Export's advice for a damaged notebook said "save it again", but the app has no save. It now says to change anything in the lab, so it is written again. A notebook over 16 MB gets its own message. Test.
+  - With the mark unreadable and the newest backup damaged, an earlier import's backup was still offered. Only the newest is considered now. Test.
+  - "its backup it can't be read as a zip", followed by a second sentence saying the same, is one clear sentence. Test.
+  - A long name was cut before it was masked, so part of a key could show. Names are masked first, then cut, everywhere. Test.
+  - Anything one stage throws inside a recovery is caught there: the other stages are still checked, and the message no longer promises a retry that won't happen. The window's fallback text is masked. Test.
+  - Export refused `calculator/Notebook.json`, which the import accepts. The spelling is checked in lab folders only, as the import does. Test.
+
+Checks after the fixes:
+- Tests: InferenceLabs 306 (4 skipped without WSL), Observatory 299 (3 skipped without a server), InferenceSizer 73.
+- The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
+- Taking out each fix fails its test. Checked for:
+  - Assist and the hub: the preemption due until shown, the gate from the line's first showing, the give-way after the hold, the 85% cutoff, the stopped request, the unknown-prefill note, the KV figure's moment. Three of the first tests passed with their fix taken out; they were rewritten until they failed.
+  - the import: the newest backup only, mask before cut, lab-folder spelling, the size message, the zip sentence, the per-stage catch.

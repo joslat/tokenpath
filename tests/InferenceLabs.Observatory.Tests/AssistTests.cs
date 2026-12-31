@@ -144,7 +144,7 @@ public class AssistTests
         Assert.Contains("gets a token every 4.4 ms", a.Describe(V([.. model, ("running", 16), ("itl_ms", 4.4), ("prefill_tokps", 0), ("tokps", 3600)]), 1, 0));
         a.Reset();
         // No pace read yet: no "0.0 ms".
-        string none = a.Describe(V([.. model, ("running", 4), ("tokps", 900)]), 1, 0);
+        string none = a.Describe(V([.. model, ("running", 4), ("tokps", 900), ("prefill_pending", 0)]), 1, 0);
         Assert.DoesNotContain("0.0 ms", none);
         Assert.EndsWith("KV cache.", none);
         a.Reset();
@@ -211,6 +211,23 @@ public class AssistTests
         // A preemption: its request is queried again when admitted again.
         Read(5.35, 2, 0, 202000, 216000, pre: 1);
         Assert.Null(hub.PrefillPendingTokens);
+        Read(5.85, 0, 0, 216000, 216000, pre: 1);
+        // 85% full at a reading: a chunk's try can fail before the next.
+        Read(6.35, 2, 0, 216000, 228000, kv: 0.86, pre: 1);
+        Assert.Null(hub.PrefillPendingTokens);
+        Read(6.85, 0, 0, 228000, 228000, pre: 1);
+        // One of the agents' requests stopped before its first token: its query is never credited.
+        hub.BeginBatch(1, 6.9);
+        long id = hub.CallStarted(0, AgentStep.Plan, 12000, 64, 6.9);
+        Read(7.35, 2, 0, 228000, 240000, pre: 1);
+        Assert.Equal(12000, hub.PrefillPendingTokens);
+        hub.CallFailed(id, "stopped", cancelled: true, 7.4);
+        Read(7.85, 1, 0, 228000, 240000, pre: 1);
+        Assert.Null(hub.PrefillPendingTokens);                       // not "12,000 still in prefill" while AIPerf decodes
+        Read(8.35, 1, 0, 230000, 242000, pre: 1);
+        Assert.Null(hub.PrefillPendingTokens);
+        Read(8.85, 0, 0, 230000, 242000, pre: 1);
+        Assert.Equal(0, hub.PrefillPendingTokens);
     }
 
     [Fact]
@@ -224,6 +241,56 @@ public class AssistTests
         a.Reset();
         // Unknown (a queue before it) and tokens decoded: still decode.
         Assert.StartsWith("Decode: 16 sequences", a.Describe(V(("running", 16), ("tokps", 900), ("itl_ms", 12.4), ("prefill_tokps", 25000), ("hit", 0)), 1, 0));
+    }
+
+    [Fact]
+    public void With_the_server_s_prefill_count_unknown_the_decode_line_says_a_prompt_may_share_its_steps()
+    {
+        const string note = "The server's counters can't show a prompt in prefill just now";
+        Assert.Contains(note, new AssistNarrator().Describe(V(("running", 4), ("tokps", 900), ("itl_ms", 6)), 1, 0));
+        Assert.Contains(note, new AssistNarrator().Describe(V(("running", 1), ("tokps", 120), ("itl_ms", 7.6)), 1, 0));
+        Assert.DoesNotContain(note, new AssistNarrator().Describe(V(("running", 4), ("tokps", 900), ("itl_ms", 6), ("prefill_pending", 0)), 1, 0));
+        // The simulator always knows.
+        Assert.DoesNotContain(note, new AssistNarrator().Describe(V(("running", 4), ("now_running", 4), ("now_waiting", 0), ("prefill_now", 0), ("step_ms", 6), ("tokps", 900)), 1, 0));
+    }
+
+    [Fact]
+    public void A_preemption_while_the_line_after_the_last_has_its_second_shows_once_that_second_is_up()
+    {
+        (string, double)[] Q(double pre, double waiting = 6) => [("preemptions", pre), ("running", 6), ("waiting", waiting), ("kv", 97)];
+        AssistNarrator After()
+        {
+            var n = new AssistNarrator();
+            n.Describe(V(Q(0)), 1.0, 1.0);
+            Assert.StartsWith("Preemption", n.Describe(V(Q(1)), 1.1, 1.1));
+            Assert.StartsWith("6 requests waiting", n.Describe(V(Q(1)), 3.7, 3.7));       // its hold over: the line after
+            return n;
+        }
+        // A preemption 0.1 s into the line after: held behind it, and not lost though its 0.75 s pass meanwhile.
+        var a = After();
+        Assert.StartsWith("6 requests waiting", a.Describe(V(Q(2)), 3.8, 3.8));
+        Assert.StartsWith("6 requests waiting", a.Describe(V(Q(2)), 4.6, 4.6));
+        Assert.StartsWith("Preemption", a.Describe(V(Q(2)), 4.75, 4.75));
+        // The line after refreshed with new numbers: its second still counts from its first showing.
+        var b = After();
+        Assert.StartsWith("12 requests waiting", b.Describe(V(Q(1, 12)), 4.8, 4.8));
+        Assert.StartsWith("Preemption", b.Describe(V(Q(2, 12)), 4.9, 4.9));
+    }
+
+    [Fact]
+    public void Preemptions_coming_faster_than_the_hold_still_let_the_queue_s_line_show()
+    {
+        var a = new AssistNarrator();
+        a.Describe(V(("preemptions", 0), ("running", 6), ("waiting", 9), ("kv", 97)), 0, 0);
+        bool preempted = false, queueAfter = false;
+        for (int i = 1; i <= 60; i++)
+        {
+            double t = i / 10.0;  // a preemption every 0.5 s, ticks every 0.1 s, for 6 s
+            string line = a.Describe(V(("preemptions", i / 5), ("running", 6), ("waiting", 9), ("kv", 97)), t, t);
+            if (line.StartsWith("Preemption", StringComparison.Ordinal)) preempted = true;
+            else if (preempted && line.StartsWith("9 requests waiting", StringComparison.Ordinal)) queueAfter = true;
+        }
+        Assert.True(preempted && queueAfter);
     }
 
     [Fact]
@@ -253,6 +320,7 @@ public class AssistTests
         a.Describe(V(Q(0, 0)), 1.0, 0);
         string none = a.Describe(V(Q(1, 0)), 1.1, 0.1);
         Assert.Contains("Nothing waiting by then: it is already running again", none);
+        Assert.Contains("KV cache 97% full at that reading", none);       // the cache it ran out of may be freed by then
         Assert.DoesNotContain("0 requests", none);
     }
 

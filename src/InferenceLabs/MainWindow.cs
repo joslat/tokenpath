@@ -99,7 +99,7 @@ public sealed class MainWindow : Window
             _instance = ProgressArchive.HoldInstance(Paths.Runs);
             // Whatever a damaged stage throws, the app still opens; the stage stays for the next start to try.
             try { _app.ImportRecovery = ProgressArchive.Recover(Paths.Runs); }
-            catch (Exception ex) { _app.ImportRecovery = ($"Tokenpath couldn't check for an import that was cut off ({ex.Message.TrimEnd('.')}). It will try again at the next start.", true); }
+            catch (Exception ex) { _app.ImportRecovery = ($"Tokenpath couldn't finish checking for an import that was cut off ({ProgressArchive.Mask(ex.Message).TrimEnd('.')}). What an import sets aside is kept in runs/backups/.", true); }
         }
         _app.AutoRecheck = o.SnapshotPath == null; // a snapshot runs nothing it wasn't asked to
         // The open lab's notebook is the live one; a lab that isn't open is read from disk.
