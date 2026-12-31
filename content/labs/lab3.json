@@ -544,7 +544,7 @@
       "id": "fit",
       "step": "serve-cache",
       "label": "Prefixes that fit in the KV cache",
-      "metric": "log:kv_tokens/prefix",
+      "metric": "log:kv_tokens/prefix@shared-cache",
       "unit": "",
       "hint": "KV tokens ÷ 4,000"
     },

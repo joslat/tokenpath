@@ -43,7 +43,7 @@ public class NarrationTests
         foreach (var idea in new[] { "prefill", "decode", "time to first token", "continuous batching", "kv cache", "queue", "preempt", "prefix cache", "tool" })
             Assert.Contains(idea, all);
         Assert.Contains(script.Cues, c => c.Pause);
-        // The file documents exactly the names a cue may use (a name it documents but the registry lacks fails to load).
+        // The file documents exactly the names a cue may use: the registry's (a cue using a name outside it fails to load).
         using var doc = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(ContentFolder(), "narration.json")));
         var documented = doc.RootElement.GetProperty("_values").EnumerateObject().Select(p => p.Name).Order(StringComparer.Ordinal);
         Assert.Equal(NarrationNames.Values.Keys.Order(StringComparer.Ordinal), documented);

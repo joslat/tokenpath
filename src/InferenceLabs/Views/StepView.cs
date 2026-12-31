@@ -71,6 +71,9 @@ public sealed class StepView : Border
     WslRunner? _runner;
     BubbleMatcher? _matcher;
     DateTime _start;
+    /// <summary>The parameters as the command was built from them, at its start: a box edited during a long run
+    /// doesn't change what the run is recorded with.</summary>
+    Dictionary<string, string>? _startParams;
     State _state = State.NotRun;
     string _stateDetail = "";
     string _runDirArg = "";
@@ -558,6 +561,7 @@ public sealed class StepView : Border
             _console.AppLine("$ " + line, Skin.Nv, bold: true);
         _matcher = new BubbleMatcher(_s.Bubbles, _ctx.Glossary.Bubbles.Where(b => b.Id == null || !_s.Suppress.Contains(b.Id)));
         _start = DateTime.UtcNow;
+        _startParams = _ctx.ParamSnapshot();
         if (!string.IsNullOrWhiteSpace(_s.Watch)) _feed.Add("watch", "What to watch", Plain(_ctx.Prose(_s.Watch)), "start");
         if (_s.IsHosted && _s.Requests > 0) _ctx.Budget.Add(_s.Requests);
 
@@ -614,7 +618,7 @@ public sealed class StepView : Border
                 Requests = _s.Requests,
                 Kind = _s.Kind,
                 Model = _s.IsHosted ? (ModelIn(command) ?? _ctx.Param("model")) : "",
-                Params = _ctx.ParamSnapshot(),
+                Params = _startParams ?? _ctx.ParamSnapshot(),
             };
             _ctx.Notebook.Runs.Add(rec);
             _ctx.Notebook.Save();
@@ -765,7 +769,7 @@ public sealed class StepView : Border
                 Seconds = Math.Round((DateTime.UtcNow - _start).TotalSeconds, 2),
                 ExitCode = 0,
                 Kind = "service",
-                Params = _ctx.ParamSnapshot(),
+                Params = _startParams ?? _ctx.ParamSnapshot(),
             });
             _ctx.Notebook.Save();
             FillMeasured();

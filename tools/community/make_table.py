@@ -37,7 +37,13 @@ VARIANTS = {"bf16", "bf16-eager", "awq-int4"}
 
 
 def is_num(v) -> bool:
-    return isinstance(v, (int, float)) and not isinstance(v, bool)
+    """A JSON number the app can read as a double: not a bool, and not an integer past a double's range."""
+    if not isinstance(v, (int, float)) or isinstance(v, bool):
+        return False
+    try:
+        return abs(float(v)) <= sys.float_info.max
+    except OverflowError:
+        return False
 
 
 def problems(name: str, r: dict) -> list[str]:

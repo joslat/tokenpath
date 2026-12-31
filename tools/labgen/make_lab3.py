@@ -180,7 +180,7 @@ lab = {
         },
     ],
     "predictions": [
-        {"id": "fit", "step": "serve-cache", "label": "Prefixes that fit in the KV cache", "metric": "log:kv_tokens/prefix", "unit": "",
+        {"id": "fit", "step": "serve-cache", "label": "Prefixes that fit in the KV cache", "metric": "log:kv_tokens/prefix@shared-cache", "unit": "",
          "hint": "KV tokens ÷ 4,000"},
         {"id": "hit_one", "step": "shared-cache", "label": "Prompt tokens from the cache (%)", "metric": "file:hits.txt:\\(([\\d.]+)%\\)", "unit": "%",
          "hint": "prefix ÷ (prefix + new) ≈ 4,000 ÷ 4,400"},

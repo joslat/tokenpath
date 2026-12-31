@@ -414,7 +414,8 @@ public sealed class LabContext
     /// <summary>
     /// The measured value behind a prediction. Metric syntax:
     /// "time_to_first_token.p50" (the step's latest AIPerf run) ·
-    /// "log:kv_tokens[@step][/divisor]" (a vLLM server log, see ServerLog) ·
+    /// "log:kv_tokens[@step][/divisor[@step]]" (a vLLM server log, see ServerLog; a parameter divisor is read at its own
+    /// step's run when it names one, else at this step's) ·
     /// "sweep:max:metric.stat" · "sweep:at:16:metric.stat" ·
     /// "sweep:last_under:metric.stat:limit" (highest concurrency whose value is still ≤ limit; limit is a number or a parameter id) ·
     /// "sweep:top" (the highest concurrency measured) · "sweep:peak_at:metric.stat" (the concurrency where the metric is largest).
@@ -428,7 +429,14 @@ public sealed class LabContext
                 var body = metric[4..];
                 double div = 1;
                 // A parameter divisor as it was at the step's run, like the report's step-bound values.
-                if (body.IndexOf('/') is int sl and > 0) { var d = body[(sl + 1)..]; div = Num(d) ?? Num(ParamAtRun(d, stepId)) ?? 1; body = body[..sl]; }
+                if (body.IndexOf('/') is int sl and > 0)
+                {
+                    var d = body[(sl + 1)..];
+                    string dStep = stepId;
+                    if (d.IndexOf('@') is int da and > 0) { dStep = d[(da + 1)..]; d = d[..da]; }
+                    div = Num(d) ?? Num(ParamAtRun(d, dStep)) ?? 1;
+                    body = body[..sl];
+                }
                 var step = stepId;
                 if (body.IndexOf('@') is int at and > 0) { step = body[(at + 1)..]; body = body[..at]; }
                 return ServerLog.ForStep(this, step)?.Get(body) / div;

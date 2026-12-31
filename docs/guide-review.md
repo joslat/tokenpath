@@ -829,3 +829,25 @@ one in the last digit; and the lows of round 30.
 Checks after the fixes: the content checks pass (including the new share-block check), the generators reproduce
 every lab, chipcheck and guidecheck are clean, and the tests pass: InferenceLabs 225 (3 skipped without WSL),
 Observatory 263 (2 skipped without python or a live server).
+
+## Round 32: the round 31 fixes
+
+One fresh reviewer checked round 31's fixes. No high; two mediums, both fixed:
+
+| # | Severity | Found | Fixed |
+|---|---|---|---|
+| R32-1 | medium | A result could still mix runs: do Lab 3 with one model, switch models and run steps 2 to 4 again, and step 6 from the first model was shared under the second; Lab 5's floor could come from another model than the sweep. Settings had the same gap. | Every step a result reads, and every server it maps, must have run with the result's model and each shared setting its command uses; otherwise the report names the steps to run again ("steps 5 and 6 ran with the model …"). Tested for a model and for one setting. |
+| R32-2 | medium | Round 31 read the knee's target at the sweep, but Lab 2's "ITL alone allows" tile, Lab 5's chart target line and the energy section's level still read today's targets, so a changed target made them disagree. | All of them read the targets as the sweep ran with them. |
+
+Lows fixed as well: Lab 3's fit prediction reads its prefix at step 3's run, as the report does (a log measure's
+divisor can name its step); a run is recorded with the parameters it started with, not those at its end (a box edited
+during a long sweep no longer changes its record); the restart message lists every step to run again at once and
+applies only to the server whose model and KV cache are read; the community table rejects a number past a double's
+range instead of crashing; the packager checks src/ for uncommitted changes too (the app is built from them) and
+shows git's own error; the narration file's floor_ms text matches the registry.
+
+Left as low: the lows of rounds 30 and 31.
+
+Checks after the fixes: the content checks pass, the generators reproduce every lab, chipcheck and guidecheck are
+clean, and the tests pass: InferenceLabs 226 (3 skipped without WSL), Observatory 263 (2 skipped without python or a
+live server).

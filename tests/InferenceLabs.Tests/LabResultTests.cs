@@ -195,7 +195,36 @@ public class LabResultTests
         var ctx = Lab3Measured(tmp);
         ctx.Notebook.Runs.Add(new RunRecord { StepId = "serve-cache", StartedUtc = DateTime.UtcNow, RunDir = RunDir(tmp.Dir, "lab3", "serve-cache2", kv: 30_000), Params = ctx.ParamSnapshot() });
         var (view, w) = Show(ctx);
-        Assert.Contains("Not yet: step 2 (Start vLLM (prefix caching on, the default)) was started again after step 3 ran, so its model and KV cache may not be the ones step 3 measured: run step 3 again.", Texts(view));
+        Assert.Contains("Not yet: step 2 (Start vLLM (prefix caching on, the default)) was started again after steps 3 and 4 ran, so its model and KV cache may not be the ones measured: run them again.", Texts(view));
+        w.Close();
+    }
+
+    /// <summary>Every step a result reads, and every server it maps, must have run with the result's model and shared
+    /// settings: the whole lab done with one model, then steps 2 to 4 again with another, leaves steps 5 and 6 behind.</summary>
+    [AvaloniaFact]
+    public void Steps_left_from_another_model_or_setting_are_named_to_run_again()
+    {
+        using var tmp = new TempRuns();
+        var ctx = Lab3Measured(tmp);
+        ctx.Notebook.Params["model"] = "Qwen/Qwen3-1.7B";
+        var t = DateTime.UtcNow;
+        void Again(string step, string dir, int s) => ctx.Notebook.Runs.Add(new RunRecord { StepId = step, StartedUtc = t.AddSeconds(s), RunDir = dir, Params = ctx.ParamSnapshot() });
+        Again("serve-cache", RunDir(tmp.Dir, "lab3", "serve-cache-b", kv: 18_000), 1);
+        Again("shared-cache", RunDir(tmp.Dir, "lab3", "shared-cache-b", ttft: 70, tokS: 800, hits: "prefix cache: 140,000 of 168,000 prompt tokens (83.3%)"), 2);
+        Again("many", RunDir(tmp.Dir, "lab3", "many-b", ttft: 250, tokS: 550, hits: "prefix cache: 40,000 of 192,000 prompt tokens (20.8%)"), 3);
+        var (view, w) = Show(ctx);
+        Assert.Contains("Not yet: steps 5 and 6 ran with the model Qwen/Qwen3-0.6B, not Qwen/Qwen3-1.7B (or another setting that differs): run them again.", Texts(view));
+
+        // A shared setting changed for one step only (step 6 run again with 8 users): that step is named.
+        ctx.Notebook.Params["model"] = "Qwen/Qwen3-0.6B";
+        ctx.Notebook.Runs.RemoveAll(r => r.StartedUtc >= t || r.StepId == "shared-nocache");
+        ctx.Notebook.Params["users"] = "8";
+        Again("shared-nocache", RunDir(tmp.Dir, "lab3", "shared-nocache-c", ttft: 300, tokS: 700, hits: "prefix cache: 0 of 168,000 prompt tokens (0.0%)"), 3);
+        ctx.Notebook.Params.Remove("users");
+        var view2 = new ReportView(ctx);
+        w.Content = view2;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Contains("Not yet: step 6 (The same agents, no cache) ran with \"Users at once\" 8, not 4: run it again.", Texts(view2));
         w.Close();
     }
 

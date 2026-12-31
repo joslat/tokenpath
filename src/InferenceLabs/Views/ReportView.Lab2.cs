@@ -210,7 +210,8 @@ public sealed partial class ReportView
 
         // ------------------------------------------------ the throughput–latency curve
         var pts = sweeps.GetValueOrDefault("sweep") ?? new List<AiperfResult>();
-        double itlSlo = ParamNum("itl_slo", 25), ttftSlo = ParamNum("ttft_slo", 500);
+        // The targets the sweep ran with, as the prediction reads them: change them later and the two still agree.
+        double itlSlo = ParamNum("itl_slo", 25, "sweep"), ttftSlo = ParamNum("ttft_slo", 500, "sweep");
         var good = pts.Where(p => p.ErrorCount == 0).ToList();
         var peak = good.OrderByDescending(p => p.Get("output_token_throughput") ?? 0).FirstOrDefault();
         var inSlo = good.Where(p => p.Get("inter_token_latency", "p95") <= itlSlo && p.Get("time_to_first_token", "p95") <= ttftSlo).OrderByDescending(p => p.Concurrency).FirstOrDefault();
@@ -371,8 +372,9 @@ public sealed partial class ReportView
         return Section(h, sub, body);
     }
 
-    double ParamNum(string id, double def) =>
-        double.TryParse(_ctx.Param(id), System.Globalization.NumberStyles.Float, Inv, out var v) ? v : def;
+    /// <summary>A number parameter: as it is now, or as it was at a step's run (a sweep's targets are the ones it ran with).</summary>
+    double ParamNum(string id, double def, string? atStep = null) =>
+        double.TryParse(atStep is null ? _ctx.Param(id) : _ctx.ParamAtRun(id, atStep), System.Globalization.NumberStyles.Float, Inv, out var v) ? v : def;
 
     /// <summary>The GPU step's gpu.csv (nvidia-smi --format csv): header → value.</summary>
     Dictionary<string, string> GpuInfo()

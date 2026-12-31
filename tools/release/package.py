@@ -12,7 +12,8 @@ The zip holds one folder:
     app/               the published app; it finds content/ by walking up from its own folder
     content/ tools/ community/ docs/ README.md CONTRIBUTING.md LICENSE NOTICE
 Only files git tracks are copied, as they are in your working tree, so untracked files (your saved results, notes,
-caches) never end up in the download; it warns when tracked files have uncommitted changes. It needs a git clone.
+caches) never end up in the download; it warns about uncommitted changes, including the app's sources in src/,
+which are built as they are. It needs git and a clone.
 Your runs and notebooks go to runs/ in that folder, as in a clone.
 """
 import argparse
@@ -66,6 +67,8 @@ def copy_tracked(folder: str, stage: Path, skip_top: set[str] = frozenset()) -> 
 
 
 SHIPPED = ["content", "community", "docs", "tools", "README.md", "CONTRIBUTING.md", "LICENSE", "NOTICE"]
+# The app is published from the working tree's sources: their changes ship too.
+CHECKED = [*SHIPPED, "src"]
 
 
 def main() -> int:
@@ -78,13 +81,18 @@ def main() -> int:
         return 2
 
     try:
-        dirty = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--untracked-files=no", "--", *SHIPPED],
-                               capture_output=True, text=True, check=True).stdout.strip()
-    except (OSError, subprocess.CalledProcessError):
-        print("This needs a git clone (it ships only the files git tracks): clone the repository and run it there.")
+        st = subprocess.run(["git", "-C", str(ROOT), "status", "--porcelain", "--", *CHECKED], capture_output=True, text=True)
+    except OSError:
+        print("git isn't on PATH: this ships only the files git tracks, so it needs git and a clone of the repository.")
         return 2
+    if st.returncode != 0:
+        print("git couldn't read this folder (it ships only the files git tracks, so it needs a clone): " + st.stderr.strip())
+        return 2
+    dirty = st.stdout.strip()
     if dirty:
-        print("Note: these tracked files have uncommitted changes and ship as they are now:\n  " + dirty.replace("\n", "\n  "))
+        # Untracked files under src/ are compiled into the app; elsewhere they're left out of the zip.
+        print("Note: these files have uncommitted changes; changes under src/ are built into the app and tracked files ship"
+              " as they are now:\n  " + dirty.replace("\n", "\n  "))
 
     out = Path(a.out).resolve()
     name = f"tokenpath-{a.version}-{RID}"

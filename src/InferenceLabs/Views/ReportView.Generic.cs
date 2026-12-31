@@ -56,6 +56,7 @@ public sealed partial class ReportView
         var steps = sh.Results.SelectMany(f => StepsOf(f.Value)).Distinct().ToList();
         var runs = steps.Select(s => _ctx.Notebook.Latest(s)).OfType<RunRecord>().ToList();
         string modelStep = sh.Server ?? steps.FirstOrDefault() ?? "";
+        string model = _ctx.ParamAtRun(sh.Model, modelStep).Trim();
 
         var settings = new SortedDictionary<string, double>(StringComparer.Ordinal);
         foreach (var f in sh.Settings)
@@ -73,10 +74,10 @@ public sealed partial class ReportView
             Driver = reading?.Driver ?? "",
             Engine = CardResult.EngineFrom(_ctx.MeasureText(@"out:^vLLM (\S+)", sh.EngineStep), null),
             Date = (runs.Count > 0 ? runs.Min(x => x.StartedUtc).ToLocalTime() : DateTime.Now).ToString("yyyy-MM-dd", Inv),
-            Model = _ctx.ParamAtRun(sh.Model, modelStep).Trim(),
+            Model = model,
             Settings = settings,
             Results = results,
-            Missing = WrongServer(sh),
+            Missing = WrongServer(sh) ?? MixedRuns(sh, model, steps),
             EngineHint = $"run {Titled(sh.EngineStep)} again",
         };
     }
@@ -99,6 +100,7 @@ public sealed partial class ReportView
     {
         if (sh.Served.Count == 0) return null;
         var servers = sh.Rivals.Concat(sh.Served.Values).ToHashSet();
+        var again = new List<string>();
         foreach (var (step, server) in sh.Served.OrderBy(kv => _ctx.StepNumber(kv.Key)))
         {
             if (_ctx.Notebook.Latest(step) is not RunRecord run) continue;
@@ -107,13 +109,46 @@ public sealed partial class ReportView
             int n = _ctx.StepNumber(step), v = _ctx.StepNumber(server);
             if (by is null) return $"step {n} ran with no server of this lab ready before it: start {Titled(server)}, then run step {n} again";
             if (by.StepId != server) return $"step {n} ran against {Titled(by.StepId)}, not {Titled(server)}: start step {v}, then run step {n} again";
-            // The model and the server's own numbers (its KV cache) are read from the server's latest run: it must be
-            // the one that answered, or a restart with another model would pair its numbers with these.
-            if (_ctx.Notebook.Latest(server) is { } last && last.StartedUtc > run.StartedUtc)
-                return $"{Titled(server)} was started again after step {n} ran, so its model and KV cache may not be the ones step {n} measured: run step {n} again";
+            // The model and the server's KV cache are read from the share block's server's latest run: it must be the
+            // one that answered, or a restart with another model would pair its numbers with these.
+            if (server == sh.Server && _ctx.Notebook.Latest(server) is { } last && last.StartedUtc > run.StartedUtc) again.Add(step);
         }
-        return null;
+        return again.Count == 0 ? null
+            : $"{Titled(sh.Server!)} was started again after {StepList(again)} ran, so its model and KV cache may not be the ones measured: run {(again.Count > 1 ? "them" : "it")} again";
     }
+
+    /// <summary>
+    /// A step the result reads, or a server it maps, whose latest run used another model or another value of a shared
+    /// setting than the result says (its command uses that parameter): Lab 3's step 6 left from an earlier model, or
+    /// station 1's floor from one. Runs recorded before parameters were kept aren't checked.
+    /// </summary>
+    string? MixedRuns(ReportShare sh, string model, IEnumerable<string> steps)
+    {
+        var expected = new List<(string Param, string Label, string Value)> { (sh.Model, "the model", model) };
+        foreach (var f in sh.Settings)
+            if (_ctx.Lab.Values.TryGetValue(f.Value, out var d) && d.Param is { Length: > 0 } p && d.Op is not { Length: > 0 })
+                expected.Add((p, $"\"{f.Label}\"", _ctx.ParamAtRun(p, d.Step).Trim()));
+        var stale = new List<string>();
+        string? why = null;
+        foreach (var step in steps.Concat(sh.Served.Values).Distinct().OrderBy(_ctx.StepNumber))
+        {
+            if (_ctx.Notebook.Latest(step)?.Params is not { } ps) continue;
+            string cmd = _ctx.Lab.Step(step)?.Command ?? "";
+            foreach (var (p, label, value) in expected)
+                if (Regex.IsMatch(cmd, @"\{\{" + Regex.Escape(p) + @"(\.\w+)?\}\}") && ps.TryGetValue(p, out var at) && at.Trim() != value)
+                {
+                    stale.Add(step);
+                    why ??= $"{label} {at.Trim()}, not {value}";
+                    break;
+                }
+        }
+        if (stale.Count == 0) return null;
+        return $"{StepList(stale)} ran with {why}{(stale.Count > 1 ? " (or another setting that differs)" : "")}: run {(stale.Count > 1 ? "them" : "it")} again";
+    }
+
+    /// <summary>"step 3 (Agents sharing one prefix)", or "steps 3 and 6", for a message.</summary>
+    string StepList(List<string> ids) => ids.Count == 1 ? Titled(ids[0])
+        : "steps " + string.Join(", ", ids.Take(ids.Count - 1).Select(id => _ctx.StepNumber(id).ToString(Inv))) + " and " + _ctx.StepNumber(ids[^1]).ToString(Inv);
 
     /// <summary>"step 11 (Serve the model with vLLM)": a step as the share messages name it.</summary>
     string Titled(string id) => $"step {_ctx.StepNumber(id)} ({_ctx.Lab.Step(id)?.Title})";
@@ -360,7 +395,8 @@ public sealed partial class ReportView
                 chart.Series.Add(cs);
             }
             if (ch.Target is { Length: > 0 } tgt &&
-                (double.TryParse(tgt, NumberStyles.Float, Inv, out var tv) || double.TryParse(_ctx.Param(tgt), NumberStyles.Float, Inv, out tv)))
+                // A parameter target as the first series' sweep ran with it, so the line agrees with the knee.
+                (double.TryParse(tgt, NumberStyles.Float, Inv, out var tv) || double.TryParse(_ctx.ParamAtRun(tgt, series.FirstOrDefault().Step), NumberStyles.Float, Inv, out tv)))
                 chart.HLines.Add(($"{Fill(ch.TargetLabel)} {tv:0.##}", tv));
             charts.Add(chart);
         }
