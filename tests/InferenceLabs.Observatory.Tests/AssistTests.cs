@@ -272,7 +272,7 @@ public class AssistTests
             Assert.StartsWith("6 requests waiting", n.Describe(V(Q(1)), 3.7, 3.7));       // its hold over: the line after
             return n;
         }
-        // A preemption 0.1 s into the line after: held behind it, and not lost though its 0.75 s pass meanwhile.
+        // A preemption 0.1 s into the line after: held behind it, and shown once that line has had its second.
         var a = After();
         Assert.StartsWith("6 requests waiting", a.Describe(V(Q(2)), 3.8, 3.8));
         Assert.StartsWith("6 requests waiting", a.Describe(V(Q(2)), 4.6, 4.6));
@@ -286,7 +286,7 @@ public class AssistTests
     [Theory]
     [InlineData(1.0)]      // 1×
     [InlineData(0.25)]     // Assist's slow time: the hub moves a quarter as fast as the wall
-    [InlineData(0.2)]      // the hold and the line after it both inside a preemption's first 0.75 hub s
+    [InlineData(0.2)]      // the hold and the line after it inside 0.75 hub s, round 50's window for "now"
     [InlineData(0.1)]
     [InlineData(0.0)]      // the clock paused, as a narration card that pauses does
     public void One_preemption_shows_once_at_any_speed(double hubPerWall)
@@ -357,12 +357,32 @@ public class AssistTests
         (string, double)[] Q(double pre, double waiting) => [("preemptions", pre), ("running", 6), ("waiting", waiting), ("kv", 97)];
         a.Describe(V(Q(0, 11)), 1.0, 0);
         Assert.StartsWith("Preemption", a.Describe(V(Q(1, 11)), 1.1, 0.1));
-        Assert.StartsWith("Preemption", a.Describe(V(Q(2, 11)), 1.5, 1.2));     // refreshed: a new one
-        Assert.StartsWith("Preemption", a.Describe(V(Q(3, 11)), 2.4, 2.3));     // refreshed again, and still in its hold
+        Assert.StartsWith("Preemption", a.Describe(V(Q(2, 11)), 2.3, 1.3));     // refreshed: a new one
+        Assert.StartsWith("Preemption", a.Describe(V(Q(3, 11)), 3.4, 2.4));     // refreshed again, late in its hold
+        // Past the hold, but refreshed 0.3 s ago: that preemption's line gets its second too.
+        Assert.StartsWith("Preemption", a.Describe(V(Q(3, 11)), 3.7, 2.7));
         // The hold counts from the first: a preemption every second doesn't keep the queue's reason off the line.
-        Assert.StartsWith("11 requests waiting", a.Describe(V(Q(3, 11)), 3.3, 2.7));
-        Assert.StartsWith("11 requests waiting", a.Describe(V(Q(4, 11)), 3.4, 2.8));   // its second first
-        Assert.StartsWith("Preemption", a.Describe(V(Q(5, 11)), 3.9, 3.8));
+        Assert.StartsWith("11 requests waiting", a.Describe(V(Q(3, 11)), 4.5, 3.5));
+        Assert.StartsWith("11 requests waiting", a.Describe(V(Q(4, 11)), 4.6, 3.6));   // its second first
+        Assert.StartsWith("Preemption", a.Describe(V(Q(4, 11)), 5.6, 4.6));
+        // The longest wait: counted just after a refresh late in the hold, it waits for that line's second and then the
+        // next line's, about 1.9 s, and still shows.
+        var w = new AssistNarrator();
+        w.Describe(V(Q(0, 11)), 1.0, 0);
+        w.Describe(V(Q(1, 11)), 1.1, 0.1);
+        Assert.StartsWith("Preemption", w.Describe(V(Q(2, 11)), 3.4, 2.4));     // refreshed late in the hold
+        Assert.StartsWith("Preemption", w.Describe(V(Q(3, 7)), 3.5, 2.5));      // a new one, due
+        Assert.StartsWith("11 requests waiting", w.Describe(V(Q(3, 11)), 4.4, 3.4));
+        string waited = w.Describe(V(Q(3, 11)), 5.4, 4.4);
+        Assert.StartsWith("Preemption", waited);
+        Assert.Contains("7 requests waiting", waited);                           // its own reading's numbers
+        // A replay that jumps ahead: a preemption due behind the line after, by then 2.5 recorded seconds old, is dropped.
+        var j = new AssistNarrator();
+        j.Describe(V(Q(0, 11)), 1.0, 0);
+        j.Describe(V(Q(1, 11)), 1.1, 0.1);
+        Assert.StartsWith("11 requests waiting", j.Describe(V(Q(1, 11)), 3.7, 2.7));
+        Assert.StartsWith("11 requests waiting", j.Describe(V(Q(2, 11)), 3.8, 2.8));
+        Assert.StartsWith("11 requests waiting", j.Describe(V(Q(2, 11)), 6.4, 2.9));
         a.Reset();
         // Nothing waiting at the reading that counted it: the preempted request already runs again.
         a.Describe(V(Q(0, 0)), 1.0, 0);

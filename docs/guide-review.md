@@ -1499,3 +1499,25 @@ Checks after the fixes:
 - The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
 - Every earlier Assist test passes unchanged on the new design.
 - Round 50's Assist fails the new preemption tests (0.2×, 0.1×, paused, late numbers) and the note test. Taking out the no-prefix-cache rule, or the clearing of a shown preemption, fails a test. Narrowing the recovery's catch again fails its test.
+
+## Round 52: a refreshed preemption line gets its second
+
+One fresh reviewer stress-tested round 51's redesign. It replayed every bundled recording and the learner's 6 at 1×,
+¼×, 0.1× and 4× with pausing cards. It also ran Simulated kv-pressure, burst and two-replica runs live and replayed,
+and synthetic preemption patterns from 0.1× to 8× with the clock paused. A short second part checked round 51's import
+change. **No high issue. Assist had one medium; the import had none, for the fifth round running.** Across all of it,
+no preemption showed twice, and nothing was held forever while the clock was paused.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R52-1 | medium | A later preemption refreshes the preemption line after a second, but the hold counted from the line's first showing. A refresh late in the hold stayed up only for what was left of it, sometimes one tick, and that preemption never came back. Story 3's sixth preemption at 1× lands 2.50 s into the hold. Simulated kv-pressure's refreshed lines stayed up 0.4 s. | The line gives way only when its hold is over *and* it has been up a second since its last refresh. The queue's line still shows between bursts. Test. |
+
+Lows fixed:
+- A preemption could expire before it was shown. Counted just after a late refresh, it waits for that line's second and then the next line's, about 1.9 s, past the old 1.75 s. Expiry is now 2.5 hub seconds, so in practice only a replay that jumps ahead drops one. Tests: the longest wait shows with its own numbers; a jump past 2.5 recorded seconds drops it.
+- Two test comments still named round 50's 0.75 s window.
+
+Checks after the fixes:
+- Tests: InferenceLabs 308 (4 skipped without WSL), Observatory 305 (3 skipped without a server), InferenceSizer 73.
+- The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
+- Each change fails a test when taken out: giving way without the refresh's second, no expiry, and the old 1.75 s expiry.
+- Import: after `Apply` returns, everything is either guarded or can't throw. So the wider catch never retires a recovery that worked, and the window's fallback text is true.

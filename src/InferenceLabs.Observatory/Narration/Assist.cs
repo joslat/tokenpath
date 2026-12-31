@@ -18,9 +18,10 @@ public sealed class AssistNarrator
     /// moment that passes (nothing happening, requests on their way), give way at once; but the line that follows a
     /// preemption's stays its second, so the queue it left is read before the next preemption.</summary>
     public const double MinSeconds = 1.0;
-    /// <summary>Hub seconds a preemption waits to be shown (behind a line that hasn't had its second) before it is too
-    /// old to show. A preemption shows once, with the numbers of the reading that counted it.</summary>
-    public const double PreemptionSeconds = 1.75;
+    /// <summary>Hub seconds a preemption may wait to be shown before it is too old to show: longer than its longest
+    /// wait (a refreshed preemption line's second, then the next line's), so in practice only a replay that jumps
+    /// ahead drops one. A preemption shows once, with the numbers of the reading that counted it.</summary>
+    public const double PreemptionSeconds = 2.5;
 
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
@@ -70,16 +71,17 @@ public sealed class AssistNarrator
         if (_due != null && hubNow - _preemptedAt >= PreemptionSeconds) _due = null;      // too old to say "just now"
         bool Up(double s) => wall - _shownAt >= s || hubNow - _shownHub >= s;
         bool KindUp(double s) => wall - _kindAt >= s || hubNow - _kindHub >= s;
-        // A preemption's line past its hold gives way to what the queue is doing, even while more come: one still due
-        // shows once that line has had its second.
-        var preempt = _kind == "preempt" && KindUp(HoldSeconds) ? null : _due;
+        // A preemption's line past its hold, and up a second since its last refresh, gives way to what the queue is
+        // doing, even while more come: one still due shows once that line has had its second.
+        bool preemptDone = _kind == "preempt" && KindUp(HoldSeconds) && Up(MinSeconds);
+        var preempt = preemptDone ? null : _due;
         var (kind, text, main) = Situation(V, Raw, preempt);
         double running = double.IsFinite(Raw("now_running")) ? Raw("now_running") : Raw("running");
         bool show = _kind == null
             // A preemption shows at once (unless the line after the last one hasn't had its second), and a later one
             // refreshes its line once that has been up a second.
             || (kind == "preempt" && (_kind != "preempt" ? !_afterPreempt || KindUp(MinSeconds) || Passing(_kind) : Up(MinSeconds)))
-            || (_kind == "preempt" ? kind != "preempt" && (KindUp(HoldSeconds) || (kind is "idle" or "done" && Up(MinSeconds)))
+            || (_kind == "preempt" ? kind != "preempt" && (preemptDone || (kind is "idle" or "done" && Up(MinSeconds)))
                 : kind != _kind ? Up(MinSeconds) || Passing(_kind)
                 // The same kind: its numbers, or how many requests run, moved a lot.
                 : Up(HoldSeconds) || (Up(MinSeconds) && (Moved(main, _main) || Moved(running, _shownRunning))));
