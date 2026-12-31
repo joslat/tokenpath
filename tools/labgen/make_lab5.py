@@ -101,7 +101,7 @@ lab = {
                     "explain": "Docker keeps images in a virtual disk on C:, and that disk grows but doesn't shrink by itself. Check the free space before pulling about 11 GB (13 GB on disk).",
                     "watch": "Free GB on C:, and what Docker's images already take.",
                     "command": ("if grep -qi microsoft /proc/version && [ -d /mnt/c ]; then D=/mnt/c; W=C:\n"
-                                "else D=$(docker info 2>/dev/null | awk -F': ' '/Docker Root Dir/ {print $2}'); W=\"Docker's disk\"; [ -d \"$D\" ] || D=/; fi\n"
+                                "else D=$(docker info 2>/dev/null | awk -F': ' '/Docker Root Dir/ {print $2}' || true); W=\"Docker's disk\"; [ -d \"$D\" ] || D=/; fi\n"
                                 "FREE=$(df -BG --output=avail \"$D\" | tail -1 | tr -dc '0-9')\n"
                                 "echo \"$W has $FREE GB free\"\n"
                                 "docker system df | sed -n 1,2p\n"
@@ -120,7 +120,8 @@ lab = {
                         "D=$(docker": "…ask Docker where it keeps its images ($( ) captures the answer):",
                         "info": "Docker's settings, one per line…",
                         "2>/dev/null": "(no error message if Docker isn't running)",
-                        "-F': ' '/Docker Root Dir/ {print $2}')": "Split each line at the colon and print what follows \"Docker Root Dir\": usually /var/lib/docker, elsewhere for rootless Docker or Docker Desktop.",
+                        "-F': ' '/Docker Root Dir/ {print $2}'": "Split each line at the colon and print what follows \"Docker Root Dir\": usually /var/lib/docker, elsewhere for rootless Docker or Docker Desktop.",
+                        "true)": "|| true: if Docker isn't installed, isn't running or won't answer you, carry on with an empty answer instead of stopping the step.",
                         "W=\"Docker's disk\"": "Call it that in the message.",
                         "-d \"$D\"": "Does that folder exist? If Docker isn't installed or running yet…",
                         "D=/": "…check the root disk instead.",

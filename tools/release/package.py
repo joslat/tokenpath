@@ -56,19 +56,25 @@ LINUX_LAUNCHER = """#!/bin/sh
 #   ./tokenpath.sh calculator    opens the Calculator
 #   ./tokenpath.sh observe       opens Observe
 #   ./tokenpath.sh lab5          opens a lab: lab1 ... lab12 (or setup)
-# It opens the window in a session of its own (setsid) and returns: closing this terminal or pressing Ctrl-C in it
+# It opens the window in a session of its own (setsid -f) and returns: closing this terminal or pressing Ctrl-C in it
 # leaves the app open. The app reads nothing from the terminal (with the terminal as its input, .NET would adjust it
 # whenever a lab starts a command, and an app in the background is stopped for that). Its messages, if it fails to
 # start, go to runs/tokenpath.log.
-here=$(cd "$(dirname "$0")" && pwd)
+here=$(dirname -- "$(readlink -f -- "$0")")
+app="$here/app/InferenceLabs"
+if pgrep -f -x -- "$app( .*)?" >/dev/null 2>&1; then
+  echo "Tokenpath is already open: use that window."
+  exit 0
+fi
 page=$1
 [ "$page" = observatory ] && page=observe
 mkdir -p "$here/runs"
 log="$here/runs/tokenpath.log"
+echo "--- $(date '+%Y-%m-%d %H:%M:%S') ./tokenpath.sh $page" >> "$log"
 if [ -n "$page" ]; then
-  setsid "$here/app/InferenceLabs" --lab "$page" < /dev/null > "$log" 2>&1 &
+  setsid -f "$app" --lab "$page" < /dev/null >> "$log" 2>&1
 else
-  setsid "$here/app/InferenceLabs" < /dev/null > "$log" 2>&1 &
+  setsid -f "$app" < /dev/null >> "$log" 2>&1
 fi
 echo "Opening Tokenpath. If no window appears, see $log"
 """

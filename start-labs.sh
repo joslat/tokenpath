@@ -7,7 +7,7 @@
 #   ./start-labs.sh lab5           opens a lab: lab1 ... lab12 (or setup)
 #
 # The labs run in this machine's bash; on Windows, start-labs.cmd runs them in WSL.
-cd "$(dirname "$0")" || exit 1
+cd "$(dirname -- "$(readlink -f -- "$0")")" || exit 1
 
 if ! dotnet --list-sdks 2>/dev/null | grep -q '^10\.'; then
   echo "Tokenpath needs the .NET 10 SDK: https://dotnet.microsoft.com/download"
@@ -15,7 +15,7 @@ if ! dotnet --list-sdks 2>/dev/null | grep -q '^10\.'; then
 fi
 
 app=src/InferenceLabs/bin/Release/net10.0/InferenceLabs
-if pgrep -f "$(pwd)/$app( |\$)" >/dev/null 2>&1; then
+if pgrep -f -x -- "$(pwd)/$app( .*)?" >/dev/null 2>&1; then
   echo "Tokenpath is already open: use that window, or close it and run start-labs.sh again"
   echo "so it can rebuild with any changes."
   exit 0
@@ -30,14 +30,15 @@ fi
 
 page=$1
 [ "$page" = observatory ] && page=observe
-# The window opens in a session of its own (setsid), so this terminal is free and closing it leaves the app open.
+# The window opens in a session of its own (setsid -f), so this terminal is free and closing it leaves the app open.
 # The app reads nothing from the terminal (with the terminal as its input, .NET would adjust it whenever a lab starts
 # a command, and an app in the background is stopped for that). Its messages, if it fails to start, go to a log.
 mkdir -p runs
 log="$(pwd)/runs/tokenpath.log"
+echo "--- $(date '+%Y-%m-%d %H:%M:%S') ./start-labs.sh $page" >> "$log"
 if [ -n "$page" ]; then
-  setsid "$(pwd)/$app" --lab "$page" < /dev/null > "$log" 2>&1 &
+  setsid -f "$(pwd)/$app" --lab "$page" < /dev/null >> "$log" 2>&1
 else
-  setsid "$(pwd)/$app" < /dev/null > "$log" 2>&1 &
+  setsid -f "$(pwd)/$app" < /dev/null >> "$log" 2>&1
 fi
 echo "Opening Tokenpath. If no window appears, see $log"

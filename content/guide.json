@@ -657,7 +657,7 @@
           "kind": "setup",
           "check": "docker",
           "label": "Docker, with WSL integration on Windows (Setup)",
-          "why": "kind runs the whole Kubernetes node as one Docker container, and kubectl comes with Docker Desktop's WSL integration."
+          "why": "kind runs the whole Kubernetes node as one Docker container. kubectl comes with Docker Desktop's WSL integration on Windows; on Linux the lab installs it."
         },
         {
           "kind": "setup",

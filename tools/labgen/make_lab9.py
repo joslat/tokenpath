@@ -59,6 +59,7 @@ lab = {
     "params": [
         {"id": "kind_version", "label": "kind version", "default": "v0.33.0", "help": "Checked against its published SHA-256 before it's installed."},
         {"id": "helm_version", "label": "Helm version", "default": "v4.3.3", "help": "Helm 4. Checked against its published SHA-256."},
+        {"id": "kubectl_version", "label": "kubectl version", "default": "v1.37.0", "help": "Installed only when no kubectl is found (on Linux; Docker Desktop brings one on Windows). Checked against its published SHA-256. Keep it within one minor version of kind's node, v1.37."},
         {"id": "cluster", "label": "Cluster name", "default": "inferencelabs"},
         {"id": "port", "label": "Cluster port in WSL", "default": "8090", "help": "Set in content/k8s/kind.yaml: change it there too."},
         {"id": "users", "label": "Users at once", "default": "16"},
@@ -73,9 +74,9 @@ lab = {
             "steps": [
                 {
                     "id": "tools",
-                    "title": "Install kind and Helm",
+                    "title": "Install kind and Helm (and kubectl if missing)",
                     "kind": "setup",
-                    "explain": "Two single-file programs into ~/.local/bin, each checked against its published SHA-256 before it's installed. kubectl comes with Docker Desktop's WSL integration.",
+                    "explain": "Single-file programs into ~/.local/bin, each checked against its published SHA-256 before it's installed. On Windows, kubectl comes with Docker Desktop's WSL integration; on Linux, the step installs it too when none is found.",
                     "watch": "'OK' after each checksum, then three versions.",
                     "command": (
                         "mkdir -p ~/.local/bin\n"
@@ -85,6 +86,9 @@ lab = {
                         "test -x ~/.local/bin/helm || { curl -fsSL --retry 3 --connect-timeout 20 -o /tmp/helm.tgz https://get.helm.sh/helm-{{helm_version}}-linux-amd64.tar.gz && "
                         "curl -fsSL --retry 3 --connect-timeout 20 https://get.helm.sh/helm-{{helm_version}}-linux-amd64.tar.gz.sha256sum | awk '{ print $1 \"  /tmp/helm.tgz\" }' | sha256sum -c && "
                         "tar -xzf /tmp/helm.tgz -C /tmp linux-amd64/helm && install -m 755 /tmp/linux-amd64/helm ~/.local/bin/helm; }\n"
+                        "command -v kubectl >/dev/null || { curl -fsSL --retry 3 --connect-timeout 20 -o /tmp/kubectl https://dl.k8s.io/release/{{kubectl_version}}/bin/linux/amd64/kubectl && "
+                        "curl -fsSL --retry 3 --connect-timeout 20 https://dl.k8s.io/release/{{kubectl_version}}/bin/linux/amd64/kubectl.sha256 | awk '{ print $1 \"  /tmp/kubectl\" }' | sha256sum -c && "
+                        "install -m 755 /tmp/kubectl ~/.local/bin/kubectl; }\n"
                         "kind version\n"
                         "helm version --short\n"
                         "kubectl version --client"),
@@ -126,15 +130,24 @@ lab = {
                         "helm": "Helm's command.",
                         "--short": "Just the version number.",
                         "kubectl": "Kubernetes' command-line client.",
+                        "command": "Ask the shell about a command…",
+                        "-v": "…whether the command after it (kubectl) is on the PATH: Docker Desktop's, or one you installed. If it is, the braces are skipped.",
+                        ">/dev/null": "Don't print where it was found.",
+                        "-o /tmp/kubectl": "Save the download as /tmp/kubectl.",
+                        "https://dl.k8s.io/release/{{kubectl_version}}/bin/linux/amd64/kubectl": "Kubernetes' official kubectl for Linux on x86-64.",
+                        "https://dl.k8s.io/release/{{kubectl_version}}/bin/linux/amd64/kubectl.sha256": "Its published SHA-256 (the hash alone).",
+                        "'{ print $1 \"  /tmp/kubectl\" }'": "The same for kubectl.",
+                        "/tmp/kubectl": "The checked download.",
+                        "~/.local/bin/kubectl": "Where it goes.",
                         "--client": "Only kubectl's own version: there's no cluster yet.",
                     },
                     "bubbles": [
-                        {"pattern": "/tmp/(kind|helm\\.tgz): OK", "kind": "success", "title": "Checksum OK: {1}", "text": "The file is byte for byte what the project published."},
+                        {"pattern": "/tmp/(kind|helm\\.tgz|kubectl): OK", "kind": "success", "title": "Checksum OK: {1}", "text": "The file is byte for byte what the project published."},
                         {"pattern": "FAILED", "kind": "error", "title": "Checksum mismatch", "text": "The download isn't what was published. Nothing was installed; run the step again."},
                         {"pattern": "kind (v[\\d.]+)", "kind": "info", "title": "kind {1}", "text": "Ready."},
                         {"pattern": "^v4\\.[\\d.]+", "kind": "info", "title": "Helm 4", "text": "Ready."},
-                        {"pattern": "Client Version: (v[\\d.]+)", "kind": "info", "title": "kubectl {1}", "text": "From Docker Desktop's WSL integration."},
-                        {"pattern": "kubectl: command not found", "kind": "error", "title": "No kubectl", "text": "Turn on Docker Desktop's WSL integration for Ubuntu (Settings, Resources, WSL integration), then run again."},
+                        {"pattern": "Client Version: (v[\\d.]+)", "kind": "info", "title": "kubectl {1}", "text": "Ready: Docker Desktop's on Windows, or the one this step installed."},
+                        {"pattern": "kubectl: command not found", "kind": "error", "title": "No kubectl", "text": "Its download failed above. On Windows, turning on Docker Desktop's WSL integration for Ubuntu (Settings, Resources, WSL integration) also brings one; then run again."},
                     ],
                 },
                 {

@@ -208,19 +208,20 @@ public sealed class LocalBashHost : ShellHost
     // adjust it, and a process in the background that does so is stopped (SIGTTOU) until it's brought to the front.
     public override ProcessStartInfo OneLine(string bash) => Psi("bash", ["-c", bash], stdin: true);
 
-    // What a terminal opened now would see: a fresh login (~/.profile, which on most systems reads ~/.bashrc), not the
-    // environment this app was started from. An interactive bash takes over the terminal it finds for job control:
-    // in its own session (setsid) it has none.
+    // What a terminal opened now would see: this session's environment without the keys, which a login shell then
+    // sets again from ~/.profile and ~/.bashrc if they're there (keys exported only in the shell that started the app
+    // don't count). An interactive bash takes over the terminal it finds for job control: in its own session (setsid)
+    // it has none.
     public override ProcessStartInfo NewTerminal(string bash)
     {
         var psi = Psi("setsid", ["-w", "bash", "-l", "-i", "-c", bash], stdin: true);
-        var keep = new[] { "HOME", "USER", "LOGNAME", "SHELL", "LANG" }
-            .Select(n => (n, v: Environment.GetEnvironmentVariable(n))).Where(x => x.v != null).ToList();
-        psi.Environment.Clear();
-        foreach (var (n, v) in keep) psi.Environment[n] = v;
-        psi.Environment["PATH"] = "/usr/local/bin:/usr/bin:/bin";
+        foreach (var n in KeyNames) psi.Environment.Remove(n);
         return psi;
     }
+
+    /// <summary>Every variable a key can come in: the standard names, their aliases, and the private ones.</summary>
+    static readonly string[] KeyNames = ["NVIDIA_API_KEY", "NGC_API_KEY", "HF_TOKEN", "HUGGING_FACE_INFERENCE_LABS_READ",
+        "HUGGING_FACE_HUB_TOKEN", "IL_WIN_NVIDIA_API_KEY", "IL_WIN_HF_TOKEN"];
 
     public override string Unavailable => "bash or setsid isn't available on this machine. Install bash and util-linux (setsid) with your package manager.";
 

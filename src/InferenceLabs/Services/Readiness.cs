@@ -281,8 +281,11 @@ public static class Readiness
         var lines = new StringBuilder();
         lines.AppendLine("# " + Marker);
         lines.AppendLine(wsl ? "# The keys live in Windows user environment variables and reach WSL through WSLENV."
-                             : "# The keys come from your environment or ~/.inferencelabs.env.");
+                             : "# The keys come from your environment, else from ~/.inferencelabs.env (what Set keys... saves).");
         lines.AppendLine("# Here they also get the standard names the tools look for. No key values are stored in this file.");
+        if (!wsl)   // a key your environment already has wins, as in the app's runs
+            lines.AppendLine("if [ -f \"$HOME/.inferencelabs.env\" ]; then __il_nv=\"${NVIDIA_API_KEY:-}\"; __il_hf=\"${HF_TOKEN:-}\"; . \"$HOME/.inferencelabs.env\"; "
+                + "if [ -n \"$__il_nv\" ]; then export NVIDIA_API_KEY=\"$__il_nv\"; fi; if [ -n \"$__il_hf\" ]; then export HF_TOKEN=\"$__il_hf\"; fi; unset __il_nv __il_hf; fi");
         if (hfSrc != null && hfSrc != "HF_TOKEN")
             lines.AppendLine($"if [ -z \"${{HF_TOKEN:-}}\" ] && [ -n \"${{{hfSrc}:-}}\" ]; then export HF_TOKEN=\"${hfSrc}\"; fi");
         if (nvSrc != null && nvSrc != "NVIDIA_API_KEY")

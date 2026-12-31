@@ -43,7 +43,16 @@ public class ShellHostTests
         Assert.Equal(["-w", "bash", "-l", "-s"], psi.ArgumentList);
         Assert.True(psi.RedirectStandardInput);
         // Keys go under their private names, so they win over ~/.inferencelabs.env, but WSLENV is left as it was.
-        Assert.Equal(Environment.GetEnvironmentVariable("WSLENV"), psi.Environment.TryGetValue("WSLENV", out var we) ? we : null);
+        // A stand-in key in this process only (the real one, if any, is put back; no value is ever printed).
+        var real = Environment.GetEnvironmentVariable("NVIDIA_API_KEY");
+        Environment.SetEnvironmentVariable("NVIDIA_API_KEY", "nvapi-tokenpath-test");
+        try
+        {
+            var keyed = host.ScriptProcess(login: true, ownGroup: true);
+            Assert.True(keyed.Environment.TryGetValue("IL_WIN_NVIDIA_API_KEY", out var k) && k == "nvapi-tokenpath-test");
+            Assert.True(Environment.GetEnvironmentVariable("WSLENV") == (keyed.Environment.TryGetValue("WSLENV", out var we) ? we : null));
+        }
+        finally { Environment.SetEnvironmentVariable("NVIDIA_API_KEY", real); }
         var quick = host.ScriptProcess(login: false, ownGroup: false);
         Assert.Equal("bash", quick.FileName);
         Assert.Equal(["-s"], quick.ArgumentList);
@@ -51,23 +60,24 @@ public class ShellHostTests
         Assert.Equal("bash", sig.FileName);
         Assert.Equal(["-c", "kill -TERM -- -42"], sig.ArgumentList);
         Assert.True(sig.RedirectStandardInput);                                // never the terminal the app came from
-        Environment.SetEnvironmentVariable("TOKENPATH_TEST_ONLY_HERE", "1");     // set in this process only
+        var realHf = Environment.GetEnvironmentVariable("HF_TOKEN");
+        Environment.SetEnvironmentVariable("HF_TOKEN", "hf_tokenpath-test");          // in this process only
         try
         {
             var term = host.NewTerminal("true");
             Assert.Equal("setsid", term.FileName);
             Assert.Equal(["-w", "bash", "-l", "-i", "-c", "true"], term.ArgumentList);
-            Assert.False(term.Environment.ContainsKey("TOKENPATH_TEST_ONLY_HERE"));   // a new terminal, not this app's environment
-            Assert.Equal("/usr/local/bin:/usr/bin:/bin", term.Environment["PATH"]);
+            Assert.False(term.Environment.ContainsKey("HF_TOKEN"));    // a new terminal gets keys only from its own start-up files
+            Assert.Equal(Environment.GetEnvironmentVariable("PATH"), term.Environment["PATH"]);   // the rest of the session stays
         }
-        finally { Environment.SetEnvironmentVariable("TOKENPATH_TEST_ONLY_HERE", null); }
+        finally { Environment.SetEnvironmentVariable("HF_TOKEN", realHf); }
     }
 
     [Fact]
     public void WSL_maps_drive_paths_both_ways_and_leaves_its_own_paths_alone()
     {
         var wsl = new WslHost("Ubuntu-24.04");
-        Assert.Equal("/mnt/c/git/tokenpath/runs", wsl.ToShellPath(@"C:\git\tokenpath\runs"));
+        if (OperatingSystem.IsWindows()) Assert.Equal("/mnt/c/git/tokenpath/runs", wsl.ToShellPath(@"C:\git\tokenpath\runs"));   // a Windows path only means one on Windows
         Assert.Equal(@"C:\git\tokenpath\runs", wsl.FromShellPath("/mnt/c/git/tokenpath/runs"));
         Assert.Equal(@"D:\x", wsl.FromShellPath("/mnt/d/x"));
         Assert.Equal("/mnt/data/runs", wsl.FromShellPath("/mnt/data/runs"));   // a Linux mount, not a drive

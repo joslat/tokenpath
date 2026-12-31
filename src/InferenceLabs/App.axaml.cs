@@ -27,21 +27,30 @@ public partial class App : Application
     }
 
     static readonly List<PosixSignalRegistration> Signals = new();
-    static int _signalled;
+    static long _firstSignal;      // Environment.TickCount64 + 1 at the first signal; 0 before it
 
     /// <summary>
     /// On Linux: a kill, a logout, Ctrl-C in the terminal it was started from, or that terminal closing closes the
     /// window the normal way, so the lab servers (each in a session of its own) are stopped and their stop recorded
-    /// instead of keeping the GPU. A second signal, if the first one's close is stuck, ends the app at once.
+    /// instead of keeping the GPU. Signals often come in bursts (a closing terminal sends SIGHUP twice; a logout sends
+    /// SIGTERM, then SIGHUP), so those within 5 s of the first wait for its close; one sent again later ends the app at
+    /// once, and so does a close still unfinished after 20 s.
     /// </summary>
     static void CloseOnSignals(Window w)
     {
         foreach (var s in new[] { PosixSignal.SIGTERM, PosixSignal.SIGINT, PosixSignal.SIGHUP })
             Signals.Add(PosixSignalRegistration.Create(s, ctx =>
             {
-                if (Interlocked.Increment(ref _signalled) > 1) return;     // the default: end now
-                ctx.Cancel = true;
-                Dispatcher.UIThread.Post(w.Close);
+                long now = Environment.TickCount64 + 1;
+                long first = Interlocked.CompareExchange(ref _firstSignal, now, 0);
+                if (first == 0)
+                {
+                    ctx.Cancel = true;
+                    Dispatcher.UIThread.Post(() => { if (w.IsVisible) w.Close(); });   // already closing: nothing to do
+                    _ = Task.Delay(TimeSpan.FromSeconds(20)).ContinueWith(_ => Environment.Exit(1), TaskScheduler.Default);
+                }
+                else if (now - first < 5000) ctx.Cancel = true;                       // part of the same burst
+                // else: the default action, which ends the app now
             }));
     }
 
