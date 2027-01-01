@@ -38,6 +38,8 @@ public class ScenarioTests
     [InlineData("""{ "scenarios": [ { "id": "a", "title": "t", "setup": "s", "watch": "w", "replicas": 2, "routing": 1 } ] }""", "\"routing\" must be")]
     [InlineData("""{ "scenarios": [ { "id": "a", "title": "t", "setup": "s", "watch": "w", "routing": "kv-aware" } ] }""", "\"routing\" needs \"replicas\": 2")]
     [InlineData("""{ "scenarios": [ { "id": "a", "title": "t", "setup": "s", "watch": "w", "rounds": 0 } ] }""", "\"rounds\" must be a whole number from 1 to 10")]
+    [InlineData("""{ "scenarios": [ { "id": "a", "title": "t", "setup": "s", "watch": "w", "otherClientAnswerTokens": 0 } ] }""", "\"otherClientAnswerTokens\" must be a whole number from 1 to 8192")]
+    [InlineData("""{ "scenarios": [ { "id": "a", "title": "t", "setup": "s", "watch": "w", "otherClientPromptTokens": 1.5 } ] }""", "\"otherClientPromptTokens\" must be a whole number from 1 to 100000")]
     public void A_mistake_in_the_file_names_the_scenario_and_the_field(string json, string message)
     {
         var e = Assert.Throws<ScenarioException>(() => ScenarioFile.Parse(json));
@@ -68,8 +70,32 @@ public class ScenarioTests
         Assert.Equal((2, SimRouting.KvAware, 3), (all[0].Replicas, all[0].Routing, all[0].Rounds));
         Assert.Equal((2, (SimRouting?)null, 1), (all[1].Replicas, all[1].Routing, all[1].Rounds));   // the page's routing then
         Assert.Equal((null, (SimRouting?)null, 1), (all[2].Replicas, all[2].Routing, all[2].Rounds));   // one engine when run
+        Assert.Equal((600, 150), (all[2].OtherClientPromptTokens, all[2].OtherClientAnswerTokens));     // AIPerf-like, unless set
         // Replicas aren't a card setting: the spec is the card's either way.
         Assert.Equal(new SimSpec(), all[0].Apply(new SimSpec()));
+    }
+
+    [Fact]
+    public async Task The_other_client_sends_the_prompts_and_answers_the_scenario_names()
+    {
+        using var c = new ObservatoryController(Options());
+        var ct = TestContext.Current.CancellationToken;
+        var s = c.Scenarios.Single(x => x.Id == "kv-pressure");
+        Assert.Equal((4, 300, 600), (s.OtherClient, s.OtherClientPromptTokens, s.OtherClientAnswerTokens));
+        var run = c.RunScenarioAsync(s, ct);
+        var seen = new List<(int Prompt, int Max)>();
+        var until = DateTime.UtcNow.AddSeconds(60);
+        while (!run.IsCompleted && DateTime.UtcNow < until)
+        {
+            if (c.Simulator is { } sim)
+                seen.AddRange(sim.Inspect(e => e.Running.Concat(e.WaitingRequests).Where(r => r.External).Select(r => (r.PromptTokens, r.MaxTokens)).ToList()));
+            await Task.Delay(10, ct);
+        }
+        await run;
+        Assert.NotEmpty(seen);
+        // 300 tokens in, give or take the 10% the client varies them by; 600 out.
+        Assert.All(seen, r => { Assert.InRange(r.Prompt, 270, 330); Assert.Equal(600, r.Max); });
+        Assert.Equal(0, c.Simulator!.ExternalUsers);           // the other client stops with the scenario, as it was before
     }
 
     [Fact]

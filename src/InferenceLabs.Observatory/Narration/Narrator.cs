@@ -13,15 +13,19 @@ public sealed class Narrator
     readonly bool[] _was, _fired;
     readonly Dictionary<string, double> _values = new(StringComparer.Ordinal);
     readonly HashSet<string> _events = new(StringComparer.Ordinal);
-    int _batch = -1, _sent, _firstTokens, _tools, _finished;
+    int _batch = -1, _sent, _firstTokens, _tools, _finished, _series = -1;
     bool _running;
     double _preemptBase = double.NaN;
+    /// <summary>The server's counter when narration came on, or NaN: cues on preemptions wait until a reading goes above it.</summary>
+    double _quietUntil = double.NaN;
+    readonly bool[] _onPreemptions;
 
     public Narrator(NarrationScript script)
     {
         _script = script;
         _was = new bool[script.Cues.Count];
         _fired = new bool[script.Cues.Count];
+        _onPreemptions = script.Cues.Select(c => c.When.Terms.Any(t => t.Name == "preemptions")).ToArray();
     }
 
     public NarrationScript Script => _script;
@@ -36,7 +40,15 @@ public sealed class Narrator
         var p = hub.Progress();
         _batch = p.BatchId; _running = p.Running;
         _sent = p.Sent; _firstTokens = p.FirstTokens; _tools = p.ToolsStarted; _finished = p.AgentsFinished;
-        _preemptBase = hub.Metrics?.Preemptions ?? double.NaN;
+        _series = hub.SeriesGeneration;
+        // Turned on during a run: its preemptions count from its start, for the numbers. A card on them waits for the
+        // next one: those that already happened don't fire it, a poll that failed in between doesn't either, and the
+        // first new one does, with the run's total. Before any run, they count from now.
+        var last = hub.LastPreemptions ?? double.NaN;
+        _preemptBase = (p.Running ? hub.PreemptionsAtBatchStart : null) ?? (double.IsNaN(last) ? double.NaN : last);
+        // Below the run's start: the server restarted during the run. Its count since is the run's, and is past too.
+        if (last < _preemptBase) _preemptBase = 0;
+        _quietUntil = last;
         Array.Clear(_was);
         Array.Clear(_fired);
     }
@@ -49,7 +61,7 @@ public sealed class Narrator
         for (int i = 0; i < _script.Cues.Count; i++)
         {
             var cue = _script.Cues[i];
-            bool now = cue.When.Evaluate(_values, _events);
+            bool now = !(_onPreemptions[i] && !double.IsNaN(_quietUntil)) && cue.When.Evaluate(_values, _events);
             bool rising = now && !_was[i];
             _was[i] = now;
             if (!rising || (cue.Once && _fired[i])) continue;
@@ -70,7 +82,9 @@ public sealed class Narrator
             _batch = p.BatchId;
             _sent = _firstTokens = _tools = _finished = 0;
             _running = p.BatchId > 0;          // it ran since the last tick, even if it is over already
-            _preemptBase = hub.Metrics?.Preemptions ?? double.NaN;
+            // From the run's start, as the hub saw it when the run began: a poll that failed since doesn't lose it.
+            _preemptBase = hub.PreemptionsAtBatchStart ?? hub.Metrics?.Preemptions ?? double.NaN;
+            _quietUntil = double.NaN;
             Array.Clear(_fired);
         }
         if (p.Sent > 0 && _sent == 0) _events.Add("first_request");
@@ -80,6 +94,8 @@ public sealed class Narrator
         if (_running && !p.Running) _events.Add("batch_finished");
         _sent = p.Sent; _firstTokens = p.FirstTokens; _tools = p.ToolsStarted; _finished = p.AgentsFinished; _running = p.Running;
 
+        // The source first, then its reading: a connect between the two would make the old source's counter the new base.
+        if (hub.SeriesGeneration != _series) { _series = hub.SeriesGeneration; _preemptBase = double.NaN; _quietUntil = double.NaN; }
         var m = hub.Metrics;
         var w = hub.Window;
         double now = hub.Now;
@@ -91,7 +107,11 @@ public sealed class Narrator
         _values["tokps"] = w?.GenerationTokensPerSecond ?? double.NaN;
         _values["prefill_tokps"] = w?.PromptTokensPerSecond ?? double.NaN;
         _values["inflight"] = hub.InFlight;
+        // Another source's counter isn't this one's: counted from its first poll. A counter that went down started over
+        // (a restarted server): all of it is new.
         if (double.IsNaN(_preemptBase) && m?.Preemptions is double first) _preemptBase = first;
+        else if (m?.Preemptions is double now2 && now2 < _preemptBase) { _preemptBase = 0; _quietUntil = double.NaN; }
+        if (m?.Preemptions is double raw && raw > _quietUntil) _quietUntil = double.NaN;   // a new one: cues on them may fire
         _values["preemptions"] = m?.Preemptions is double pre && !double.IsNaN(_preemptBase) ? Math.Max(0, pre - _preemptBase) : double.NaN;
         _values["itl_ms"] = (w?.ItlMean ?? hub.LastItlMean) is double itl ? itl * 1000 : double.NaN;
         _values["ttft_ms"] = hub.LastClientTtft is double ttft ? ttft * 1000 : double.NaN;
@@ -103,13 +123,23 @@ public sealed class Narrator
         _values["wait_reason"] = hub.SimWaitReason ?? double.NaN;
         _values["simulated"] = hub.Server.Source == ObservatoryMode.Simulated ? 1 : 0;
         _values["prefill_now"] = hub.SimPrefilling is bool pf ? (pf ? 1 : 0) : double.NaN;
+        _values["step_ms"] = hub.SimStepSeconds is double step ? step * 1000 : double.NaN;
+        _values["now_running"] = hub.SimRunning ?? double.NaN;
+        _values["now_waiting"] = hub.SimWaiting ?? double.NaN;
+        _values["now_kv"] = hub.SimKv is double kvNow ? kvNow * 100 : double.NaN;
+        _values["replaying"] = hub.Replay is not null ? 1 : 0;
+        _values["prefill_step_tokens"] = hub.SimPrefillTokens ?? double.NaN;
+        _values["prefill_pending"] = hub.PrefillPendingTokens ?? double.NaN;
+        _values["now_preemptions"] = hub.SimPreemptions ?? double.NaN;
         // Two replicas behind a router: each replica's own hit rate so far, from its engine's series.
         var engines = m?.Engines;
         _values["replicas"] = hub.Server.Replicas;
         _values["replica_one_hit"] = engines is { Count: >= 1 } && engines[0].PrefixHitRate is double h1 ? h1 * 100 : double.NaN;
         _values["replica_two_hit"] = engines is { Count: >= 2 } && engines[1].PrefixHitRate is double h2 ? h2 * 100 : double.NaN;
-        _values["replica_one_running"] = engines is { Count: >= 1 } && engines[0].Running is double r1 ? r1 : double.NaN;
-        _values["replica_two_running"] = engines is { Count: >= 2 } && engines[1].Running is double r2 ? r2 : double.NaN;
+        // In Simulated this moment's, like now_running, so a line never splits one moment's total by another's.
+        var each = hub.SimReplicaRunning;
+        _values["replica_one_running"] = each is { Length: >= 1 } ? each[0] : engines is { Count: >= 1 } && engines[0].Running is double r1 ? r1 : double.NaN;
+        _values["replica_two_running"] = each is { Length: >= 2 } ? each[1] : engines is { Count: >= 2 } && engines[1].Running is double r2 ? r2 : double.NaN;
         // AIPerf beside the server: both over the same seconds, from when Observe found the run.
         var ap = hub.Aiperf;
         var cmp = hub.CompareAiperf();

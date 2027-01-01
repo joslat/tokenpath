@@ -209,6 +209,92 @@ public class StoryTests
         }
     }
 
+    [Fact]
+    public async Task Narration_turned_on_after_the_first_preemption_still_shows_the_preemption_card_with_the_run_s_count()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var c = new ObservatoryController(ReplayTests.Sim(ReplayTests.TempFolder(), content: NarrationTests.ContentFolder()));
+        var path = c.ListSessions().Single(s => Path.GetFileName(s.Path) == "story-3-kv-pressure.jsonl").Path;
+        var seen = new List<ObserveCue>();
+        c.CueChanged += cue => { if (cue is not null) lock (seen) seen.Add(cue); };
+        await c.StartReplayAsync(path, speed: 1, ct);
+        c.Narrate = false;
+        var player = c.Player!;
+        // On again after the recording's first preemption (t 1.98 s), before its second (4.48 s).
+        while (c.Hub.Replay is not { } r || r.RecordedTime(c.Hub.Now) < 2.3)
+        {
+            Assert.False(player.Completion.IsCompleted);
+            await Task.Delay(20, ct);
+        }
+        lock (seen) seen.Clear();
+        c.Narrate = true;
+        var deadline = DateTime.UtcNow.AddSeconds(60);
+        while (!player.Completion.IsCompleted)
+        {
+            Assert.True(DateTime.UtcNow < deadline);
+            if (c.CurrentCue is { Pause: true }) c.ContinueAfterCue();
+            await Task.Delay(50, ct);
+        }
+        for (int i = 0; i < 40; i++) { lock (seen) if (seen.Any(x => x.Id == "kv-done")) break; await Task.Delay(100, ct); }
+        lock (seen)
+        {
+            var ids = seen.Select(x => x.Id).ToList();
+            Assert.Contains("kv-preempt", ids);                     // the next preemption, seen happen, shows it
+            Assert.True(ids.IndexOf("kv-preempt") < ids.IndexOf("kv-done"), string.Join(", ", ids));
+            Assert.Contains("preempted 6 times", seen.Single(x => x.Id == "kv-done").Text);   // the run's, from its start
+        }
+    }
+
+    /// <summary>Assist over real recordings: never "Idle" while the agents' requests are out, never a claim the
+    /// story's own cards contradict, and a preemption explained when one happens.</summary>
+    [Theory]
+    // The sample's queue drains at 1.43 s: its prompts are credited then, and no prefill runs until 2.92 s.
+    [InlineData("sample-session.jsonl", 3.0, 0.0, 0.0, 1.6, 2.9)]
+    // The long prompt prefills from the reading at 0.49 s (story 1) or 0.35 s (story 2) until the one after its end:
+    // checked from 0.3 s after its first reading, a margin for a replay that lags on a loaded machine.
+    [InlineData("story-1-long-prompt.jsonl", double.PositiveInfinity, 0.79, 0.95, 0.0, 0.0)]
+    [InlineData("story-2-long-prompt-capped.jsonl", double.PositiveInfinity, 0.65, 1.3, 0.0, 0.0)]
+    [InlineData("story-3-kv-pressure.jsonl", double.PositiveInfinity, 0.0, 0.0, 0.0, 0.0)]
+    public async Task Assist_over_a_recording_says_what_was_true_at_each_moment(string file, double until, double prefillFrom, double prefillTo, double noPrefillFrom, double noPrefillTo)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var c = new ObservatoryController(ReplayTests.Sim(ReplayTests.TempFolder(), content: NarrationTests.ContentFolder()));
+        var path = c.ListSessions().Single(s => Path.GetFileName(s.Path) == file).Path;
+        await c.StartReplayAsync(path, speed: 1, ct);
+        c.Assist = true;
+        var player = c.Player!;
+        var lines = new List<string>();
+        int idleWhileOut = 0;
+        var notPrefill = new List<string>();
+        var falsePrefill = new List<string>();
+        var deadline = DateTime.UtcNow.AddSeconds(90);
+        while (!player.Completion.IsCompleted && !(c.Hub.Replay is { } r && r.RecordedTime(c.Hub.Now) >= until))
+        {
+            Assert.True(DateTime.UtcNow < deadline);
+            if (c.CurrentCue is { Pause: true }) c.ContinueAfterCue();
+            double at = c.Hub.Replay is { } rr ? rr.RecordedTime(c.Hub.Now) : 0;
+            var (text, inFlight) = c.AssistNow();      // one moment's line and requests, read together
+            if (text is not null)
+            {
+                if (lines.Count == 0 || lines[^1] != text) lines.Add(text);
+                if (text.StartsWith("Idle", StringComparison.Ordinal) && inFlight > 0) idleWhileOut++;
+                if (at >= prefillFrom && at < prefillTo && !text.StartsWith("Prefill", StringComparison.Ordinal)) notPrefill.Add($"{at:0.00}: {text}");
+                if (at >= noPrefillFrom && at < noPrefillTo && text.StartsWith("Prefill", StringComparison.Ordinal)) falsePrefill.Add($"{at:0.00}: {text}");
+            }
+            await Task.Delay(20, ct);
+        }
+        string all = string.Join("\n", lines);
+        Assert.True(idleWhileOut <= 3, $"Idle in {idleWhileOut} samples with requests in flight:\n{all}");
+        Assert.Contains(lines, l => !l.StartsWith("Idle", StringComparison.Ordinal));
+        // While the long prompt prefills, the line says so; and no line quotes a prompt rate the counters can't give.
+        Assert.True(notPrefill.Count == 0, "not Prefill while the long prompt prefilled:\n" + string.Join("\n", notPrefill.Take(5)));
+        Assert.True(falsePrefill.Count == 0, "Prefill with none running:\n" + string.Join("\n", falsePrefill.Take(5)));
+        Assert.DoesNotContain(lines, l => l.Contains("prompt tokens/s", StringComparison.Ordinal));
+        if (prefillTo > 0) Assert.Contains(lines, l => l.StartsWith("Prefill: 12,000 prompt tokens the server admitted", StringComparison.Ordinal));
+        if (file.StartsWith("story-3", StringComparison.Ordinal))
+            Assert.Contains(lines, l => l.StartsWith("Preemption: the KV cache ran out of blocks", StringComparison.Ordinal));
+    }
+
     /// <summary>What a recording shows, for checking the numbers a story's cards quote.</summary>
     sealed record Recorded(double[] PlanTtftMs, double[] AnswerTtftMs, double[] PlanMsPerToken, double[] PlanEndsAfterStart,
         double RunSeconds, (double Hits, double Lookups) PlanPrefix, double Start, double FirstPlanToken)

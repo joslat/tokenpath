@@ -48,6 +48,49 @@ public class SimulatorTests
         Assert.InRange(ms, measuredMs * 0.9, measuredMs * 1.1);
     }
 
+    /// <summary>
+    /// The same cached prompt sent as chat messages and as token ids, on the RTX 3070 with vLLM 0.19.1: the chat path
+    /// added 3.4 ms at 206 tokens and 11.7 ms at 5,426 (the median of twelve pairs each). The simulator adds its fit.
+    /// </summary>
+    [Theory]
+    [InlineData(206, 3.4)]
+    [InlineData(1676, 5.5)]
+    [InlineData(5426, 11.7)]
+    public void A_chat_request_spends_what_the_chat_template_and_tokenizing_cost_on_top(int tokens, double measuredMs)
+    {
+        double First(bool chat)
+        {
+            var e = new SimEngine();
+            var hashes = Unique(tokens, 9);
+            var warm = e.Submit(tokens, hashes, 1, Forever, new CountingSink(), 0);   // fills the prefix cache
+            RunToEnd(e);
+            double at = e.Now + 1;
+            var r = e.Submit(tokens, hashes, 1, Forever, new CountingSink(), at, chat: chat);
+            RunToEnd(e);
+            Assert.True(r.CachedTokens > 0);
+            return r.FirstTokenAt!.Value - at;
+        }
+        double gapMs = (First(chat: true) - First(chat: false)) * 1000;
+        Assert.InRange(gapMs, measuredMs * 0.8, measuredMs * 1.25);
+    }
+
+    [Fact]
+    public void Time_in_the_API_server_is_not_counted_as_waiting_for_a_chat_request_either()
+    {
+        var e = new SimEngine();
+        var sink = new CountingSink();
+        e.Submit(12_000, Unique(12_000, 5), 1, Forever, sink, 0);
+        e.AdvanceTo(0.05);
+        var r = e.Submit(4000, Unique(4000, 6), 1, Forever, sink, 0.1, chat: true);
+        double api = e.Spec.ApiSeconds(4000, chat: true);
+        Assert.Equal(0.008 + 0.00295 + 4000 * 1.55e-6, api, 9);
+        e.AdvanceTo(0.1 + api - 0.0005);
+        Assert.Equal(0, e.WaitingCount);
+        e.AdvanceTo(0.1 + api + 0.0005);
+        Assert.Equal(1, e.WaitingCount);
+        Assert.True(r.Chat);
+    }
+
     [Fact]
     public void A_request_counts_as_waiting_once_past_the_API_server_even_while_a_long_step_runs()
     {

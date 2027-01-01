@@ -189,15 +189,16 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
     /// <summary>Requests another client has sent so far: closed-loop, one-shot and bursts alike.</summary>
     public long ExternalSubmitted { get { lock (_lock) return _externalSeed - 1; } }
 
-    /// <summary>One request from another client, now: <paramref name="inputTokens"/> random prompt tokens (no prefix hits).</summary>
-    public void SubmitExternalOnce(int inputTokens, int outputTokens)
+    /// <summary>One request from another client, now: <paramref name="inputTokens"/> random prompt tokens (no prefix hits),
+    /// sent as token ids (as the long-prompt story's was) unless <paramref name="chat"/>.</summary>
+    public void SubmitExternalOnce(int inputTokens, int outputTokens, bool chat = false)
     {
         lock (_lock)
         {
             long seed = _externalSeed++;
             var hashes = new ulong[inputTokens / Spec.BlockSize];
             for (int i = 0; i < hashes.Length; i++) hashes[i] = ((ulong)Engine.MathUtil.Hash((uint)(seed * 7919 + i)) << 32) | (uint)seed | 0x8000_0000_0000_0000UL;
-            Route(hashes, out _).Submit(inputTokens, hashes, outputTokens, i => i < outputTokens ? Filler[(int)((seed + i) % Filler.Length)] : null, NullSink.Instance, _clock(), external: true);
+            Route(hashes, out _).Submit(inputTokens, hashes, outputTokens, i => i < outputTokens ? Filler[(int)((seed + i) % Filler.Length)] : null, NullSink.Instance, _clock(), external: true, chat: chat);
         }
     }
 
@@ -209,7 +210,7 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
     {
         lock (_lock)                                  // re-entered by SubmitExternalOnce: the burst arrives in one go
             for (int n = 0; n < count; n++)
-                SubmitExternalOnce((int)(600 * (0.9 + 0.2 * Engine.MathUtil.Hash01((uint)_externalSeed))), 150);
+                SubmitExternalOnce((int)(600 * (0.9 + 0.2 * Engine.MathUtil.Hash01((uint)_externalSeed))), 150, chat: true);
     }
 
     void TopUpExternal()
@@ -224,7 +225,8 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
             int osl = _externalOsl;
             ISimSink sink = _stats is { } st ? st : NullSink.Instance;
             if (_stats is not null) _stats.Sent++;
-            _external.Add(Route(hashes, out _).Submit(isl, hashes, osl, i => i < osl ? Filler[(int)((seed + i) % Filler.Length)] : null, sink, _clock(), external: true));
+            // AIPerf, as the labs run it (--endpoint-type chat), sends chat.
+            _external.Add(Route(hashes, out _).Submit(isl, hashes, osl, i => i < osl ? Filler[(int)((seed + i) % Filler.Length)] : null, sink, _clock(), external: true, chat: true));
         }
     }
 
@@ -269,7 +271,7 @@ public sealed class SimulatedBackend : IChatBackend, IMetricsSource, IDisposable
             double now = _clock();
             foreach (var e in _engines) e.AdvanceTo(now);
             engine = Route(hashes, out replica);
-            r = engine.Submit(tokens, hashes, request.MaxTokens, i => i < pieces.Count ? pieces[i] : null, new ChannelSink(channel.Writer), now);
+            r = engine.Submit(tokens, hashes, request.MaxTokens, i => i < pieces.Count ? pieces[i] : null, new ChannelSink(channel.Writer), now, chat: true);
         }
         if (_engines.Length > 1 && request.CallId != 0) Routed?.Invoke(request.CallId, replica);
         // The registration only ends the stream. The abort is in the finally: ReadAllAsync observes the same token,

@@ -1075,3 +1075,490 @@ tools step with stand-in `curl` and `grep` serving small stand-in programs: on n
 (`OK`) and installed; with `~/.local/bin` not writable it stops at `install`; with wrong checksums nothing is
 installed and the step stops at `kind version`; in WSL kubectl isn't downloaded and the step stops at its bubble. No
 temporary folder is left in any of the four.
+
+## Round 42: progress export and import, the chat path, the preemption story
+
+Two fresh reviewers: one on progress export and import (roadmap item 12), one on Observe's chat path and the
+preemption story. **Four high issues and five medium**, all fixed. The code fixes have tests; the checks at the end
+say which were also seen to fail without their fix.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R42-1 | high | An import that failed part-way (a notebook held open by an editor or a sync tool, which Windows won't move) left `runs/` half replaced, and open pages later wrote their old notebooks back over it. | The import saves what it will replace, moves those files aside, and only then moves the new ones in. Any failure puts everything back. Test: a notebook held open stops the import, and every file is as it was. |
+| R42-2 | high | A page opened while an import ran kept reading the old files and writing to a notebook the import then retired. Its steps were orphaned, and nothing stopped them when the window closed. | No page opens until the import ends; the sidebar is disabled, and closing the window waits for the end. A page on screen that the import dropped opens again from the new files. Dropped lab pages stop their timer and their app events. Test: Navigate does nothing during an import. |
+| R42-3 | high | The docs said the real run preempted 8 times; it was 7. The test read its starting count from a poll taken before the warm-up's own preemption, so it could also pass when only the warm-up had preempted. | Re-recorded: the test waits for a poll after the warm-up, and counts from a poll taken once the long answers run. The new recording has 6 preemptions, all in the run, and the docs say 6. |
+| R42-4 | high | The story's first card said the long answers had run for 0.3 s before the agents; the recording showed nothing running until the agents started. The other client's first requests were slow to start, and the test waited a fixed 0.3 s. | The test starts the agents only once the server's metrics show the 4 long answers running (4 running, KV cache 24% at the first card). The card says what the meter shows. |
+| R42-5 | medium | The narrator fix in a87a84f stopped counting preemptions before a run started. With AIPerf alone on Live, or only the simulator's other client, the preemption card and Assist's line never showed. | Reverted. Preemptions count from narration on until a run starts, then from each run's start. With the new recording nothing is preempted before the run, so the story's cards are in order. A test covers both cases. |
+| R42-6 | medium | The story, the scenario and the roadmap said vLLM admits a request only when its whole prompt fits. vLLM 0.19.1's scheduler caps a new request at the step's token budget and allocates blocks for that chunk only, so later chunks can preempt too. | The text says vLLM starts a request when free blocks can hold the prompt tokens it computes in that step, and that running requests grow by chunks and by answer tokens. The roadmap notes that the simulator gives a whole prompt's blocks at once. |
+| R42-7 | medium | A damaged entry passed the preview, then stopped the import with the generic "Something went wrong". A file dated before 1980 stopped both the export and the import's backup. | A damaged entry is refused with "This progress file is damaged…", before anything changes. Dates outside a zip's range (1980–2107) become the nearest one it can hold. |
+| R42-8 | medium | The preview said "The file's notebook replaces this one; its runs are added", which reads like a merge, and gave no warning when the file had less progress than the machine. | It says the lab takes the file's notebook and runs, and that the runs here stay on disk but leave its record. It warns when the file has less of a lab done. |
+| R42-9 | medium | The backup couldn't undo an import: importing it left what the import had added. Each import also wrote a full copy of `runs/` to a disk that is short of space. | A backup holds only what the import replaces, with a list of what it adds. Importing it, or **Undo…** after the import, restores what was there, and its own backup redoes the import. Test: import, undo and redo give back exactly each state. |
+
+Lows fixed:
+- Keys:
+  - The export checks again as it writes, so a key a running step writes after the first check is still caught.
+  - It checks file names.
+  - It finds `hf_` tokens right after a letter, as in a URL's `token%3D`.
+  - It also looks for the values of key variables set for your Windows account after Tokenpath started.
+- Other progress-file fixes:
+  - The export tooltip and docs say the runs' console and server logs travel; they can show paths and a user name.
+  - The preview refuses names Windows keeps for devices (`NUL`, `COM1.txt`), and names that differ only in case, as the import does.
+  - Observe's recording count leaves out `.story.json` files.
+  - A notebook over 16 MB is refused, and so is an import the disk can't hold.
+  - The card notes commands edited by hand, which run when you press **Run**.
+- Observe:
+  - The chat path's fit, 3.2 ms + 1.37 µs per token, came from the difference of the medians, while the docs quoted the median of the paired differences, so it didn't reproduce the 11.7 ms beside it. The refit to the quoted medians, 2.9 ms + 1.58 µs, is within 5% of each.
+  - The last card says the simulator runs "similar" traffic: the recorded client sent token ids, the simulator's sends chat.
+  - The recording test's four client tasks share `Random.Shared` instead of one `Random`.
+
+Lows left as they are:
+- Key formats the export doesn't check:
+  - A key in a gzip file, or in UTF-16 text without a byte-order mark.
+  - Keys saved by the Keys dialog in `~/.inferencelabs.env`, which the app doesn't read.
+  - No lab writes any of these; the `nvapi-` and `hf_` shapes are what protect.
+- Names that Linux allows and Windows refuses:
+  - A Linux file name with `:`, or one ending in a dot or space, makes an import refuse the whole file.
+  - A backslash in a Linux file name becomes a folder.
+  - No lab writes such names.
+- An entry that claims to be smaller than it is gets cut to its claimed size by .NET rather than refused. The 4 GB cap still holds.
+
+Checks after the fixes:
+- Tests: InferenceLabs 267 (4 skipped without WSL), Observatory 271 (3 skipped without a server), InferenceSizer 73.
+- The content checks pass.
+- Each new test fails when its fix is taken out: put-back, the page lock, the write-time key check and undo's removals.
+- The story was re-recorded on the 3070 with the server's cache at 375 blocks. Its replay shows the five cards in order, ending with "preempted 6 times".
+
+## Round 43: the round 42 fixes
+
+Two fresh reviewers read 776c277, one on import and undo and one on Observe. **No high issue. Eight medium**, all
+fixed. Each fix has a test, and each of those tests fails when its fix is taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R43-1 | medium | Any zip whose manifest said `"kind": "backup"` was taken for one of your own backups. A shared file could look like a restore, skip the edited-commands warning, and delete the files its list named (inside the lab, Calculator and Observe folders only). | A backup is restored only from this machine's `runs/backups/`; from anywhere else the preview and the import refuse it, and nothing changes. The edited-commands line shows for backups too. |
+| R43-2 | medium | A key in a file's name was shown whole in the export's refusal. | The name is shown with the key cut to its first characters (`nvapi-…`). |
+| R43-3 | medium | An import cut off mid-way (the app killed, the machine stopped) went unnoticed. The next import deleted what the first had set aside, and its Undo… restored the half-imported state. | Before moving any file, the import writes a mark naming its backup. At the next start, a stage with a mark is undone from that backup, and Start here says so. A stage without one had moved nothing and is removed. |
+| R43-4 | medium | Importing the same file twice wrote a backup of the file's own contents, so Undo… restored them and changed nothing. The real backup was no longer offered. | Files already here, byte for byte, are left out. A file that changes nothing says "Nothing changed", writes no backup, and keeps the previous Undo…. Backups get smaller too. |
+| R43-5 | medium | After a restore, Undo… opened a card saying "as it was before that import", though restoring that backup redoes the import. | A backup records what it was made before. The card reads "Redo the import…", "as it was after that import", with a **Redo** button. |
+| R43-6 | medium | Cancel on the Undo… card removed the Undo… button, because the button lived in the note line Cancel clears. | The button shows on its own when there's no note. |
+| R43-7 | medium | Turning on Assist didn't reset the narrator, as the Narrate switch does. With Observe's page open, Assist turned on after a run fired that run's start and end cards together, and the end card said "preempted 0 times". | Assist resets the narrators when it turns narration on. |
+| R43-8 | medium | Narration turned on mid-run counted the run's preemptions from that moment (3 of 6 in the reviewer's test). | The hub keeps the counter at each run's start, and narration turned on mid-run counts from it. |
+
+Lows fixed:
+- The export checks each piece of a file before writing it, so a refused export leaves no readable copy of the key.
+- Backups are compressed fast, not small: an import waits for its backup.
+- Dropped lab pages also detach their guide card, Lab 1's readiness card and the keys step.
+- The duplicate-name check uses the same comparison as the rest of the import, so it is case-sensitive on Linux.
+- Putting files back after a failure catches every error, not only I/O errors.
+- Closing the window during an import shows "Tokenpath closes when the import ends."
+- Narration counts preemptions from a new source's first poll, not against the old source's counter. A counter that
+  goes down (a restarted server) counts from zero.
+- The preemption card said a chunked prefill needs one block per chunk; it is a block per 16 tokens, 32 for 512.
+- The chat-path fit was 5.1% off at 206 tokens. 2.95 ms + 1.55 µs per token is within 4% at all five lengths.
+- The simulator numbers in the roadmap were measured again: over 12 runs, 2 to 6 preemptions (4 at the median),
+  queues of 16–19 and 6.8–7.1 s. The roadmap also notes a third difference from the recording: the simulator starts
+  the other client and the agents together.
+- The `preemptions` variable's description says what it counts before any run.
+
+Low left as it is:
+- If the app is killed in the moment after its last file moves and before it deletes its mark, the next start undoes a
+  complete import. Start here says so, and importing the file again brings it back.
+
+Checks after the fixes:
+- Tests: InferenceLabs 270 (4 skipped without WSL), Observatory 273 (3 skipped without a server), InferenceSizer 73.
+- The content checks pass.
+- Taking out each fix fails its test: the backup-place check, skipping identical files, the recovery, the masked name,
+  checking before writing, the redo wording, the Undo… button after Cancel, Assist's reset, the run-start count and
+  both counter re-bases.
+
+## Round 44: the round 43 fixes
+
+Two fresh reviewers read 65598c9. **Two high issues and five medium**, all from round 43's recovery and Assist fixes,
+all fixed. Each fix has a test, and each of those tests fails when its fix is taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R44-1 | high | Undo failed after an import that only added files, the usual case on a new machine: "Could not find a part of the path …\.import-…\import.json". The stage folder was made only by unpacking a file, and that backup holds none. Its Undo… button then disappeared. | The import makes and locks its stage folder before anything else. Test: on an empty `runs/`, import, undo (everything it added is gone, with its folders) and redo. |
+| R44-2 | high | A recovery that failed left its mark in place, so a later start could apply the old backup over work done since. The same happened to an import that stopped and couldn't put everything back. | Recovery is tried once. On failure the stage's mark is renamed and the stage moves to `runs/backups/stopped-import-…`, where nothing applies it. An import that stops part-way does the same at once. Test: a failed recovery says where the files went, and a later start leaves "my work since" alone. |
+| R44-3 | medium | Killing the app during a recovery could leave the half-imported state, with a message saying it had been undone. The recovery wrote a mark of its own, and the two marked stages could be processed in either order. | A recovery writes no backup and no mark. The import's own mark stays until the recovery has finished, so a recovery cut off is done again. An unmarked stage holding set-aside files is kept in `runs/backups/`, not deleted. Tests cover both stages, and check that no recovery backup is written. |
+| R44-4 | medium | Following the failure message ("Import progress… with that file puts it back") said "Nothing changed". The import ran the recovery first and dropped its result. | Imports no longer run the recovery; only start-up does. |
+| R44-5 | medium | When the backup a mark named was missing or damaged, the message still pointed to it and repeated at every start. Recovery also stopped at the first stage that failed. | The message points only to what exists: the backup if it's there, and the folder holding what was set aside. Every stage is handled. |
+| R44-6 | medium | A second Tokenpath window's recovery could delete or apply the first window's import while it ran. | An import holds a lock in its stage. Recovery leaves locked stages alone, and an import refuses while another window's import runs. Test: a held stage is left as it is and a second import is refused; once it's let go, it's recovered. |
+| R44-7 | medium | Picking a scenario turned narration on without resetting it, as Assist had done before R43-7. The cards of a run that was already over showed after the scenario's card. | Scenarios turn narration on the same way Assist does. Test: after a run with narration off, the scenario's card shows, then nothing from the old run. |
+
+Lows fixed:
+- **Keys:** every import and export message masks what looks like a key, including paths in errors from the system.
+  A Hugging Face token shows as `hf_…` with none of its characters.
+- **Locked files:**
+  - A file another program holds is opened before the backup is written. The message names it and says what to close.
+  - A file that can't be read to compare counts as changed.
+- **Backups:** each backup is flushed to disk before an import's mark names it.
+- **Wording:** the recovery message says "an import or restore".
+- **Narration turned on mid-run:**
+  - A card on the preemption count no longer fires for preemptions that already happened. It stays quiet for the
+    rest of that run. A card on what is true now, such as a queue, still shows.
+  - A failed poll just before a run no longer loses the count the run starts from.
+- **Roadmap:**
+  - The simulator's preemptions vary more than it said: 2 to 8 over two sets of 12 runs, median 3 or 4.
+  - The long answers' head start was about 40 tokens, some 0.2 s of decoding, not 0.4 s.
+
+Lows left as they are:
+- `runs/backups/` is compared by its full path, so a real backup reached through a junction, a link or `subst` is
+  refused. That fails safe: the app's own Undo… and recovery use the plain path.
+- Start-up recovery runs before the window shows, with nothing on screen while it works. A recovery killed in turn is
+  done again at the next start.
+- Killing the app in the moment after an import's last move and before it deletes its mark: unchanged from round 43.
+
+Checks after the fixes:
+- Tests: InferenceLabs 275 (4 skipped without WSL), Observatory 275 (3 skipped without a server), InferenceSizer 73.
+- The content checks pass.
+- Taking out each fix fails its test. Checked for:
+  - making the stage first;
+  - recovery's own backup;
+  - moving a failed recovery away, and not retrying it;
+  - the live-stage check, and the second-import refusal;
+  - masking;
+  - naming a locked file;
+  - the scenario's reset;
+  - the quiet preemption card, and the count kept across a failed poll.
+
+## Round 45: the whole import design, and narration
+
+Two fresh reviewers: one read the whole import, undo and recovery design, not only the last diff; one read narration.
+**One high issue and four medium**, all fixed. Each fix has a test, and each of those tests fails when its fix is
+taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R45-1 | high | Suppose a sync tool grabbed a file the import had just set aside. The import then failed, and couldn't put that file back or move its stage out of the way (Windows refuses to move a folder holding an open file). The stage stayed in `runs/` with its live mark, so the next start silently applied the backup over work done since, with no copy kept. | An import that stops retires its mark before anything else, so no start applies it. Every recovery also backs up what it replaces (`before-recovery-…`). Test (Windows): the sync tool is simulated; "my work since" survives the next start, and the stage moves to `runs/backups/`. |
+| R45-2 | medium | After Undo then Redo, the Undo… card said "Redo" but would undo the import. Every restore's backup was labelled as made before a restore. | A redo's backup is `before-redo-…` and restoring it undoes the import again; the card says so. The redo card's title reads "Redo the import (…)?". Test: import, undo, redo, undo, with each backup's label checked. |
+| R45-3 | medium | After a failed poll, with narration already on, a new run's starting count was lost. The end card could say "preempted 0 times". Round 44 had fixed this only for narration turned on mid-run. | A new run counts from the hub's reading when it started. |
+| R45-4 | medium | Round 44's "stays quiet for the rest of this run" broke after one failed poll: the card then fired for preemptions that had already happened. | When narration comes on, it notes the server's counter. Cards that read `preemptions` wait until it goes up; a failed poll in between changes nothing. This covers combined conditions too. |
+| R45-5 | medium | Narration turned on after story 3's first preemption never showed the story's preemption card, though five more preemptions followed. | The first new preemption fires the card, with the run's total. Test: that replay shows the card, and the end card says "preempted 6 times". |
+
+Lows fixed:
+- A zip whose list of files is damaged says "This progress file is damaged" instead of a system message. The preview
+  and the import both say it.
+- The mark is written through a temporary file and flushed to disk before any file moves. A mark that can't be read
+  points to the newest backup.
+- Undo… stays after a failure that put everything back, and after an export.
+- `Reset` no longer reads the hub twice, which could lose an event that came between the two readings.
+
+Lows left as they are:
+- Two windows passing the live-stage check at the same instant: their backups' temporary files collide and one import
+  fails; nothing is lost.
+- The instant between creating a stage and locking it, and between retiring a mark and moving the stage.
+
+Checks after the fixes:
+- Tests: InferenceLabs 279 (4 skipped without WSL), Observatory 277 (3 skipped without a server), InferenceSizer 73.
+- The content checks pass.
+- Taking out each fix fails its test. Checked for:
+  - retiring the stopped import's mark;
+  - the redo label;
+  - the damaged-list message;
+  - the newest-backup pointer;
+  - the narration gate, both closed and never opening;
+  - a run's start count after a failed poll.
+- One full Observatory run failed one test, right after the InferenceLabs suite had run. That test wasn't identified.
+  The nine runs after it passed. The Assist test's wait for the next run's card was lengthened in case it was that one.
+
+## Round 46: the import design and narration again
+
+Two fresh reviewers, on the same two areas. They found **no high issue and three medium**, all fixed. Each fix has a
+test, and each of those tests fails when its fix is taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R46-1 | medium | A notebook damaged on this machine (a power cut mid-save) went into the backup as it was, and the backup was then checked as strictly as a progress file from elsewhere. Undo… and start-up recovery both refused it, so nothing could be put back without copying files by hand. | A backup puts this machine's files back byte for byte; a notebook it can't read is left out of the preview only. A progress file from elsewhere must still be readable. Tests: undo, and a recovery, with a damaged notebook. |
+| R46-2 | medium | Restoring the `before-recovery` backup that a recovery points to made a backup labelled as a restore's. **Undo…** then offered "Redo the import", but would undo it. The note after it said "removed 1 file the import had added", though the file was the learner's own Lab 1 notebook that the recovery had put back. | A recovery's backup restored is a redo, and its backup undoes the import again. The note names what added the files it removed: the import, the restore or the recovery. Test: recovery, redo, undo, with each state checked. |
+| R46-3 | medium | After a failed poll, Assist's line said "Preemption: the KV cache ran out of blocks…" when none had happened: it read the missing number as 0, so the next reading looked like a new preemption. This predates round 45, which fixed the same path for the cards only. | Assist counts only readings. Test: a failed poll, then the same count, gives no preemption line; a higher one does. |
+
+Lows fixed:
+- Another Tokenpath window open on the same `runs/`: a lab page there kept its old notebook and could save it over the
+  imported one. Each window now holds a lock file in `runs/`. An import refuses while another window's lock is held,
+  and removes one left by a window that crashed. The lock never goes into an export. Test.
+- On a new machine, the undo card named no lab whose notebook it removes; it now names each. Test.
+- A manifest giving a key twice showed the generic error dialog; it now says the file can't be read. Test.
+- The message of a failed start-up recovery waited until Start here was opened. The app now opens there after one.
+  Test.
+- Room for the backup is checked before it is written, not only room to unpack. `getting-started.md` now says that
+  backups and stopped imports stay in `runs/backups/` until deleted.
+- A server restarted during a run, before narration came on: the card fired at once for preemptions already past.
+  Now it waits for the next one. Test.
+- The narrator reads the source before its counter, so a reconnect between the two can't give it the old server's
+  count.
+- The card authors' docs (`CONTRIBUTING.md`, `narration.json`) say how a card on `preemptions` behaves when
+  narration comes on part-way.
+
+Lows left as they are:
+- One `runs/` folder can still be imported into from two windows of the same process; Tokenpath opens one window per
+  process.
+
+Checks after the fixes:
+- Tests: InferenceLabs 285 (4 skipped without WSL), Observatory 279 (3 skipped without a server), InferenceSizer 73.
+- The content checks pass.
+- Taking out each fix fails its test. Checked for:
+  - backup notebooks parsed strictly (undo and recovery);
+  - the recovery backup's label;
+  - the window check;
+  - the duplicate-key check;
+  - the first page after a recovery;
+  - the lab names on the undo card;
+  - Assist reading a failed poll as 0;
+  - a restart before narration came on.
+
+## Round 47: Assist as a whole, and the import's window lock
+
+Two fresh reviewers: one read Assist's whole line, not only recent changes; one read the import design with round 46's
+window lock. They found **one high issue and three medium**, all fixed. Each fix has a test, and each of those tests
+fails when its fix is taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R47-1 | high | In Simulated with 16 agents, the decode line said every sequence gets a token "every 92.1 ms", explained as weights plus KV reads. The simulator's step was then 13.1 ms: the 92 ms was the last poll's mean, whose steps were prefill chunks. The line then held that number for about 2 s. | In Simulated the pace is the engine's last step, a decode step (a step with prefill picks the Prefill line). Elsewhere, when the last reading's steps also computed prompts, the line says so, and doesn't blame the KV cache. A line whose main number moves by more than a quarter is refreshed after 1 s, not 2.5. Tests, including the 92/13 case. |
+| R47-2 | medium | "Idle: nothing in flight" showed while requests were out. In the sample replay it showed beside the cards about the first request for about 3.7 s at ¼×, because the server's metrics showed them only at t 0.92 s. A failed poll read as idle too, and in replays the line said "Run agents, or pick a scenario". | Requests sent but not yet in the server's reading are named as such. No reading is "no reading". A replay's idle line says it is the recording's. Tests, including Assist over the sample and story 3 replays. |
+| R47-3 | medium | With the cache 90% full, the line stated "a new request can only start when a running one finishes": story 3's own card says otherwise (R42-6), and the server's metrics don't say why a request waits. | It says "most likely for free blocks", with R42-6's rule. Test: no line over story 3 says the old claim. |
+| R47-4 | medium | On Windows, a progress file could name a file here by another spelling. One case was the short name `lab1/NOTEBO~1.JSO`; the preview showed "runs only, the notebook here stays", gave no warning about edited commands, and the import replaced the notebook. Undo then put the content back under the short name, so Lab 1 opened empty. The other was `lab1/Notebook.json`, which also passed the preview. | Short names are refused, and so is any spelling of `notebook.json` but that one. On Windows, a file whose name here is spelled otherwise is refused before anything changes. Tests. |
+
+Lows fixed:
+- The preemption line holds 2.5 s with that moment's numbers, so it can no longer read "0 waiting, 12% full" under
+  "ran out of blocks". A queue whose head was preempted is a state, worded as such.
+- A new line waits 1 s before replacing the one shown, so nothing flickers past unread. A preemption, or a line
+  saying nothing is happening, gives way at once.
+- In Simulated, a wait line's counts are this moment's, like its reason. "0.0 ms" never shows when no pace has been
+  read.
+- The slow-time test compared simulated time with a fixed bound, which a busy machine could break. It now uses the
+  ratio to the wall time measured. It may be round 45's unidentified failure.
+- The docs-shot tool's copy of `runs/` no longer trips on an open window's lock.
+- Two Tokenpath starts recovering the same cut-off import: each now holds the stage while it recovers it, and the
+  window lock is taken before. Test, which takes the stage right after recovery lists it.
+- Backups are never written over: two in the same second get different names, even from two windows. Not tested.
+- Recovering a cut-off undo: its backup records what was cut off, and the labels after it follow. Test.
+- A backup's notebook is read as the lab reads it (its byte-order mark sets the encoding), so a UTF-16 notebook
+  can't hide its edited commands from the preview. Test.
+- The guide said an import "waits" while another window is open; it refuses. The message no longer says "import"
+  when the learner was restoring.
+
+Checks after the fixes:
+- Tests: InferenceLabs 292 (4 skipped without WSL), Observatory 284 (3 skipped without a server), InferenceSizer 73.
+- The content checks and the docs-picture tests pass.
+- Taking out each fix fails its test. Checked for:
+  - Assist: the pace, the mixed note, the "sent" line, the minimum time, an idle line giving way, the preemption
+    hold, this moment's counts, the refresh on a big move, the old full-cache claim;
+  - the import: short names, `notebook.json`'s spelling, a file spelled otherwise here, the recovery's stage lock,
+    a cut-off undo's label, the notebook's encoding.
+
+## Round 48: Assist over every recording, and the import's new checks
+
+Two fresh reviewers: one replayed all four bundled recordings and ran Simulated with Assist on, logging each line
+beside the engine's state; one read the import design with round 47's checks. They found **one high issue and one
+medium**, both in Assist, and both fixed. The import had none. Each fix has a test, and each of those tests fails when
+its fix is taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R48-1 | high | Stories 1 and 2: while the 12,000-token prompt prefilled, Assist said "One sequence decoding … 7.6 ms per token", beside a card saying the server was prefilling it. It then said the steps computed "about 197 prompt tokens/s" (story 2: 81), when they computed thousands. vLLM's prompt counter credits a prompt only when its prefill ends, and the window's hit rate belonged to other requests. | The hub counts the prompt tokens admitted whose prefill hasn't ended: the prefix cache is queried at admission, the prompt counter credited at the end. In the recordings this is 12,000 exactly while the long prompt prefills, and 0 after. While requests wait it is unknown, since each try queries again (story 3). Steps that decoded nothing are prefill too. A server's lines quote no prompt rate; the simulator's quote its last step's prompt tokens. A server's first reading claims neither prefill nor decode. Tests: Assist over stories 1 and 2 says Prefill all through the long prompt's prefill; the hub's count over story 2's readings. |
+| R48-2 | medium | Lines about a moment that passes ("4 requests sent…", "the next just arrived") were held a full second: past the moment, and at ¼× past whole short calls. In replays a held line outlasted the recording's state; a 2× replay held each line two recorded seconds. | Those lines give way at once. A line's hold counts in wall seconds, or the clock's when it runs faster. In Simulated, requests on their way are "on their way into the engine's queue", not "not yet in the server's last reading". Tests. |
+
+Lows fixed:
+- "so a sequence about gets a token every…" is "a sequence gets a token about every…" again.
+- In Simulated each replica's running count is this moment's, like the total, so a line never splits one moment's
+  total by another moment's counts.
+- Assist starts over when the source changes (a replay, its end, a connect), so the last mode's line, or a
+  preemption from it, never carries over. Test.
+- In Simulated the pace says what it is: "the last step took X ms", not a per-token figure that can differ from the
+  page's ITL mean.
+- A preemption's line gives way to the run's end after 1 s.
+- "couldn't be read just now" is "aren't available right now", true also for a server that never reports.
+- The replay test's check for the old full-cache claim couldn't fail, since that text no longer exists. It is gone,
+  and a unit test checks the wording that replaced it. The test now reads the line and the requests in flight
+  together, and counts samples instead of summing wall time.
+- A held preemption line refreshed by a new preemption, now tested.
+- Import:
+  - A recovered stage whose mark couldn't be deleted (read-only, or held) was applied again at the next start, over
+    work done since. The mark is now retired. Test.
+  - A folder spelled otherwise (`observe/Sessions/`) still replaced a file on Windows. Each existing folder in a
+    path is checked now. Test.
+  - A file of the learner's named like a short name exported fine, then made the other machine refuse the whole
+    file. The export now names it. Test.
+  - A failed recovery's message offered a damaged backup as the way back, and named an empty `old` folder. It now
+    offers only a backup that reads, and names `old` only when it holds files. Test.
+  - A failed backup write no longer deletes a file another window wrote under the planned name. Not tested: there
+    is no hook for that instant.
+
+Checks after the fixes:
+- Tests: InferenceLabs 296 (4 skipped without WSL), Observatory 292 (3 skipped without a server), InferenceSizer 73.
+- The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
+- Taking out each fix fails its test. Checked for:
+  - Assist: the pending-prompt signal, steps that decoded nothing, the first reading's line, the passing moments,
+    the clock's hold, the run's end after a preemption, the hub's count while requests wait, the reset on a new
+    source, the simulator's per-replica counts, a quoted prompt rate;
+  - the import: the export's name check, folder spellings, the retired mark, the readable backup, the `old`
+    folder.
+
+## Round 49: Assist after a queue drains, and the import's last lows
+
+Two fresh reviewers again. One ran Assist over the four bundled recordings at 1× and 4×, over all six Simulated
+scenarios (three also at ¼×), and over Simulated runs recorded and replayed. It logged each line beside the true
+state, and fed the hub readings built by hand. The other tried round 48's import checks against real `runs/` names and
+both directions between Linux and Windows. **Assist had one high issue and two medium; the import had none.** All are
+fixed, each with a test that fails when its fix is taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R49-1 | high | The sample's queue drains at 1.43 s. Assist then said "Prefill: the engine is computing a prompt…" for a second, while 3 requests decoded and 13 agents ran a tool. A replayed Simulated recording did the same. The pending count is unknown after a queue, and the fallback guessed a prefill from the prompt counter. That counter only grows when a prefill *ends*, so the guess was wrong at every queue drain. | The fallback is gone. A prompt credited during a reading has finished its prefill, so with tokens decoded the line is decode, with the note that a prefill also ended. |
+| R49-2 | medium | A request held back by a full cache is queried again at each try. If such a wait started and ended between two readings that both showed no queue, the extra queries stayed in the count: "Prefill: 6,825 prompt tokens…" for three readings while tokens decoded at 800/s. | The count is measured from a reading known to have nothing pending: nothing running or waiting, or queries back to equal credits. It holds only while no retry can have happened: no queue, no preemption, and the cache under 90% at each reading. Otherwise it is unknown until the next such reading. Stories 1 and 2 stay under 50% of the cache and still show 12,000 exactly. Tests with readings built by hand cover each case. |
+| R49-3 | medium | "Decode: 2 sequences share each step" stayed up while readings said 16, then 9, up to 2.5 s. At 4× a whole round was described as 2 sequences. A refresh looked only at the pace. | A change of more than a quarter in how many requests run refreshes the line after its second. Test. |
+
+Lows fixed:
+- Assist:
+  - The pending count read 8,000 for a 12,000-token prompt after a queue (prompts from the queue credited against it). It stays unknown now until a reading known to have nothing pending. Test.
+  - "…will recompute it when there's room. 0 requests waiting" now says "Nothing waiting by then: it is already running again". Test.
+  - Preemption lines filled about 95% of story 3, and a queue's reason showed for 30 ms. A preemption's line now holds 2.5 s from its first preemption (later ones refresh its numbers, not its time). The line after it keeps its second before the next preemption takes over. Test.
+  - In Simulated, "The next is a request vLLM preempted" came before the "Preemption:" line: the count came from the 500 ms poll, the reason from this moment. The count is this moment's now. Test.
+  - "1 request running… whether it is prefilling", and "both sequences on replica 2". Test.
+  - `prefill_tokps` is described as prompt tokens *credited* per second, credited when a prefill ends.
+  - The replay test checks Prefill from 0.3 s after the long prompt's first reading, a margin for a lagging replay. It now also checks the sample shows no Prefill from 1.6 to 2.9 s.
+- Import:
+  - A failed recovery offered the newest other backup as "most likely made just before it". Every other backup is older and would undo an earlier import too. It is offered only when the mark can't say which backup is this one's. Test.
+  - A mark that is valid JSON but not an object made the window fail at every start. Its recovery now fails with a message, and the window opens whatever a recovery throws. Test.
+  - A mark held open by another program while its recovery succeeded was applied again at the next start. Deleting the stage removed the rest first. A recovered stage now gets a marker, and the stage is deleted only once its mark is gone. Test, Windows.
+  - Export's message for a refused name showed any key in that name whole on screen. It is masked. Test.
+  - A damaged lab notebook exported, and the other machine then refused the whole file. Export now names it. Test.
+  - A backup with a damaged file inside was still offered as the way back. The message now names the damaged file instead of calling the backup "not a progress file". Test.
+  - The search for a readable backup opens them newest first and stops at the first that reads.
+
+Checks after the fixes:
+- Tests: InferenceLabs 303 (4 skipped without WSL), Observatory 296 (3 skipped without a server), InferenceSizer 73.
+- The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
+- Taking out each fix fails its test. Checked for:
+  - Assist and the hub: the old fallback, re-anchoring when queries equal credits, the full cache, a preemption, the idle base, the running count, the preemption hold, the line after a preemption, the simulator's count, the "nothing waiting" wording;
+  - the import: the earlier backup, the mark's shape (with the wider catch out too), deleting around a held mark, the recovered marker, the damaged file, the notebook check, the masked name.
+
+## Round 50: no high issue; a preemption that could vanish, and a count a stopped request inflated
+
+Two fresh reviewers. One drove Assist on a virtual clock over the 4 bundled recordings and the learner's own 6, at 1×
+and 4×, plus 7 Simulated scenarios through the controller. The other checked round 49's import change. **No high
+issue. Assist had two medium; the import had none.** All are fixed, each with a test that fails when its fix is
+taken out.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R50-1 | medium | Round 49's gate could lose a preemption, a regression. The line after a preemption held its second, but a preemption counts as "now" for only 0.75 s, so one arriving early in that second never showed. Every refresh of the line restarted the gate. In Simulated burst at 1×, preemption 9 never reached the line. | A preemption stays due until its line has shown (at most 1.75 s), and the second counts from the line's first showing. A preemption line past its hold also gives way to the queue's line while preemptions keep coming, so a burst at ¼× no longer shows "Preemption" for 8 s straight. Tests. |
+| R50-2 | medium | A request stopped before its first token was queried at admission and never credited. The pending count kept that prompt, trusted, and said "12,000 prompt tokens… haven't finished prefill" while only AIPerf decoded. The simulator behaves so; for vLLM 0.19 it was suspected, since no recording has an abort. | An agent request that ends before its first token makes the count unknown until the next reading known to have nothing pending. A request another client stops isn't seen; the hub's comment says so. Test. |
+
+Lows fixed:
+- Assist:
+  - With the count unknown on a server (after a queue, a preemption or a nearly full cache), a decode line now adds that a prompt in prefill may share these steps, rather than claiming pure decode. Test.
+  - The cache level that makes the count unknown is 85%, not 90%. With the 3070's cache of about 20,000 tokens and 2,048-token chunks, a try can fail above about 90%; 85% leaves room. Test.
+  - "ran out of blocks… KV cache 15% full" now says "at that reading": the blocks may be freed by then. Test.
+- Import:
+  - Export's advice for a damaged notebook said "save it again", but the app has no save. It now says to change anything in the lab, so it is written again. A notebook over 16 MB gets its own message. Test.
+  - With the mark unreadable and the newest backup damaged, an earlier import's backup was still offered. Only the newest is considered now. Test.
+  - "its backup it can't be read as a zip", followed by a second sentence saying the same, is one clear sentence. Test.
+  - A long name was cut before it was masked, so part of a key could show. Names are masked first, then cut, everywhere. Test.
+  - Anything one stage throws inside a recovery is caught there: the other stages are still checked, and the message no longer promises a retry that won't happen. The window's fallback text is masked. Test.
+  - Export refused `calculator/Notebook.json`, which the import accepts. The spelling is checked in lab folders only, as the import does. Test.
+
+Checks after the fixes:
+- Tests: InferenceLabs 306 (4 skipped without WSL), Observatory 299 (3 skipped without a server), InferenceSizer 73.
+- The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
+- Taking out each fix fails its test. Checked for:
+  - Assist and the hub: the preemption due until shown, the gate from the line's first showing, the give-way after the hold, the 85% cutoff, the stopped request, the unknown-prefill note, the KV figure's moment. Three of the first tests passed with their fix taken out; they were rewritten until they failed.
+  - the import: the newest backup only, mask before cut, lab-folder spelling, the size message, the zip sentence, the per-stage catch.
+
+## Round 51: a preemption is one event, shown once with its own reading
+
+Two fresh reviewers. One replayed all 10 recordings (4 bundled, the learner's 6) through the real hub and narrators on
+a virtual clock, at 1×, ¼× and 4×. It also drove 7 Simulated scenarios at 1×, ¼× and 0.1×, and replayed what they
+recorded. The other checked round 50's change to the import's recovery loop. **Assist had one high issue and one
+medium; the import had none, for the fourth round running.** Round 50's preemption timing was the cause of both, so it
+was replaced rather than patched again:
+- Each preemption is now one event.
+- It is due until its line shows, and is told with the numbers of the reading that counted it.
+- Once shown, it never comes back.
+- It expires if it can't show within 1.75 s of hub time.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R51-1 | high | The same preemption came back as if new, whenever the hub clock ran slow or stood still. A narration card that pauses (the preemption cards do, and Assist turns narration on) gave 7 "Preemption" lines in 20 s for one preemption. Simulated kv-pressure at 0.1× showed preemption 1 three times. Story 3 at ¼× showed "The run is over", then the old preemption, then "The run is over" again. The give-way after the hold applied only while the preemption line was up; once the next line showed, the 0.75 s window made the same preemption "now" again. | The redesign above: whether a preemption is shown no longer depends on a time window. Test: one preemption shows exactly once at 1×, ¼×, 0.2×, 0.1× and with the clock paused. Round 50's code fails at 0.2×, 0.1× and paused. |
+| R51-2 | medium | A preemption shown late took the reading current when it showed. At the end of story 3 it said "Nothing waiting by then: it is already running again, KV cache 0% full", with nothing running. | The line uses its preemption's own reading: what waited, what ran, and the cache. With nothing running or waiting there, it says the request has finished since. Test. |
+
+Lows fixed:
+- Assist:
+  - The note when a prefill can't be seen gave reasons ("after a queue, a preemption or a nearly full cache") that were wrong in other cases: a stopped request, the first readings after connecting, no prefix cache. It now gives no reason. Test.
+  - With no prefix cache (Lab 3's `--no-enable-prefix-caching`, or the no-prefix-cache scenario), the query counter stays at 0. The hub then reported 0 prompts pending during a 12,000-token prefill. It now reports none known. Test.
+  - The flag for a request stopped before its first token is read and cleared in one step, so one that lands between the two is never lost.
+- Import:
+  - A recovery that failed with an error outside the four expected kinds left its stage marked, so the next start would apply it again over newer work. Any failure now retires the mark and keeps the stage. Test, through a hook that throws what no input can.
+  - The window's fallback text promises a check at the next start again. That is true there: only a failure to list `runs/` reaches it, and nothing was retired. Its pointer to `runs/backups/` is gone, because it didn't apply in that case.
+  - The test for a mark naming an impossible path is renamed for what it checks: the failure branch, not the per-stage catch. A new test covers a stage that can't be moved aside because a file in it is held open: it stays where it is, the message names it there, and nothing is applied at the next start. The per-stage catch is still not tested; no input that reaches it has been found.
+
+Checks after the fixes:
+- Tests: InferenceLabs 308 (4 skipped without WSL), Observatory 305 (3 skipped without a server), InferenceSizer 73.
+- The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
+- Every earlier Assist test passes unchanged on the new design.
+- Round 50's Assist fails the new preemption tests (0.2×, 0.1×, paused, late numbers) and the note test. Taking out the no-prefix-cache rule, or the clearing of a shown preemption, fails a test. Narrowing the recovery's catch again fails its test.
+
+## Round 52: a refreshed preemption line gets its second
+
+One fresh reviewer stress-tested round 51's redesign. It replayed every bundled recording and the learner's 6 at 1×,
+¼×, 0.1× and 4× with pausing cards. It also ran Simulated kv-pressure, burst and two-replica runs live and replayed,
+and synthetic preemption patterns from 0.1× to 8× with the clock paused. A short second part checked round 51's import
+change. **No high issue. Assist had one medium; the import had none, for the fifth round running.** Across all of it,
+no preemption showed twice, and nothing was held forever while the clock was paused.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R52-1 | medium | A later preemption refreshes the preemption line after a second, but the hold counted from the line's first showing. A refresh late in the hold stayed up only for what was left of it, sometimes one tick, and that preemption never came back. Story 3's sixth preemption at 1× lands 2.50 s into the hold. Simulated kv-pressure's refreshed lines stayed up 0.4 s. | The line gives way only when its hold is over *and* it has been up a second since its last refresh. The queue's line still shows between bursts. Test. |
+
+Lows fixed:
+- A preemption could expire before it was shown. Counted just after a late refresh, it waits for that line's second and then the next line's, about 1.9 s, past the old 1.75 s. Expiry is now 2.5 hub seconds, so in practice only a replay that jumps ahead drops one. Tests: the longest wait shows with its own numbers; a jump past 2.5 recorded seconds drops it.
+- Two test comments still named round 50's 0.75 s window.
+
+Checks after the fixes:
+- Tests: InferenceLabs 308 (4 skipped without WSL), Observatory 305 (3 skipped without a server), InferenceSizer 73.
+- The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
+- Each change fails a test when taken out: giving way without the refresh's second, no expiry, and the old 1.75 s expiry.
+- Import: after `Apply` returns, everything is either guarded or can't throw. So the wider catch never retires a recovery that worked, and the window's fallback text is true.
+
+## Round 53: a pace said as the batch's that set it
+
+One fresh reviewer read every sentence Assist can produce, in Live, Simulated and replays, at every speed and with
+the clock paused. It replayed the 4 bundled recordings, the learner's 6 and 9 Simulated recordings, and ran all 6
+scenarios live. **Assist had one high issue and one medium; the preemption timing redesigned in round 51 held up.**
+No preemption was shown twice or lost. The high issue wasn't from a recent change: the decode line has paired these
+numbers since it was written.
+
+| # | Severity | What was wrong | Fix |
+|---|---|---|---|
+| R53-1 | high | In Live and replays, the decode line paired the running count at the end of a reading with that reading's mean pace. When a batch drained during the reading, the pace was another batch's. At 1.93 s the bundled sample told 2 running requests that each got a token every 16.3 ms. Over that reading about 14 decoded on average (843 tok/s × 16.3 ms), and the two that remained got one every 5–6 ms. | Tokens per second × the mean time per token is how many decoded on average over the reading, idle time included. Idle time lowers that average but not the pace, so only an average clearly above the running count shows that a bigger batch set the pace. Then the line says it as the reading's: "about 14 sequences were decoding on average, more than now, and a token came every 16.3 ms: that reading's pace, not this batch's". A batch that grew comes with a prefill ending, and the mixed note already gives that pace as the reading's. Checked against the sample's own counters at all 8 readings. Tests, including an idle gap between two rounds, where the pace stays the batch's own. |
+| R53-2 | medium | With two replicas, Simulated's Prefill line gave both replicas' last steps as one step's prompt tokens: 3,955, past the 2,048-token budget of one step. | With two replicas it says "the two replicas' last steps computed N prompt tokens between them". Their decode line says the step time is the slower replica's, which is what the controller reports. Tests. |
+
+Lows fixed:
+- A reading that counted several preemptions was told as one. Story 3's reading at 6.98 s counted two, so the learner saw 5 Preemption lines beside a card saying 6. The line now says how many ("paused 2 running requests"). A preemption counted while another still waited to be shown is told with it, not dropped. Tests.
+- The older test labelled "the sample's reading at 1.43 s" used made-up numbers. It now uses the recording's, and two other tests' readings were made consistent (900 tok/s at 4.4 ms is about 4 sequences, not 7).
+- The recording replay test checks no numbers, as the reviewer found. The pace rule is tested on the sample's real readings instead.
+
+My first fix treated a lower average as another batch's pace too. Replaying the sample showed it was wrong: at 2.43 s the server was idle between two rounds of 2, and the line said "about 1 sequence shared each step". The idle-gap test now covers that, and the first fix fails it.
+
+Checks after the fixes:
+- Tests: InferenceLabs 308 (4 skipped without WSL), Observatory 307 (3 skipped without a server), InferenceSizer 73.
+- The content checks and the docs-picture tests pass. The Assist and recording tests passed three runs in a row.
+- Each change fails a test when taken out: the window pace, the two-replica prefill wording, the two-replica step wording, the preemption count, and keeping a waiting preemption in the count.
+
+## After round 53: Assist quotes a pace only in Simulated
+
+The review loop stopped here. Rounds 48–53 found a high or medium issue in Assist every round. Most of them came from
+one source: in Live and replays, a server's counters give only the mean over the last reading, whatever batch ran
+then, and Assist kept pairing that mean with this moment's batch. Round 53's fix, which says a pace as the reading's
+when a bigger batch set it, was correct but one more inference on the same counters. So the claim is gone instead:
+- Live and replays: the decode lines say what a step reads and point to the engine layer's ITL mean for the pace
+  over the last reading. They quote no milliseconds. The mixed note stays without its number: a prefill that ended
+  during the last reading computed prompt chunks in some of its steps.
+- Simulated keeps its exact pace, the engine's last step, and with two replicas the slower replica's step.
+
+Tests: no Live or replay line quotes a pace (the sample's drained batch at 1.93 s, one sequence alone, two replicas),
+the pointer is there, and Simulated still gives its step. Removing the pointer fails three tests. All suites pass:
+InferenceLabs 308 (4 skipped without WSL), Observatory 307 (3 skipped without a server), InferenceSizer 73, with the
+content checks and the docs-picture tests.

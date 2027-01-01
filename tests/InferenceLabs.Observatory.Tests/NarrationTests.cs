@@ -178,11 +178,175 @@ public class NarrationTests
         Assert.Throws<NarrationException>(() => NarrationTemplate.Parse("{kv:0;bad}"));
     }
 
-    static NarrationScript Rules(string cues) => NarrationScript.Parse("{ \"cues\": [ " + cues + " ] }");
+    internal static NarrationScript Rules(string cues) => NarrationScript.Parse("{ \"cues\": [ " + cues + " ] }");
 
     /// <summary>A hub in a run of <paramref name="agents"/> with a metrics snapshot that says <paramref name="waiting"/> wait.</summary>
     static void Metrics(ObservatoryHub hub, double running, double waiting, double kv = 0.1) =>
         hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = running, Waiting = waiting, KvUsage = kv });
+
+    [Fact]
+    public void Preemptions_count_from_narration_on_until_a_run_starts_and_from_each_run_s_start_after()
+    {
+        static Narrator New() => new(Rules("""
+            { "id": "pre", "when": "preemptions >= 1", "target": "TourKvMeter", "title": "t", "text": "{preemptions:0}" }
+            """));
+        var hub = new ObservatoryHub();
+        void Pre(double total) => hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 1, Waiting = 0, KvUsage = 0.5, Preemptions = total });
+
+        // No agent run at all (AIPerf alone on Live, or only the simulator's other client): what happens counts.
+        Pre(4);
+        var narrator = New();
+        narrator.Reset(hub);
+        Assert.Empty(narrator.Evaluate(hub));                     // the 4 from before narration was on don't
+        Pre(6);
+        Assert.Equal("2", Assert.Single(narrator.Evaluate(hub)).Text);
+
+        // A run starts the count over: the ones before it aren't the run's.
+        hub.BeginBatch(16);
+        Assert.Empty(narrator.Evaluate(hub));
+        Assert.Equal(0, narrator.Values["preemptions"]);
+        Pre(7);
+        Assert.Equal("1", Assert.Single(narrator.Evaluate(hub)).Text);
+    }
+
+    [Fact]
+    public void Narration_turned_on_mid_run_counts_the_run_s_preemptions_and_a_new_source_s_counter_starts_over()
+    {
+        var hub = new ObservatoryHub();
+        void Pre(double total) => hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 1, Waiting = 0, KvUsage = 0.5, Preemptions = total });
+        static Narrator New() => new(Rules("""
+            { "id": "pre", "when": "preemptions >= 1", "target": "TourKvMeter", "title": "t", "text": "{preemptions:0}" }
+            """));
+
+        // On mid-run: the 3 since the run started are the run's.
+        Pre(10);
+        hub.BeginBatch(16);
+        Pre(13);
+        var narrator = New();
+        narrator.Reset(hub);
+        Pre(16);
+        narrator.Evaluate(hub);
+        Assert.Equal(6, narrator.Values["preemptions"]);
+
+        // Another source: its counter's 120 from before aren't preemptions now.
+        hub.ResetServerSeries();
+        Pre(120);
+        narrator.Evaluate(hub);
+        Assert.Equal(0, narrator.Values["preemptions"]);
+        Pre(122);
+        narrator.Evaluate(hub);
+        Assert.Equal(2, narrator.Values["preemptions"]);
+
+        // A counter that went down started over (a restarted server): all of it is new.
+        Pre(3);
+        narrator.Evaluate(hub);
+        Assert.Equal(3, narrator.Values["preemptions"]);
+    }
+
+    [Fact]
+    public void Narration_on_mid_run_shows_what_is_true_now_and_waits_for_the_next_preemption()
+    {
+        var hub = new ObservatoryHub();
+        void Poll(double total, int waiting) => hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 4, Waiting = waiting, KvUsage = 0.9, Preemptions = total });
+        var narrator = new Narrator(Rules("""
+            { "id": "pre", "when": "preemptions >= 1", "target": "TourKvMeter", "title": "t", "text": "{preemptions:0}" },
+            { "id": "both", "when": "preemptions >= 1 && waiting > 1", "target": "TourKvMeter", "title": "t", "text": "x" },
+            { "id": "queue", "when": "waiting > 0", "target": "TourQueue", "title": "q", "text": "{waiting:0}" }
+            """));
+        // A poll that failed just before the run doesn't lose the count the run starts from.
+        Poll(10, 0);
+        hub.OnMetricsMissing();
+        hub.BeginBatch(16);
+        Poll(13, 1);
+        narrator.Reset(hub);
+        Assert.Equal(["queue"], narrator.Evaluate(hub).Select(c => c.Id));   // a queue now: shown
+        Assert.Equal(3, narrator.Values["preemptions"]);                       // the run's, for the numbers
+        // No card for the ones that already happened: not after a failed poll, nor when another term comes true.
+        hub.OnMetricsMissing();
+        Assert.Empty(narrator.Evaluate(hub));
+        Poll(13, 2);
+        Assert.Empty(narrator.Evaluate(hub));
+        // The next one, seen happen, fires them, with the run's total.
+        Poll(16, 2);
+        var fired = narrator.Evaluate(hub);
+        Assert.Equal(["pre", "both"], fired.Select(c => c.Id));
+        Assert.Equal("6", fired[0].Text);
+    }
+
+    [Fact]
+    public void A_server_restarted_mid_run_before_narration_came_on_fires_no_card_for_its_past_preemptions()
+    {
+        var hub = new ObservatoryHub();
+        void Poll(double total) => hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 4, Waiting = 0, KvUsage = 0.9, Preemptions = total });
+        var narrator = new Narrator(Rules("""
+            { "id": "pre", "when": "preemptions >= 1", "target": "TourKvMeter", "title": "t", "text": "{preemptions:0}" }
+            """));
+        Poll(10);
+        hub.BeginBatch(16);
+        Poll(12);
+        Poll(2);                                     // restarted: its counter started over
+        narrator.Reset(hub);
+        Assert.Empty(narrator.Evaluate(hub));
+        Assert.Equal(2, narrator.Values["preemptions"]);
+        Poll(3);
+        Assert.Equal("3", Assert.Single(narrator.Evaluate(hub)).Text);
+    }
+
+    [Fact]
+    public void A_failed_poll_just_before_a_run_doesn_t_lose_its_start_when_narration_was_already_on()
+    {
+        var hub = new ObservatoryHub();
+        void Poll(double total) => hub.OnMetrics(new MetricsSnapshot { At = hub.Now, Running = 4, Waiting = 0, KvUsage = 0.9, Preemptions = total });
+        var narrator = new Narrator(Rules("""
+            { "id": "pre", "when": "preemptions >= 1", "target": "TourKvMeter", "title": "t", "text": "{preemptions:0}" }
+            """));
+        narrator.Reset(hub);
+        Poll(10);
+        narrator.Evaluate(hub);
+        hub.OnMetricsMissing();
+        hub.BeginBatch(16);
+        narrator.Evaluate(hub);                      // the new run, seen with no reading
+        Poll(13);
+        Assert.Equal("3", Assert.Single(narrator.Evaluate(hub)).Text);
+    }
+
+    [Fact]
+    public async Task A_scenario_picked_after_a_run_doesn_t_narrate_the_run_that_is_over()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var c = new ObservatoryController(ReplayTests.Sim(ReplayTests.TempFolder(), content: ContentFolder()));
+        var cues = new List<ObserveCue>();
+        c.CueChanged += cue => { if (cue is not null) lock (cues) cues.Add(cue); };
+        await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
+        Assert.NotNull(c.Narration);                 // read, as Observe's page does when it opens
+        await c.RunAgentsAsync(4).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        Assert.True(await c.PrepareScenarioAsync(c.Scenarios.Single(s => s.Id == "kv-pressure"), ct));
+        for (int i = 0; i < 30; i++) { lock (cues) if (cues.Count > 0) break; await Task.Delay(100, ct); }
+        lock (cues) Assert.Equal("scenario:kv-pressure", Assert.Single(cues).Id);
+        c.ContinueAfterCue();                        // read: whatever queued behind it shows next
+        await Task.Delay(1500, ct);
+        lock (cues) Assert.DoesNotContain(cues, x => x.Id is "start" or "done");
+    }
+
+    [Fact]
+    public async Task Assist_turned_on_after_a_run_doesn_t_narrate_the_run_that_is_over()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var c = new ObservatoryController(ReplayTests.Sim(ReplayTests.TempFolder(), content: ContentFolder()));
+        var cues = new List<ObserveCue>();
+        c.CueChanged += cue => { if (cue is not null) lock (cues) cues.Add(cue); };
+        await c.ConnectAsync(mode: ObservatoryMode.Simulated, ct: ct);
+        Assert.NotNull(c.Narration);                 // read, as Observe's page does when it opens: its narrator exists
+        Assert.False(c.Narrate);
+        await c.RunAgentsAsync(4).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        c.Assist = true;
+        await Task.Delay(1500, ct);
+        lock (cues) Assert.DoesNotContain(cues, x => x.Id is "start" or "done");
+        // The next run is narrated.
+        await c.RunAgentsAsync(4).WaitAsync(TimeSpan.FromSeconds(30), ct);
+        for (int i = 0; i < 100; i++) { lock (cues) if (cues.Any(x => x.Id == "start")) break; await Task.Delay(100, ct); }
+        lock (cues) Assert.Contains(cues, x => x.Id == "start");
+    }
 
     [Fact]
     public void ARuleFiresOnceWhenItBecomesTrue()

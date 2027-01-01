@@ -113,6 +113,37 @@ Open **Observe**. With no server it runs its simulator and says SIMULATED.
 2. Pick 1, 4 or 16 agents and press **Run agents**. With 16, the queue forms: their prompts don't all fit in the KV cache at once.
 3. **Stop server** frees the GPU. A server started from any lab (Lab 2's, say) works too: press Live.
 
+### Moving to another machine
+
+On **Start here**, **Export progress…** saves your progress in one `.zip`: every lab's notebook (predictions,
+answers, the stations you've marked) and runs, the Calculator's state and Observe's recordings. The runs bring their
+console and server logs, which can show this machine's paths and your user name. Setup's results, the card you picked
+and the app's error log stay behind, because they describe this machine; Setup checks the new one. The export refuses
+to write a file that holds a key (in its text or its name), and names the file to clean.
+
+On the other machine, **Import progress…** shows what the file would change, lab by lab, before anything does:
+- A lab in the file takes the file's notebook and runs. The runs already there stay on disk, but leave the lab's
+  record. The card warns when the file has less of a lab done than this machine.
+- Labs the file doesn't hold stay as they are.
+- Commands you edited by hand come with the file and run when you press **Run**, so import only files you trust.
+
+What the import replaces is saved first in `runs/backups/`, with a list of what it adds. Files already here, byte for
+byte, are left alone, so importing the same file twice changes nothing.
+
+- **Failures:** if anything fails part-way, everything is put back as it was. If Tokenpath is cut off mid-import (it
+  crashes, or the machine stops), it puts things back the next time it starts, and Start here says so. If that fails
+  too, it says where the files it had set aside are, under `runs/backups/`, and never tries again by itself.
+- **Undo:** **Undo…** shows what the backup would put back and remove, and **Restore** does it. After a restore,
+  **Undo…** offers to redo the import.
+- **Backups:** **Import progress…** with a backup does the same later, but only from this machine's `runs/backups/`.
+  Restoring removes files, so a backup sent from anywhere else is refused.
+- **Timing:** stop running steps before importing, and close any other Tokenpath window: an import or restore
+  refuses while another is open, since a lab open there would save its old notebook over the imported one. Until the
+  import ends, the other pages wait, and so does closing the window.
+- **Disk space:** backups are never deleted by Tokenpath, nor are the folders a failed recovery leaves in
+  `runs/backups/`. Each holds what it replaced: an undo on a new machine holds the whole import. Delete the ones you
+  no longer need. An import first checks there is room for what it unpacks and for its backup.
+
 ## 10. When something goes wrong
 
 | What you see | What it means | What to do |

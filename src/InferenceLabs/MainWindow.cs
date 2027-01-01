@@ -91,10 +91,28 @@ public sealed class MainWindow : Window
         _app.KeysChanged += PaintStatus;
         _app.ReadyChanged += PaintStatus;
         _app.Labs = _labs;
+        // An import cut off last time (the app closed, the machine stopped) is put back before any notebook is read.
+        if (!Notebook.ReadOnly)
+        {
+            // While this window holds it, an import from another window refuses. Taken before the recovery, so none
+            // starts during it.
+            _instance = ProgressArchive.HoldInstance(Paths.Runs);
+            // Whatever a damaged stage throws, the app still opens; the stage stays for the next start to try.
+            try { _app.ImportRecovery = ProgressArchive.Recover(Paths.Runs); }
+            // Only a failure outside any one stage reaches here (runs/ couldn't be listed): nothing was retired.
+            catch (Exception ex) { _app.ImportRecovery = ($"Tokenpath couldn't check for an import that was cut off ({ProgressArchive.Mask(ex.Message).TrimEnd('.')}). It checks again at the next start.", true); }
+        }
         _app.AutoRecheck = o.SnapshotPath == null; // a snapshot runs nothing it wasn't asked to
         // The open lab's notebook is the live one; a lab that isn't open is read from disk.
         _app.NotebookFor = id => _views.GetValueOrDefault(id) is LabView v ? v.Ctx.Notebook : Notebook.Load(id);
         _app.ProgressChanged += PaintNav;
+        _app.SaveOpenPages = () => { foreach (var c in _views.Values.OfType<CalculatorView>()) c.Save(); };
+        _app.ProgressImported = ReopenAfterImport;
+        _app.ImportingChanged += () =>
+        {
+            _nav.IsEnabled = !_app.Importing;
+            if (!_app.Importing && _closeAfterImport) Close();
+        };
         _app.UseInCalculator = (rps, source) =>
         {
             Navigate("calculator", null);
@@ -164,7 +182,7 @@ public sealed class MainWindow : Window
         // Start where it makes sense: the page asked for, else Setup while something blocks Lab 1, else Start here.
         // Setup's headline is about what blocks Lab 1, so once Lab 1 is done it no longer decides the first page.
         bool lab1Done = _labs.FirstOrDefault(l => l.Id == "lab1") is { } l1 && Route.Done(_app, l1);
-        var start = FirstPage(o.Lab, _app.Headline().level, lab1Done);
+        var start = FirstPage(o.Lab, _app.Headline().level, lab1Done, _app.ImportRecovery != null);
         int idx = _pages.IndexOf(start);
         _nav.SelectedIndex = idx >= 0 ? idx : 0;
         if (_views.GetValueOrDefault(start) is LabView lv) lv.SelectTab(o.Tab);
@@ -381,7 +399,13 @@ public sealed class MainWindow : Window
         return g;
     }
 
+    /// <summary>The page the sidebar picked; none opens while an import runs.</summary>
     void Show(int index)
+    {
+        if (_app?.Importing != true) ShowPage(index);
+    }
+
+    void ShowPage(int index)
     {
         if (_app == null || index < 0 || index >= _pages.Count) return;
         var id = _pages[index];
@@ -571,7 +595,7 @@ public sealed class MainWindow : Window
     void Navigate(string page, string? step)
     {
         int idx = _pages.IndexOf(page);
-        if (idx < 0) return;
+        if (idx < 0 || _app?.Importing == true) return;
         _nav.SelectedIndex = idx;
         Show(idx);
         if (_views.GetValueOrDefault(page) is LabView lv)
@@ -601,8 +625,50 @@ public sealed class MainWindow : Window
         await new KeysDialog(_app).ShowDialog(this);
     }
 
+    /// <summary>
+    /// An import replaced notebooks and the Calculator's state on disk. The pages that hold the old ones are dropped
+    /// (their notebooks retired, so nothing they still do can write over the import) and open again when shown. Nothing
+    /// was running: the import refuses while a step runs. Observe stays: it lists its recordings each time.
+    /// </summary>
+    void ReopenAfterImport()
+    {
+        if (_app == null) return;
+        foreach (var (id, view) in _views.ToList())
+        {
+            if (view is LabView lv)
+            {
+                lv.Detach();
+                lv.Ctx.Notebook.Retire();
+                _app.OpenLabs.Remove(lv.Ctx);
+                _views.Remove(id);
+            }
+            else if (view is CalculatorView) _views.Remove(id);
+        }
+        // The page on screen may be one just dropped: it opens again, from the files now there.
+        if (CurrentPage is { } shown && !_views.ContainsKey(shown)) ShowPage(_nav.SelectedIndex);
+        _app.RaiseProgressChanged();
+    }
+
+    bool _closeAfterImport;
+    IDisposable? _instance;
+
+    protected override void OnClosed(EventArgs e)
+    {
+        _instance?.Dispose();
+        _instance = null;
+        base.OnClosed(e);
+    }
+
     protected override void OnClosing(WindowClosingEventArgs e)
     {
+        // An import moves files under runs/ for a few seconds: the window closes when it is done, not half-way.
+        if (_app?.Importing == true)
+        {
+            e.Cancel = true;
+            _closeAfterImport = true;
+            (_views.GetValueOrDefault("start") as StartView)?.ClosingAfterImport();
+            return;
+        }
         foreach (var c in _views.Values.OfType<CalculatorView>()) c.Save();
         foreach (var o in _views.Values.OfType<ObservatoryView>()) o.Dispose();
         // A server still up stops with the app: its record says so, for the reports' check of which server answered.
@@ -616,9 +682,10 @@ public sealed class MainWindow : Window
         base.OnClosing(e);
     }
 
-    /// <summary>The page asked for, else Setup while something blocks Lab 1, else Start here.</summary>
-    public static string FirstPage(string? asked, Level setup, bool lab1Done) =>
-        asked ?? (setup == Level.Bad && !lab1Done ? "setup" : "start");
+    /// <summary>The page asked for, else Setup while something blocks Lab 1, else Start here. Start here too when
+    /// start-up put back an import cut off: it says so there.</summary>
+    public static string FirstPage(string? asked, Level setup, bool lab1Done, bool recovered = false) =>
+        asked ?? (setup == Level.Bad && !lab1Done && !recovered ? "setup" : "start");
 
     // ---- snapshot helpers (developer mode, see Program.Snapshot)
 

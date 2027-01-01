@@ -19,7 +19,7 @@ welcome: the items marked **good first contribution** need no deep knowledge of 
 | 9 | [Share a card's results](#9-share-a-cards-results) | P2 | S | Community tables of decode floors, prefix caching and knees, card by card (built for Labs 2, 3 and 5) |
 | 10 | [AMD, Intel and Apple](#10-amd-intel-and-apple) | P3 | L | The vendor-neutral half of the labs on other GPUs |
 | 11 | [Native Linux and macOS, and releases](#11-native-linux-and-macos-and-releases) | P3 | M | No WSL on Linux; a download instead of a build (Linux and releases built) |
-| 12 | [Learning features](#12-learning-features) | P3 | S–M | Spaced repetition, progress export |
+| 12 | [Learning features](#12-learning-features) | P3 | S–M | Spaced repetition, progress export (export and import built) |
 | 13 | [Observe extras](#13-observe-extras) | P3 | M | Two runs side by side, a replay as a GIF, a router with two replicas (all three built) |
 | 14 | [Accessibility and polish](#14-accessibility-and-polish) | P3 | M | Keyboard-only use, screen readers, a light theme |
 
@@ -218,7 +218,10 @@ holds that order.
 - **Scenarios (built):** **Scenario ▾** runs scripted situations on the card picked, from
   `content/observe/scenarios.json`. Each changes the simulated server (KV capacity, prefix caching, token budget,
   sequence limit), sets the agents and other traffic, and opens with a card saying what to watch; Narrate turns on.
-  - KV cache pressure and preemption: the KV cache cut to 6,000 tokens for 16 agents.
+  - KV cache pressure and preemption: the KV cache cut to 6,000 tokens for 16 agents, while another client keeps 4
+    requests with 600-token answers going. vLLM starts a waiting request only when free blocks can hold the prompt
+    tokens it computes in that step. So new calls queue, and preemption comes from running requests growing: a long
+    answer needs a block every 16 tokens.
   - Prefix caching off: 16 agents with the same system prompt, prefilled 16 times.
   - One long prompt: another client's 12,000-token prompt ahead of 4 agents.
   - A burst: 16 agents and 48 other requests at once; run it again on a bigger card.
@@ -227,7 +230,7 @@ holds that order.
   (a title, a line about it, and narration cards in `narration.json`'s format) is listed in **Replay ▾** as
   "Story · title", after the sample. Its replay narrates with the story's cards, and with the usual ones too unless
   the story says `"general": false`. Cards can use `clock_s`, the recording's own time.
-  - Two ship, both real runs on the 3070 (Qwen3 0.6B in vLLM): the "One long prompt" scenario for real. Another
+  - Three ship, all real runs on the 3070 (Qwen3 0.6B in vLLM). The first is the "One long prompt" scenario for real. Another
     client sends 12,000 random tokens and four agents start 0.3 s later. Their first token comes after 528 ms, 6 to 8×
     later than with nothing ahead, though their prompts were almost all in the prefix cache: every prefill step goes to
     the long prompt.
@@ -236,27 +239,50 @@ holds that order.
     instead of 7–10, so they end at about the same time. The long prompt's answer takes 1.21 s instead of 1.17 s.
   - Both are recorded on a busy GPU. An idle RTX 3070 drops its clocks after about 2 s, and a first recording that
     started from idle measured 807 ms and 1.45 s: the clocks coming back up, not the scheduler.
+  - The third is the "KV cache pressure" scenario for real, with vLLM's KV cache cut to 375 blocks
+    (`--num-gpu-blocks-override 375`). In one run of the 16 agents alone, the card queued up to 12 requests and
+    preempted none.
+  - With the other client's four long answers running first, it preempted 6 times and queued up to 14. The first
+    tokens came after 2.8 s at the median and 3.6 s at most, and the run took 7.5 s.
+  - The simulator's run of the scenario queues up to 16–19 and takes 6.8–7.1 s. How often it preempts varies more:
+    2 to 8 times over two sets of 12 runs, with a median of 3 or 4. The 8 came on the first run of a set.
+  - Three differences remain:
+    - The simulator gives a request blocks for its whole prompt when it starts it, where vLLM gives blocks for each
+      chunk as it prefills.
+    - Its stand-in tokenizer counts about 4% more tokens than Qwen3's for these prompts, so in a cache this small it
+      also preempts a little without the long answers.
+    - It starts the other client and the agents together. In the recording, the long answers had each written
+      about 40 tokens, some 0.2 s of decoding, before the agents started.
   - Tests check that every card of every bundled story shows, in order, when its recording plays, and recompute from
     the recordings the numbers the long-prompt cards quote.
   - `tools/observe/story_timeline.py` prints a recording's timeline in the time a card's `clock_s` reads (polls with
     prefix-cache hits, each call's TTFT and time per token, tools), and `--skeleton` writes a story file to fill in.
     CONTRIBUTING.md has the steps.
-  - Next: more stories (preemption on a real card, a burst). And a calibration the stories showed: a 2,200-token
-    chat call spends about 45 ms outside vLLM's engine (the chat template, tokenizing, HTTP), where the simulator
-    allows 8 ms, Lab 11's figure for prompts sent as token ids.
+  - Next: more stories (a burst).
+- **The chat path (built):** the stories showed a 2,200-token chat call spending about 45 ms outside vLLM's engine,
+  where the simulator allowed 8 ms, Lab 11's figure for prompts sent as token ids. The guess was the chat template and
+  tokenizing. Measured on the 3070 (vLLM 0.19.1, Qwen3-0.6B, the same cached prompt sent as chat and as token ids,
+  back to back, twelve pairs per length), they add only 2.95 ms + 1.55 µs a token (the fit to the median gaps, within
+  4% of each): 3.4 ms at 206 tokens, 11.7 ms at 5,426, about 6 ms at 2,200. The simulator now adds that to chat requests: the agents', and the other client's,
+  which AIPerf sends as chat as the labs run it. The rest of the 45 ms comes with load: with four agent streams
+  running alongside, the chat path's extra grew to about 12 ms (median, with a wide spread) and the whole first token
+  took 45 ms as chat and 34 ms as token ids. The simulator models the waiting for the engine, not the API server's
+  extra under load.
 - **Assist mode (built):** **Assist** turns narration on, slows the simulator to ¼× (0.1×, ¼×, ½× and 1× are there
   in Simulated as well as in replays), and adds a **Now:** line under the buttons that explains the moment: a queue
   and its cause (KV cache full, or the token budget), a preemption, prefill, decode with its floor, a tool call. The
   line holds a few seconds unless the situation changes, so it can be read. Tools wait in simulated time, so slow
-  time keeps their length.
+  time keeps their length. Only Simulated quotes a token's pace, from the engine's last step. A server's counters
+  give only the mean over the last reading, whatever batch ran then, so in Live and replays the decode line points
+  to the engine layer's ITL mean instead.
 - **Prefill as Lab 11 measured it (built):** the simulator timed prefill at a fixed 15,000 prompt tokens/s, so a
   512-token prompt's first token came after 47 ms (Lab 11 measured 27) and a 15,000-token one's after 1,039 ms (Lab 11:
   1,183), counting the 9 ms Lab 11 spends outside the engine. It now has Lab 11's two parts for Qwen3-0.6B on
   the 3070: 29.7 µs a token through the weights, and attention, 3.12 ms per (1,000 tokens)², which grows with the
   square of the context and counts cached tokens too. Both scale with the card's BF16 compute. A request also spends
   8 ms in the HTTP request and vLLM's API server before the scheduler sees it, what Lab 11 measured beyond the
-  engine's steps; it isn't counted as waiting. A test checks the simulated TTFT against Lab 11's at 512, 2,048, 8,192
-  and 15,000 tokens.
+  engine's steps; it isn't counted as waiting. A chat request adds the chat path's time (below). A test checks the
+  simulated TTFT against Lab 11's at 512, 2,048, 8,192 and 15,000 tokens.
 - **Card-aware narration:** a card fires "Memory sets the pace" only where reading the weights is most of a step
   (the 3070, the L40S), and "The fixed cost sets the pace" where it isn't (A100 and up, for a 0.6B model).
 
@@ -375,8 +401,23 @@ The order follows demand and testers: whoever has the card and runs the labs mak
 
 ## 12. Learning features
 
-- Spaced repetition of the explain-it-back questions across labs.
-- Export your progress and answers, to continue on another machine.
+- **Progress export and import (built):** **Export progress…** on Start here writes one `.zip` with every lab's
+  notebook and runs (with their logs), the Calculator's state and Observe's recordings, and a manifest. Setup's
+  results, the card picked by hand, the app's error log and backups stay on the machine.
+  - The export refuses a file that holds something shaped like a key (or the value of one set in the environment), in
+    its text or its name, naming the file. It checks again as it writes, so a key a running step writes later is
+    caught too.
+  - **Import progress…** checks the whole file first: names that would leave `runs/` or that Windows can't make,
+    duplicates, sizes, free space, the format. Then it lists what it would replace, lab by lab, and warns when the
+    file has less of a lab done.
+  - The import unpacks into a folder of its own. It saves the files it will replace in `runs/backups/`, with a list of
+    what it adds. It moves those files aside, and only then moves the new ones in. A file in use, or any other
+    failure, puts everything back.
+  - A notebook's run folders are renamed for the new machine.
+  - **Undo…**, or importing a backup, restores exactly what was there.
+  - It refuses while a step runs. No other page opens until it ends, and the pages that held the old notebooks open
+    again from the imported ones.
+- Next: spaced repetition of the explain-it-back questions across labs.
 - More Recall-mode cards in the Calculator.
 
 ## 13. Observe extras

@@ -42,11 +42,14 @@ A real run: 16 agents against vLLM on an RTX 3070, recorded with **● Record** 
 - **¼× ½× 1×:** how fast it plays. **Pause** holds the frame.
 - **Narrate:** cards explain what just happened, next to the part it happened in. The important ones hold the replay until you press **Continue ▸**.
 - Your own recordings go to `runs/observe/sessions/`. The app ships with this one, so the replay works without a GPU.
-- **Stories:** recordings with their own narration, listed in **Replay ▾** as "Story · …". Two ship, both real runs on
-  the 3070: four agents arriving just after another client's 12,000-token prompt, and the same run with
-  `--long-prefill-token-threshold 1024`. The first shows head-of-line blocking (528 ms to a first token, 6 to 8× later
-  than with nothing ahead); the second shows what the cap trades for it. A story is a session file plus a `.story.json` beside it in
-  `content/observe/recordings/`.
+- **Stories:** recordings with their own narration, listed in **Replay ▾** as "Story · …". Three ship, all real runs on
+  the 3070:
+  - Four agents arriving just after another client's 12,000-token prompt: head-of-line blocking (528 ms to a first
+    token, 6 to 8× later than with nothing ahead).
+  - The same run with `--long-prefill-token-threshold 1024`: what the cap trades for it.
+  - Sixteen agents and four long answers in a KV cache cut to 6,000 tokens: 6 preemptions.
+
+  A story is a session file plus a `.story.json` beside it in `content/observe/recordings/`.
 - **● GIF**, during a replay, records the scene as an animated GIF in `runs/observe/sessions/gifs/`, for a README, a
   post or a slide. It stops by itself at the replay's end, or when you start another replay; pressed after the end,
   it plays the replay again. Narration cards aren't in the GIF, so turn Narrate off to play straight through. Up to

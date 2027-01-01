@@ -389,6 +389,13 @@ public class RouteHelperTests
     public void The_first_page_is_Setup_only_while_something_blocks_Lab_1(string? asked, Level level, bool lab1Done, string page) =>
         Assert.Equal(page, MainWindow.FirstPage(asked, level, lab1Done));
 
+    [Fact]
+    public void After_start_up_put_back_an_import_the_app_opens_where_it_says_so()
+    {
+        Assert.Equal("start", MainWindow.FirstPage(null, Level.Bad, false, recovered: true));
+        Assert.Equal("lab3", MainWindow.FirstPage("lab3", Level.Bad, false, recovered: true));
+    }
+
     [Theory]
     [InlineData("About 40 minutes", true)]
     [InlineData("2 hours", true)]

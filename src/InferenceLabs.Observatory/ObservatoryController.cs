@@ -219,8 +219,7 @@ public sealed class ObservatoryController : IDisposable
         if (!ReferenceEquals(_scenario, scenario) || _sim is null) return false;
         lock (_narration)
         {
-            _narrateLive = true;
-            EnsureScriptLocked();
+            NarrateLiveLocked();
             // Marked as pausing so a busy run can't drop it from the queue; outside a replay nothing pauses.
             _cues.Add(new ObserveCue("scenario:" + scenario.Id, scenario.Target, scenario.Title, scenario.Watch, Pause: true));
         }
@@ -243,7 +242,7 @@ public sealed class ObservatoryController : IDisposable
             if (!ReferenceEquals(_sim, sim)) return false;
         }
         int before = sim.ExternalUsers;
-        if (scenario.OtherClient > 0) sim.SetExternalLoad(scenario.OtherClient);
+        if (scenario.OtherClient > 0) sim.SetExternalLoad(scenario.OtherClient, scenario.OtherClientPromptTokens, scenario.OtherClientAnswerTokens);
         if (scenario.BurstRequests > 0) sim.SubmitExternalBurst(scenario.BurstRequests);
         try
         {
@@ -762,6 +761,7 @@ public sealed class ObservatoryController : IDisposable
             hide = _cues.Current is not null;
             _cues.Clear();
             _narrator?.Reset(Hub);
+            _assistNarrator.Reset();     // the recording's line isn't what comes after it
             _story = null;
             _storyNarrator = null;
         }
@@ -844,14 +844,34 @@ public sealed class ObservatoryController : IDisposable
                 _assist = value;
                 _assistText = null;
                 _assistNarrator.Reset();
-                if (value) { _narrateLive = true; _narrateReplay = true; EnsureScriptLocked(); }
+                if (value)
+                {
+                    bool was = _player is not null ? _narrateReplay : _narrateLive;
+                    _narrateLive = true; _narrateReplay = true;
+                    EnsureScriptLocked();
+                    // As the Narrate switch does: what happened while narration was off doesn't fire now.
+                    if (!was) { _narrator?.Reset(Hub); _storyNarrator?.Reset(Hub); }
+                }
             }
             if (value) EnsureNarrationTimer();
         }
     }
 
+    /// <summary>Live narration on, as a scenario turns it on: if it was off, what happened meanwhile doesn't fire now.</summary>
+    void NarrateLiveLocked()
+    {
+        bool was = _narrateLive;
+        _narrateLive = true;
+        EnsureScriptLocked();
+        if (!was) _narrator?.Reset(Hub);
+    }
+
     /// <summary>Assist mode's line for this moment, or null when Assist is off or nothing was read yet.</summary>
     public string? AssistText { get { lock (_narration) return _assistText; } }
+    long _assistSeries = -1;
+
+    /// <summary>Assist's line and the requests in flight, read together: tests compare one with the other.</summary>
+    internal (string? Text, int InFlight) AssistNow() { lock (_narration) return (_assistText, Hub.InFlight); }
 
     /// <summary>The user read the card: hide it and, if it held the replay, play on (the next card may show at once).</summary>
     public void ContinueAfterCue()
@@ -911,17 +931,34 @@ public sealed class ObservatoryController : IDisposable
             if (p is null && _sim is { } simNow)
             {
                 // With two replicas: the reason of the one with the longer queue, and what both prefilled.
-                var (why, pre, waiting) = simNow.InspectReplicas(es =>
+                var (why, pre, waiting, step, running, allWaiting, kv, prefillTokens, each, preemptions) = simNow.InspectReplicas(es =>
                 {
                     var e = es.MaxBy(x => x.WaitingCount)!;
-                    return (e.HeadWaitReason, es.Any(x => x.PrefilledLastStep), e.WaitingCount);
+                    var busy = es.Where(x => x.RunningCount > 0).ToList();
+                    return (e.HeadWaitReason, es.Any(x => x.PrefilledLastStep), e.WaitingCount,
+                            busy.Count > 0 ? busy.Max(x => x.LastStepSeconds) : (double?)null,
+                            es.Sum(x => x.RunningCount), es.Sum(x => x.WaitingCount), es.Max(x => x.KvUsage),
+                            es.Sum(x => x.PrefilledLastStep ? x.PrefillTokensLastStep : 0), es.Select(x => (double)x.RunningCount).ToArray(),
+                            es.Sum(x => x.Preemptions));
                 });
                 // A request that came in during the current step hasn't been looked at yet: the reason is from before it.
                 if (why == WaitReason.None && waiting > 0) why = WaitReason.Arrived;
                 Hub.SimWaitReason = (double)why;
                 Hub.SimPrefilling = pre;
+                Hub.SimStepSeconds = step;
+                Hub.SimRunning = running;
+                Hub.SimWaiting = allWaiting;
+                Hub.SimKv = kv;
+                Hub.SimPrefillTokens = prefillTokens;
+                Hub.SimReplicaRunning = each;
+                Hub.SimPreemptions = preemptions;
             }
-            else { Hub.SimWaitReason = null; Hub.SimPrefilling = null; }
+            else
+            {
+                Hub.SimWaitReason = null; Hub.SimPrefilling = null; Hub.SimStepSeconds = Hub.SimRunning = Hub.SimWaiting = Hub.SimKv = Hub.SimPrefillTokens = null;
+                Hub.SimReplicaRunning = null;
+                Hub.SimPreemptions = null;
+            }
             if (on || _assist) EnsureScriptLocked();
             // A replay with a story narrates with its cues (and the usual ones after them, if the story keeps them).
             var narrator = (p is not null ? _storyNarrator : null) ?? _narrator;
@@ -929,7 +966,12 @@ public sealed class ObservatoryController : IDisposable
             {
                 var fired = narrator.Evaluate(Hub);
                 if (on) foreach (var cue in fired) _cues.Add(cue);
-                if (_assist) _assistText = _assistNarrator.Describe(narrator.Values, Hub.Now, _wall.Elapsed.TotalSeconds);
+                if (_assist)
+                {
+                    // Another source (a replay, its end, a connect) starts the line over: nothing held from the last one.
+                    if (Hub.SeriesGeneration != _assistSeries) { _assistSeries = Hub.SeriesGeneration; _assistNarrator.Reset(); }
+                    _assistText = _assistNarrator.Describe(narrator.Values, Hub.Now, _wall.Elapsed.TotalSeconds);
+                }
             }
             changed = _cues.Tick(_wall.Elapsed.TotalSeconds, p is { IsPlaying: true });
             if (changed && p is not null) p.CuePaused = _cues.Holding;

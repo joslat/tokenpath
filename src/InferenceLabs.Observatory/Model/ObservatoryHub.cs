@@ -221,6 +221,30 @@ public sealed class ObservatoryHub
     /// </summary>
     public double? SimWaitReason { get; set; }
     public bool? SimPrefilling { get; set; }
+    /// <summary>The simulator at this moment (the metrics trail it by a poll): its last step's length (the slower busy
+    /// replica's), requests running and waiting (both replicas), and the fuller KV cache as a fraction. Null elsewhere.</summary>
+    public double? SimStepSeconds { get; set; }
+    public double? SimRunning { get; set; }
+    public double? SimWaiting { get; set; }
+    public double? SimKv { get; set; }
+    /// <summary>The simulator: prompt tokens its last steps computed (both replicas), and each replica's running count.</summary>
+    public double? SimPrefillTokens { get; set; }
+    public double[]? SimReplicaRunning { get; set; }
+    /// <summary>The simulator's preemptions so far, at this moment (its metrics are polled every 500 ms).</summary>
+    public double? SimPreemptions { get; set; }
+
+    /// <summary>
+    /// Prompt tokens the server admitted whose prefill hasn't ended, from its counters: the prefix cache is queried when
+    /// a prompt is admitted, and the prompt counter credited when its prefill ends. Null when the counters are missing,
+    /// or while requests wait (a waiting request is queried again at each try, so the count would grow by those).
+    /// </summary>
+    public double? PrefillPendingTokens => double.IsNaN(_prefillPending) ? null : _prefillPending;
+    double _prefillPending = double.NaN;
+    // Prefix-cache queries minus prompt tokens credited, at a reading known to have no prefill pending: what retries
+    // (a waiting request queried again at each try, a preempted one re-admitted) added before it. NaN: no such reading.
+    double _pendingBase = double.NaN;
+    bool _pendingTrusted;
+    int _endedInPrefill;
 
     public string GpuStatus
     {
@@ -467,6 +491,17 @@ public sealed class ObservatoryHub
 
     public int BatchId { get; private set; }
     public double BatchStartedAt { get; private set; }
+    /// <summary>The server's preemption counter when this run started (null before the first poll): narration turned on
+    /// mid-run counts the run's preemptions from here.</summary>
+    public double? PreemptionsAtBatchStart => double.IsNaN(_startPreemptions) ? null : _startPreemptions;
+    /// <summary>The last preemption counter any poll read from this source, kept across a failed poll.</summary>
+    public double? LastPreemptions => double.IsNaN(_lastPreemptions) ? null : _lastPreemptions;
+    // Plain doubles (NaN for none): read from the narration timer while a poll writes them, and a double is read whole.
+    double _startPreemptions = double.NaN;
+    /// <summary>Goes up each time the server series are cleared (a new source): counters from before are another server's.</summary>
+    public int SeriesGeneration { get; private set; }
+    /// <summary>The last counter any poll read from this source: a poll that failed just before a run doesn't lose it.</summary>
+    double _lastPreemptions = double.NaN;
     public double? BatchFinishedAt { get; private set; }
     public bool BatchRunning { get; private set; }
 
@@ -591,6 +626,11 @@ public sealed class ObservatoryHub
     void ClearSeries()
     {
         _metrics = null; _window = null; _external = ExternalLoad.None; _externalPolls = 0;
+        SeriesGeneration++;
+        _startPreemptions = double.NaN;
+        _lastPreemptions = double.NaN;
+        _prefillPending = _pendingBase = double.NaN;
+        _pendingTrusted = false;
         lock (_aiperfLock) { _aiperf = null; _aiperfBase = null; _serverHistory.Clear(); _gapHistory.Clear(); }
         LastTtftMean = null; LastTtftAt = null; LastTtftP50 = null; LastTtftP50Bucket = null;
         LastItlMean = null; LastItlAt = null; LastHitRate = null; LastHitAt = null;
@@ -617,6 +657,45 @@ public sealed class ObservatoryHub
         _recorder?.Record(new MetricsMissingEvent(Now));
     }
 
+    /// <summary>
+    /// Prompt tokens the server admitted whose prefill hasn't ended. vLLM queries the prefix cache with a prompt when
+    /// it admits it, and credits the prompt counter when its prefill ends, so every query not yet credited is a
+    /// prefill under way: except a waiting request's query at each failed try, and a preempted one's when it is
+    /// admitted again, and a request's that ended before its first token. So the count is measured from a reading
+    /// known to have none pending (nothing running or waiting, or queries equal to credits since that reading), and
+    /// only while none of those can have happened: no request waiting, no preemption, the cache under 85% full at each
+    /// reading, and none of the agents' requests ended before its first token. Otherwise it is unknown until the next
+    /// such reading. A request another client stops mid-prefill isn't seen: the count then holds it until idle. With
+    /// no prefix cache nothing is queried, so the count is never known.
+    /// </summary>
+    void UpdatePrefillPending(MetricsSnapshot? prev, MetricsSnapshot now)
+    {
+        if (now is not { PrefixQueries: double q, PromptTokens: double p, Running: double running, Waiting: double waiting })
+        {
+            _prefillPending = _pendingBase = double.NaN;
+            _pendingTrusted = false;
+            return;
+        }
+        // A server restarted: its counters start over.
+        if (prev is { PrefixQueries: double q0, PromptTokens: double p0 } && (q < q0 || p < p0)) { _pendingBase = double.NaN; _pendingTrusted = false; }
+        // Read and cleared at once: a request that ends meanwhile counts for the next reading.
+        bool endedInPrefill = Interlocked.Exchange(ref _endedInPrefill, 0) == 1;
+        // No prefix cache (vLLM's --no-enable-prefix-caching): nothing is queried, so nothing can be counted.
+        if (q == 0 && p > 0) { _prefillPending = _pendingBase = double.NaN; _pendingTrusted = false; return; }
+        double d = q - p;
+        if (running == 0 && waiting == 0) { _pendingBase = d; _pendingTrusted = true; _prefillPending = 0; return; }
+        // Back to the base: nothing pending, and no retry since (a retry's query is never credited).
+        if (d == (double.IsNaN(_pendingBase) ? 0 : _pendingBase)) { _pendingBase = d; _pendingTrusted = true; _prefillPending = 0; return; }
+        // A try fails when the free blocks can't hold the chunk it computes: with the 3070's cache of about 20,000
+        // tokens and 2,048-token chunks, above about 90% full. 85% leaves room for a bigger chunk or a smaller cache.
+        // One of the agents' requests stopped or failed before its first token: its query is never credited.
+        bool clean = prev is { Waiting: 0, KvUsage: < 0.85 } && waiting == 0 && now.KvUsage is < 0.85 && !endedInPrefill
+                     && !(now.Preemptions is double pre && prev.Preemptions is double pre0 && pre > pre0);
+        if (_pendingTrusted && clean && d > _pendingBase) { _prefillPending = d - _pendingBase; return; }
+        _pendingTrusted = false;
+        _prefillPending = double.NaN;
+    }
+
     /// <summary>A new metrics snapshot: derive the window, the external load, and extend the sparklines.</summary>
     public void OnMetrics(MetricsSnapshot snapshot) => OnMetrics(snapshot, null);
 
@@ -627,6 +706,8 @@ public sealed class ObservatoryHub
         var prev = _metrics;
         var window = MetricsWindow.Between(prev, snapshot);
         _metrics = snapshot;
+        UpdatePrefillPending(prev, snapshot);
+        if (snapshot.Preemptions is double pre) _lastPreemptions = pre;
         // AIPerf was found before the server's first reading: the server's side starts now.
         lock (_aiperfLock)
         {
@@ -689,6 +770,7 @@ public sealed class ObservatoryHub
             for (int i = 0; i < agents; i++) _lanes[i] = new AgentLane(i) { StartedAt = now };
             BatchId++;
             BatchStartedAt = now;
+            _startPreemptions = _lastPreemptions;
             BatchFinishedAt = null;
             BatchRunning = true;
             _requests.Clear();
@@ -828,6 +910,8 @@ public sealed class ObservatoryHub
             {
                 // What the call measured before it ended still counts: its spans are kept, marked as cut.
                 double first = l.FirstTokenAt ?? now;
+                // Ended before its first token: its prompt may have been queried and never credited.
+                if (l.FirstTokenAt is null) Interlocked.Exchange(ref _endedInPrefill, 1);
                 l.Spans.Add(new AgentSpan(agent, step, SpanKind.QueuePrefill, l.CallStartedAt, first, 0, l.EstimatedPromptTokens) { Cut = true });
                 if (l.FirstTokenAt is double f)
                     l.Spans.Add(new AgentSpan(agent, step, SpanKind.Decode, f, l.LastTokenAt ?? now, l.CallTokens) { Cut = true });

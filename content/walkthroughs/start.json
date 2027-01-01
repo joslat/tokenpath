@@ -15,6 +15,12 @@
       "place": "below"
     },
     {
+      "target": "TourStartTransfer",
+      "title": "Another machine",
+      "text": "Export progress… puts your notebooks, runs, answers and recordings in one file. Import progress… on the other machine shows what it would replace, keeps a backup of what's there, then brings them in. Keys never go into the file.",
+      "place": "below"
+    },
+    {
       "target": "TourStage_measure",
       "title": "The route",
       "text": "Four stages, in order. Each card shows a lab's time, what's real in it, and what it still needs.",

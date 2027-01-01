@@ -11,7 +11,7 @@ namespace InferenceLabs;
 /// a map of the token's path with every lab pinned to the layers it works on, and when to use Observe and the
 /// Calculator. Built from content/guide.json; repaints when Setup or any lab's notebook changes.
 /// </summary>
-public sealed class StartView : ScrollViewer
+public sealed partial class StartView : ScrollViewer
 {
     // Without this a class derived from ScrollViewer gets no theme, so no template: nothing scrolls.
     protected override Type StyleKeyOverride => typeof(ScrollViewer);
@@ -31,6 +31,13 @@ public sealed class StartView : ScrollViewer
         app.ReadyChanged += Changed;
         app.ProgressChanged += Changed;
         app.KeysChanged += Changed;
+        if (app.ImportRecovery is { } r)
+        {
+            // Said once: an import cut off last time, and what start-up did about it.
+            _transferNote = r.Text;
+            _transferBad = r.Failed;
+            app.ImportRecovery = null;
+        }
         Build();
     }
 
@@ -133,7 +140,8 @@ public sealed class StartView : ScrollViewer
             Ui.T("Follow a token from prompt to GPU and back", 30, Skin.Ink, FontWeight.SemiBold),
             Wide(RichText.Build(G.Intro, _app.Glossary, 16.5), 900),
             actions,
-            progress);
+            progress,
+            Transfer());
         var mark = new AppIcon { Width = 132, Height = 132, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 26, 0) };
         var dock = new DockPanel();
         DockPanel.SetDock(mark, Dock.Left);

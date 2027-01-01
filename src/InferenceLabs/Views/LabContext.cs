@@ -18,6 +18,34 @@ public sealed class AppState
     /// <summary>Every lab page opened so far: a server started in one keeps running when you leave it.</summary>
     public List<LabContext> OpenLabs { get; } = new();
 
+    /// <summary>Writes what open pages keep in memory (the Calculator saves on close), before an export or import.</summary>
+    public Action? SaveOpenPages { get; set; }
+
+    /// <summary>After an import: the pages that read the old notebooks open again from the imported ones.</summary>
+    public Action? ProgressImported { get; set; }
+
+    bool _importing;
+    /// <summary>An import is changing runs/: no other page opens until it ends, since a page opened now would read the
+    /// files it is replacing.</summary>
+    public bool Importing
+    {
+        get => _importing;
+        set
+        {
+            if (_importing == value) return;
+            _importing = value;
+            ImportingChanged?.Invoke();
+        }
+    }
+    public event Action? ImportingChanged;
+
+    /// <summary>What the start-up found of an import cut off (and put back), for Start here to say once.</summary>
+    public (string Text, bool Failed)? ImportRecovery { get; set; }
+
+    /// <summary>The steps running now, in every open lab: an import waits until they've stopped.</summary>
+    public IEnumerable<(LabContext Lab, StepView Step)> RunningSteps() =>
+        OpenLabs.SelectMany(l => l.Steps.Where(s => s.IsRunning).Select(s => (l, s)));
+
     /// <summary>A GPU step running in a lab other than this one, if any.</summary>
     public (LabContext Lab, StepView Step)? RunningGpuStep(LabContext except)
     {
@@ -221,6 +249,11 @@ public sealed class AppState
 /// <summary>State of one lab page: its notebook, parameters, rate budget and steps.</summary>
 public sealed class LabContext
 {
+    readonly Action _onGpu;
+
+    /// <summary>The page is gone (an import dropped it): it stops following the card.</summary>
+    public void Detach() => App.GpuChanged -= _onGpu;
+
     public LabContext(LabDef lab, AppState app)
     {
         Lab = lab;
@@ -231,7 +264,8 @@ public sealed class LabContext
         ParamDefs = lab.Params.ToDictionary(p => p.Id);
         // Values that come from the card, or from its plan, follow it, in the commands and the text, unless you've
         // typed your own.
-        app.GpuChanged += () => { Plan = app.PlanFor(lab.Id); ParamsChanged?.Invoke(); PlanChanged?.Invoke(); };
+        _onGpu = () => { Plan = app.PlanFor(lab.Id); ParamsChanged?.Invoke(); PlanChanged?.Invoke(); };
+        app.GpuChanged += _onGpu;
         Plan = app.PlanFor(lab.Id);
         // Seed the budget with hosted runs from the last minute (e.g. after a restart).
         foreach (var r in Notebook.Runs.Where(r => r.Kind == "hosted" && (DateTime.UtcNow - r.StartedUtc).TotalSeconds < 60))
